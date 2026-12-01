@@ -9,17 +9,16 @@
   <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;600&family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,700;1,9..40,400&family=Geist+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
   <style>
     :root {
-      /* Exact illoca.com Design Tokens */
       --canvas: #EADFC9;
       --grid-v: #D3C9B5;
       --grid-h: #E3D9C3;
-      --nav-bg: rgba(255, 251, 243, 0.95);
-      --sheet-features: rgba(226, 210, 179, 0.96);
-      --sheet-library: #D5C097;
-      --sheet-pricing: #DECFB5;
-      --sheet-faqs: #D4BF9C;
+      --nav-bg: rgba(255, 251, 243, 0.96);
+      --sheet-features: #E5D6B8;
+      --sheet-library: #D6C29B;
+      --sheet-pricing: #DFD0B5;
+      --sheet-faqs: #D5C19E;
       --paper-white: #FDF8F0;
-      --paper-card: #F3EEE7;
+      --paper-card: #F4EFE7;
       --paper-red: #E76051;
       --paper-blue: #283F7D;
       --primary: #283F7D;
@@ -31,7 +30,7 @@
       --ink: #373737;
       --ink-strong: #212121;
       --ink-nav: #414141;
-      --ink-body: #636363;
+      --ink-body: #5E5E5E;
       --ink-muted: #5B5B5B;
       --ink-num: #8A8A8A;
       --ink-light: #FFFBF3;
@@ -39,7 +38,7 @@
       --ink-soft-light: #D2CBC0;
       --border-nav: #9C9C9C;
       --border-video: #A7A7A7;
-      --border-card: rgba(66, 66, 66, 0.30);
+      --border-card: rgba(66, 66, 66, 0.28);
       --shadow-sheet: 6px 6px rgba(0, 0, 0, 0.10);
       --shadow-card: 4px 4px rgba(0, 0, 0, 0.10);
       --shadow-btn: 2px 2px 2px rgba(0, 0, 0, 0.15);
@@ -64,16 +63,15 @@
       -webkit-font-smoothing: antialiased;
       overflow-x: hidden;
     }
-    /* Subtle tactile paper grain overlay (illoca .grain) */
     body::after {
       content: "";
       position: fixed;
       inset: 0;
       z-index: 90;
       pointer-events: none;
-      opacity: 0.16;
+      opacity: 0.15;
       mix-blend-mode: overlay;
-      background-image: radial-gradient(rgba(40, 30, 15, 0.32) 0.6px, transparent 0.6px);
+      background-image: radial-gradient(rgba(40, 30, 15, 0.34) 0.6px, transparent 0.6px);
       background-size: 4px 4px;
     }
 
@@ -81,8 +79,6 @@
     button { font-family: inherit; cursor: pointer; }
     .hidden { display: none !important; }
     .mono { font-family: var(--font-mono); }
-    .hand { font-family: var(--font-hand); }
-    .display { font-family: var(--font-display); font-kerning: none; }
 
     /* ======================== 1. FIXED FLOATING NAV (ILLOCA 1:1) ======================== */
     .nav-fixed {
@@ -110,15 +106,15 @@
       color: var(--ink-muted);
       white-space: nowrap;
       user-select: none;
-      min-width: 120px;
+      min-width: 122px;
     }
     .nav-marginalia.right { text-align: right; }
-    @media (min-width: 1240px) { .nav-marginalia { display: block; } }
+    @media (min-width: 1280px) { .nav-marginalia { display: block; } }
 
     .nav-shell {
       pointer-events: auto;
       width: 100%;
-      max-width: 1120px;
+      max-width: 1140px;
       height: 64px;
       background: var(--nav-bg);
       backdrop-filter: blur(8px);
@@ -141,27 +137,12 @@
       letter-spacing: -0.03em;
       color: var(--ink-strong);
       cursor: pointer;
+      flex-shrink: 0;
     }
-    .brand-mark {
-      width: 36px;
-      height: 36px;
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 2px;
-      padding: 4px;
-      background: var(--primary);
-      border-radius: 2px;
-    }
-    .brand-mark i { display: block; background: var(--ink-light); }
-    .brand-mark i:nth-child(2) { background: var(--coral); }
-    .brand-mark i:nth-child(3) { opacity: 0.45; }
+    .brand svg { width: 34px; height: 34px; display: block; }
 
-    .nav-links {
-      display: flex;
-      align-items: center;
-      gap: 26px;
-    }
-    @media (max-width: 820px) { .nav-links { display: none; } }
+    .nav-links { display: flex; align-items: center; gap: 22px; }
+    @media (max-width: 860px) { .nav-links { display: none; } }
     .nav-link {
       position: relative;
       font-family: var(--font-mono);
@@ -171,7 +152,8 @@
       background: transparent;
       border: 0;
       padding: 6px 0;
-      overflow: hidden;
+      white-space: nowrap;
+      text-decoration: none;
       transition: color 0.2s;
     }
     .nav-link::after {
@@ -189,7 +171,37 @@
     .nav-link:hover, .nav-link.active { color: var(--cobalt); }
     .nav-link:hover::after, .nav-link.active::after { transform: scaleX(1); }
 
-    .nav-actions { display: flex; align-items: center; gap: 10px; }
+    .nav-actions { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+    .cmd-k-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 36px;
+      padding: 0 10px;
+      border: 1px solid var(--border-nav);
+      background: #FFFBF3;
+      color: var(--ink-muted);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      border-radius: 3px;
+    }
+    .cmd-k-btn:hover { border-color: var(--primary); color: var(--primary); }
+    @media (max-width: 980px) { .cmd-k-btn { display: none; } }
+
+    .lang-toggle {
+      height: 36px;
+      padding: 0 10px;
+      border: 1px solid var(--border-nav);
+      background: var(--canvas);
+      color: var(--ink-strong);
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 600;
+      border-radius: 3px;
+      box-shadow: 2px 2px rgba(0,0,0,0.08);
+      transition: background 0.15s, color 0.15s;
+    }
+    .lang-toggle:hover { background: var(--primary); color: var(--ink-light); border-color: var(--primary); }
 
     /* Tactile Illoca CTA Buttons */
     .btn-illoca {
@@ -206,6 +218,8 @@
       font-family: var(--font-mono);
       font-size: 13px;
       font-weight: 500;
+      white-space: nowrap;
+      flex-shrink: 0;
       box-shadow: var(--shadow-btn);
       overflow: hidden;
       z-index: 1;
@@ -234,6 +248,7 @@
       font-size: 15px;
       flex-shrink: 0;
     }
+    .btn-tile svg { width: 18px; height: 18px; }
 
     .btn-paper {
       position: relative;
@@ -250,6 +265,8 @@
       font-family: var(--font-mono);
       font-size: 13px;
       font-weight: 500;
+      white-space: nowrap;
+      flex-shrink: 0;
       box-shadow: var(--shadow-btn);
       transition: transform 0.15s, background 0.2s;
     }
@@ -267,9 +284,9 @@
     }
     .btn-paper.blue-arrow .arrow-box { background: var(--cobalt); }
 
-    /* ======================== 2. HERO SECTION (ILLOCA LAYOUT × OPENROUTER CONTENT) ======================== */
+    /* ======================== 2. HERO SECTION ======================== */
     .hero {
-      padding: 132px 24px 210px;
+      padding: 126px 24px 148px;
       text-align: center;
       position: relative;
     }
@@ -286,40 +303,41 @@
     .hero h1 {
       font-family: var(--font-display);
       font-kerning: none;
-      font-size: clamp(46px, 7.2vw, 96px);
+      font-size: clamp(44px, 6.8vw, 92px);
       font-weight: 700;
-      line-height: 0.96;
+      line-height: 0.98;
       letter-spacing: -0.04em;
       color: var(--ink-strong);
       max-width: 980px;
-      margin: 0 auto 22px;
+      margin: 0 auto 20px;
       text-wrap: balance;
     }
     .hero-sub {
-      font-size: clamp(17px, 1.8vw, 22px);
-      line-height: 1.35;
+      font-size: clamp(16px, 1.65vw, 21px);
+      line-height: 1.42;
       color: var(--ink-body);
-      max-width: 740px;
-      margin: 0 auto 28px;
+      max-width: 720px;
+      margin: 0 auto 26px;
+      text-wrap: balance;
     }
     .hero-cta-row {
       display: flex;
       justify-content: center;
       align-items: center;
-      gap: 14px;
+      gap: 12px;
       flex-wrap: wrap;
-      margin-bottom: 26px;
+      margin-bottom: 24px;
     }
     .hero-stats {
       display: inline-flex;
       flex-wrap: wrap;
       justify-content: center;
       gap: 28px;
-      padding: 12px 24px;
-      background: rgba(255, 251, 243, 0.72);
+      padding: 12px 26px;
+      background: rgba(255, 251, 243, 0.78);
       border: 1px dashed rgba(66, 66, 66, 0.35);
       border-radius: 3px;
-      margin-bottom: 40px;
+      margin-bottom: 34px;
     }
     .hero-stat b {
       display: block;
@@ -336,7 +354,7 @@
       letter-spacing: 0.06em;
     }
 
-    /* Hero 16:9 Showcase Frame (Illoca Video Plate -> Live Orbital Multi-Model Canvas) */
+    /* Hero 16:9 Showcase Frame */
     .hero-stage {
       position: relative;
       max-width: 1120px;
@@ -352,7 +370,7 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 10px 16px;
+      padding: 11px 16px;
       background: #182342;
       border-bottom: 1px solid rgba(255,255,255,0.1);
       font-family: var(--font-mono);
@@ -361,12 +379,14 @@
       gap: 12px;
       flex-wrap: wrap;
     }
-    .stage-dots { display: flex; gap: 6px; align-items: center; }
-    .stage-dots span { width: 9px; height: 9px; border-radius: 50%; background: rgba(255,255,255,0.22); }
-    .stage-dots span:first-child { background: var(--coral); }
-    .stage-dots span:nth-child(2) { background: #EADFC9; }
-    .stage-dots span:nth-child(3) { background: #4ADE80; }
-    .stage-tabs { display: flex; gap: 6px; }
+    .stage-left { display: flex; align-items: center; gap: 12px; }
+    .stage-dots { display: flex; gap: 6px; align-items: center; flex-shrink: 0; }
+    .stage-dots i { display: block; width: 9px; height: 9px; border-radius: 50%; }
+    .stage-dots i:nth-child(1) { background: var(--coral); }
+    .stage-dots i:nth-child(2) { background: #EADFC9; }
+    .stage-dots i:nth-child(3) { background: #4ADE80; }
+    .stage-domain { color: #EADFC9; font-weight: 500; }
+    .stage-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
     .stage-tab {
       background: rgba(255,255,255,0.06);
       color: #CBD5F5;
@@ -380,8 +400,8 @@
 
     .stage-body {
       display: grid;
-      grid-template-columns: 1.15fr 0.85fr;
-      min-height: 430px;
+      grid-template-columns: minmax(0, 1.12fr) minmax(0, 0.88fr);
+      min-height: 410px;
       position: relative;
     }
     @media (max-width: 900px) { .stage-body { grid-template-columns: 1fr; } }
@@ -395,79 +415,82 @@
     .orbital-caption {
       position: absolute;
       left: 16px;
+      right: 16px;
       bottom: 14px;
       font-family: var(--font-mono);
-      font-size: 11px;
-      color: rgba(234,223,201,0.82);
-      background: rgba(16,23,43,0.72);
-      padding: 5px 10px;
+      font-size: 10.5px;
+      color: rgba(234,223,201,0.85);
+      background: rgba(16,23,43,0.78);
+      padding: 6px 10px;
       border: 1px dashed rgba(234,223,201,0.3);
       border-radius: 2px;
+      text-align: center;
     }
 
     .stage-code-panel {
       background: #141D35;
       border-left: 1px solid rgba(255,255,255,0.08);
-      padding: 20px;
+      padding: 20px 22px 24px;
       display: flex;
       flex-direction: column;
       justify-content: space-between;
-      gap: 14px;
+      gap: 16px;
+      min-width: 0;
     }
     .stage-code-panel pre {
       background: #0B1121;
       border: 1px solid rgba(255,255,255,0.1);
       border-radius: 4px;
-      padding: 14px;
+      padding: 14px 16px;
       font-family: var(--font-mono);
       font-size: 12px;
-      line-height: 1.55;
+      line-height: 1.58;
       color: #E2E8F0;
       overflow-x: auto;
-      white-space: pre-wrap;
+      white-space: pre;
     }
     .stage-gijinka-strip {
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 12px;
       padding: 10px 12px;
-      background: rgba(234,223,201,0.08);
-      border: 1px dashed rgba(234,223,201,0.28);
+      background: rgba(234,223,201,0.09);
+      border: 1px dashed rgba(234,223,201,0.32);
       border-radius: 4px;
     }
     .stage-gijinka-strip img {
       width: 44px;
       height: 44px;
       object-fit: contain;
-      background: #fff;
+      background: #FFFBF3;
       border-radius: 4px;
       padding: 2px;
+      flex-shrink: 0;
     }
-    .stage-gijinka-strip .meta { font-size: 12px; color: #EADFC9; }
-    .stage-gijinka-strip .meta small { display: block; color: #94A3B8; font-family: var(--font-mono); font-size: 10px; }
+    .stage-gijinka-strip .meta { font-size: 12.5px; color: #EADFC9; min-width: 0; }
+    .stage-gijinka-strip .meta small { display: block; color: #A6B4CF; font-family: var(--font-mono); font-size: 10.5px; margin-top: 2px; }
 
-    /* Partner / SDK Strip (OpenRouter 图二 bottom row) */
     .partner-strip {
       max-width: 1040px;
-      margin: 34px auto 0;
+      margin: 26px auto 0;
       display: flex;
       flex-wrap: wrap;
       justify-content: center;
       align-items: center;
-      gap: 14px 30px;
+      gap: 12px 28px;
       font-family: var(--font-mono);
-      font-size: 12px;
+      font-size: 11.5px;
       letter-spacing: 0.08em;
       color: var(--ink-muted);
       text-transform: uppercase;
     }
     .partner-strip span { opacity: 0.78; }
 
-    /* ======================== 3. STACKED MANILA FOLDER SHEETS (ILLOCA 1:1) ======================== */
+    /* ======================== 3. SEAMLESS TILTED FOLDER SHEETS (ILLOCA 1:1) ======================== */
     .sheet-wrap {
       position: relative;
-      margin-top: -110px;
-      padding: 0 14px;
+      margin-top: -78px;
+      padding: 0 18px;
       z-index: 2;
     }
     .sheet-wrap.z3 { z-index: 3; }
@@ -475,85 +498,95 @@
     .sheet-wrap.z5 { z-index: 5; }
     .sheet-wrap.z6 { z-index: 6; }
 
-    .folder-tab-row {
-      max-width: 1260px;
+    /* Unified frame: tab + body rotate together so ZERO seam or wedge gap ever appears! */
+    .sheet-frame {
+      max-width: 1240px;
       margin: 0 auto;
-      display: flex;
+      transition: transform 0.4s cubic-bezier(.23,1,.32,1);
     }
+    .sheet-frame.tilt-l { transform: rotate(-0.45deg); }
+    .sheet-frame.tilt-r { transform: rotate(0.45deg); }
+    .sheet-frame.tilt-l:hover, .sheet-frame.tilt-r:hover { transform: rotate(0deg); }
+
+    .folder-tab-row { display: flex; padding: 0 32px; }
     .folder-tab-row.right { justify-content: flex-end; }
     .folder-tab {
+      position: relative;
       display: inline-flex;
       align-items: center;
       gap: 8px;
-      padding: 10px 28px 8px 22px;
+      padding: 11px 28px 10px 24px;
       font-family: var(--font-mono);
       font-size: 12px;
       font-weight: 600;
       letter-spacing: 0.12em;
       text-transform: uppercase;
       color: var(--ink-strong);
-      clip-path: polygon(10px 0, calc(100% - 14px) 0, 100% 100%, 0 100%);
-      filter: drop-shadow(4px -2px 0 rgba(0,0,0,0.06));
-      margin-left: 28px;
-      margin-right: 28px;
+      border: 1px solid rgba(66, 66, 66, 0.28);
+      border-bottom: 0;
+      border-radius: 10px 10px 0 0;
+      margin-bottom: -1px;
+      z-index: 3;
+    }
+    /* Bottom bridge seamlessly hides the sheet top border directly beneath the tab */
+    .folder-tab::after {
+      content: "";
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: -3px;
+      height: 5px;
+      background: inherit;
     }
     .sheet-body {
-      max-width: 1260px;
-      margin: 0 auto;
-      border: 1px solid rgba(66, 66, 66, 0.25);
+      border: 1px solid rgba(66, 66, 66, 0.28);
       box-shadow: var(--shadow-sheet);
-      padding: 68px 36px 150px;
+      padding: 64px 36px 124px;
       position: relative;
-      transition: transform 0.35s cubic-bezier(.23,1,.32,1);
+      z-index: 2;
     }
-    @media (max-width: 720px) { .sheet-body { padding: 48px 18px 128px; } }
-    .sheet-tilt-l { transform: rotate(-0.45deg); }
-    .sheet-tilt-r { transform: rotate(0.45deg); }
-    .sheet-tilt-l:hover, .sheet-tilt-r:hover { transform: rotate(0deg); }
+    @media (max-width: 720px) { .sheet-body { padding: 44px 18px 108px; } }
 
-    .sheet-features { background: var(--sheet-features); }
-    .sheet-library { background: var(--sheet-library); }
-    .sheet-pricing { background: var(--sheet-pricing); }
-    .sheet-faqs { background: var(--sheet-faqs); }
-    .sheet-join { background: var(--primary); color: var(--ink-cream); overflow: hidden; }
-    .tab-features { background: var(--sheet-features); }
-    .tab-library { background: var(--sheet-library); }
-    .tab-pricing { background: var(--sheet-pricing); }
-    .tab-faqs { background: var(--sheet-faqs); }
-    .tab-join { background: #1F396C; color: var(--ink-cream); }
+    .sheet-features, .tab-features { background: var(--sheet-features); }
+    .sheet-library, .tab-library { background: var(--sheet-library); }
+    .sheet-pricing, .tab-pricing { background: var(--sheet-pricing); }
+    .sheet-faqs, .tab-faqs { background: var(--sheet-faqs); }
+    .sheet-join { background: var(--primary); color: var(--ink-cream); overflow: hidden; border-color: rgba(255,255,255,0.16); padding-bottom: 84px; }
+    .tab-join { background: var(--primary); color: var(--ink-cream); border-color: rgba(255,255,255,0.16); }
 
-    .sec-head { text-align: center; max-width: 780px; margin: 0 auto 48px; }
+    .sec-head { text-align: center; max-width: 760px; margin: 0 auto 44px; }
     .sec-head h2 {
       font-family: var(--font-display);
       font-kerning: none;
-      font-size: clamp(32px, 4.4vw, 62px);
+      font-size: clamp(32px, 4.3vw, 60px);
       font-weight: 700;
-      line-height: 1.02;
+      line-height: 1.04;
       letter-spacing: -0.03em;
       color: var(--ink-strong);
       margin-bottom: 14px;
+      text-wrap: balance;
     }
-    .sec-head p { font-size: 18px; color: var(--ink-body); line-height: 1.45; }
+    .sec-head p { font-size: 17px; color: var(--ink-body); line-height: 1.5; text-wrap: balance; }
     .emph {
-      text-decoration: none;
+      display: inline;
       border-bottom: 3px dotted var(--coral-emph);
-      padding-bottom: 2px;
+      padding-bottom: 1px;
     }
 
     /* ======================== 4. FEATURES 2x2 PAPER CARDS ======================== */
     .features-grid {
-      max-width: 1120px;
+      max-width: 1100px;
       margin: 0 auto;
       display: grid;
       grid-template-columns: repeat(2, 1fr);
-      gap: 28px;
+      gap: 26px;
     }
     @media (max-width: 760px) { .features-grid { grid-template-columns: 1fr; } }
     .feature-card {
       background: var(--paper-white);
       border: 1px solid var(--border-card);
       box-shadow: var(--shadow-card);
-      padding: 32px;
+      padding: 30px;
       border-radius: 2px;
       display: flex;
       flex-direction: column;
@@ -565,26 +598,22 @@
       color: var(--ink-num);
       line-height: 1;
     }
-    .feature-card h3 {
-      font-size: 23px;
-      font-weight: 600;
-      color: var(--ink-strong);
-      letter-spacing: -0.02em;
-    }
-    .feature-card p { font-size: 16px; color: var(--ink-body); line-height: 1.55; }
+    .feature-card h3 { font-size: 22px; font-weight: 600; color: var(--ink-strong); letter-spacing: -0.02em; }
+    .feature-card p { font-size: 15.5px; color: var(--ink-body); line-height: 1.58; }
 
-    /* ======================== 5. MODEL LIBRARY CAROUSEL (OFFICIAL AI-GIJINKA ROSTER) ======================== */
+    /* ======================== 5. MODEL LIBRARY CAROUSEL ======================== */
     .marquee-viewport {
       overflow: hidden;
-      margin: 0 -36px 40px;
+      margin: 0 -12px 36px;
       padding: 12px 0;
+      -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 4%, #000 96%, transparent 100%);
+      mask-image: linear-gradient(90deg, transparent 0%, #000 4%, #000 96%, transparent 100%);
     }
-    @media (max-width: 720px) { .marquee-viewport { margin: 0 -18px 32px; } }
     .marquee-track {
       display: flex;
-      gap: 22px;
+      gap: 20px;
       width: max-content;
-      animation: marquee-scroll 34s linear infinite;
+      animation: marquee-scroll 36s linear infinite;
     }
     .marquee-viewport:hover .marquee-track { animation-play-state: paused; }
     @keyframes marquee-scroll {
@@ -592,52 +621,47 @@
       100% { transform: translateX(-50%); }
     }
     .gijinka-card {
-      width: 260px;
+      width: 248px;
       flex-shrink: 0;
       background: var(--paper-card);
       border: 1px solid var(--border-card);
       box-shadow: var(--shadow-card);
       border-radius: 3px;
-      padding: 14px;
+      padding: 12px;
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      gap: 9px;
       transition: transform 0.25s cubic-bezier(.23,1,.32,1);
       cursor: pointer;
     }
-    .gijinka-card:hover { transform: translateY(-6px) rotate(-0.6deg); }
+    .gijinka-card:hover { transform: translateY(-6px) rotate(-0.5deg); }
     .gijinka-frame {
       width: 100%;
       aspect-ratio: 4 / 5;
-      background: #FFFFFF;
-      border: 1px solid rgba(66,66,66,0.18);
+      background: #FFFBF3;
+      border: 1px dashed rgba(66,66,66,0.22);
       border-radius: 2px;
       overflow: hidden;
       display: flex;
       align-items: center;
       justify-content: center;
-      padding: 6px;
+      padding: 8px;
     }
-    .gijinka-frame img {
-      width: 100%;
-      height: 100%;
-      object-fit: contain;
-    }
-    .gijinka-meta { display: flex; justify-content: space-between; align-items: baseline; }
-    .gijinka-meta b { font-size: 16px; color: var(--ink-strong); }
+    .gijinka-frame img { width: 100%; height: 100%; object-fit: contain; }
+    .gijinka-meta { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
+    .gijinka-meta b { font-size: 15px; color: var(--ink-strong); }
     .gijinka-meta span {
       font-family: var(--font-mono);
-      font-size: 11px;
+      font-size: 10.5px;
       color: var(--primary);
-      background: rgba(40,63,125,0.08);
+      background: rgba(40,63,125,0.09);
       padding: 2px 6px;
       border-radius: 2px;
     }
     .gijinka-sub { font-family: var(--font-mono); font-size: 11px; color: var(--ink-muted); }
 
-    /* Compact Live 19-Model Table inside Model Library Sheet */
     .catalog-box {
-      max-width: 1120px;
+      max-width: 1100px;
       margin: 0 auto;
       background: var(--paper-white);
       border: 1px solid var(--border-card);
@@ -661,6 +685,7 @@
       background: transparent;
       color: var(--ink);
       border-radius: 2px;
+      white-space: nowrap;
     }
     .filter-chip.active { background: var(--primary); color: var(--ink-light); border-color: var(--primary); }
     .search-input {
@@ -682,6 +707,7 @@
       color: var(--ink-muted);
       padding: 10px 8px;
       border-bottom: 1px dashed var(--border-nav);
+      white-space: nowrap;
     }
     .model-table td {
       padding: 10px 8px;
@@ -693,23 +719,24 @@
       width: 32px;
       height: 32px;
       object-fit: contain;
-      background: #fff;
+      background: #FFFBF3;
       border: 1px solid rgba(66,66,66,0.2);
       border-radius: 3px;
       padding: 2px;
+      flex-shrink: 0;
     }
 
-    /* ======================== 6. PRICING 3-COLUMN OVERLAPPING TIERS (ILLOCA 1:1) ======================== */
+    /* ======================== 6. PRICING 3-COLUMN OVERLAPPING TIERS ======================== */
     .pricing-grid {
-      max-width: 1120px;
-      margin: 44px auto 24px;
+      max-width: 1100px;
+      margin: 40px auto 24px;
       display: grid;
       grid-template-columns: repeat(3, 1fr);
       align-items: stretch;
     }
     @media (max-width: 960px) { .pricing-grid { grid-template-columns: 1fr; gap: 24px; margin-top: 24px; } }
     .tier-card {
-      padding: 36px 30px;
+      padding: 34px 28px;
       border: 1px solid var(--border-card);
       box-shadow: var(--shadow-card);
       display: flex;
@@ -722,24 +749,20 @@
     .tier-red {
       background: var(--paper-red);
       color: #FEF9F1;
-      margin: -28px 0;
+      margin: -22px 0;
+      padding-top: 56px;
+      padding-bottom: 56px;
       z-index: 3;
       border-color: rgba(0,0,0,0.22);
       box-shadow: 6px 8px rgba(0,0,0,0.16);
     }
     .tier-blue { background: var(--paper-blue); color: #FEF9F1; margin-left: -8px; z-index: 2; }
-    @media (max-width: 960px) { .tier-white, .tier-red, .tier-blue { margin: 0; } }
+    @media (max-width: 960px) { .tier-white, .tier-red, .tier-blue { margin: 0; padding: 30px 24px; } }
 
-    .tier-tag {
-      font-family: var(--font-mono);
-      font-size: 11px;
-      letter-spacing: 0.1em;
-      text-transform: uppercase;
-      opacity: 0.8;
-    }
-    .tier-name { font-family: var(--font-display); font-size: 30px; font-weight: 700; margin: 4px 0 10px; }
-    .tier-price { font-family: var(--font-display); font-size: 44px; font-weight: 700; line-height: 1; }
-    .tier-price small { font-family: var(--font-mono); font-size: 12px; font-weight: 400; opacity: 0.8; }
+    .tier-tag { font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; opacity: 0.85; }
+    .tier-name { font-family: var(--font-display); font-size: 28px; font-weight: 700; margin: 4px 0 10px; }
+    .tier-price { font-family: var(--font-display); font-size: 42px; font-weight: 700; line-height: 1; }
+    .tier-price small { font-family: var(--font-mono); font-size: 12px; font-weight: 400; opacity: 0.85; }
     .tick-list { list-style: none; margin: 16px 0; }
     .tick-list li {
       padding: 10px 0;
@@ -748,23 +771,19 @@
       display: flex;
       gap: 8px;
       align-items: flex-start;
+      line-height: 1.45;
     }
+    .tick-list li > span { display: inline; }
     .tick-list.light li { border-bottom-color: rgba(234, 223, 201, 0.38); }
-    .pricing-footnote {
-      text-align: center;
-      font-family: var(--font-mono);
-      font-size: 12px;
-      color: var(--ink-muted);
-      margin-top: 38px;
-    }
+    .pricing-footnote { text-align: center; font-family: var(--font-mono); font-size: 12px; color: var(--ink-muted); margin-top: 34px; }
 
-    /* ======================== 7. FAQS 4fr / 5fr ASYMMETRIC SPLIT (ILLOCA 1:1) ======================== */
+    /* ======================== 7. FAQS 4fr / 5fr ASYMMETRIC SPLIT ======================== */
     .faq-grid {
-      max-width: 1120px;
+      max-width: 1100px;
       margin: 0 auto;
       display: grid;
       grid-template-columns: 4fr 5fr;
-      gap: 64px;
+      gap: 56px;
       align-items: start;
     }
     @media (max-width: 900px) { .faq-grid { grid-template-columns: 1fr; gap: 32px; } }
@@ -781,11 +800,11 @@
     }
     .faq-left h2 {
       font-family: var(--font-display);
-      font-size: clamp(38px, 5vw, 66px);
-      line-height: 0.96;
+      font-size: clamp(36px, 4.8vw, 62px);
+      line-height: 0.98;
       letter-spacing: -0.03em;
       color: var(--ink-strong);
-      margin-bottom: 24px;
+      margin-bottom: 22px;
     }
     .faq-item { border-bottom: 1px dashed #313131; }
     .faq-q {
@@ -798,7 +817,7 @@
       align-items: center;
       gap: 16px;
       text-align: left;
-      font-size: 19px;
+      font-size: 18px;
       font-weight: 500;
       color: var(--ink-strong);
     }
@@ -815,41 +834,22 @@
       font-size: 14px;
     }
     .faq-item.open .faq-chevron { transform: rotate(180deg); }
-    .faq-a {
-      display: none;
-      padding: 0 0 20px;
-      font-size: 15px;
-      color: var(--ink-body);
-      line-height: 1.6;
-    }
+    .faq-a { display: none; padding: 0 0 20px; font-size: 15px; color: var(--ink-body); line-height: 1.62; }
     .faq-item.open .faq-a { display: block; }
 
-    /* ======================== 8. JOIN NOW DEEP NAVY + WIREFRAME CANVAS (ILLOCA 1:1) ======================== */
-    #join-canvas {
-      position: absolute;
-      inset: 0;
-      width: 100%;
-      height: 100%;
-      opacity: 0.28;
-      pointer-events: none;
-    }
+    /* ======================== 8. JOIN NOW & BLUEPRINT FOOTER ======================== */
+    #join-canvas { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0.28; pointer-events: none; }
     .join-inner { position: relative; z-index: 2; max-width: 860px; margin: 0 auto; text-align: center; }
     .join-inner h2 {
       font-family: var(--font-display);
-      font-size: clamp(40px, 6vw, 76px);
-      line-height: 0.96;
+      font-size: clamp(38px, 5.6vw, 72px);
+      line-height: 0.98;
       letter-spacing: -0.03em;
       color: var(--ink-cream);
       margin-bottom: 18px;
     }
-    .join-inner p { font-size: 18px; color: var(--ink-soft-light); margin-bottom: 28px; }
-    .roadmap-chips {
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: center;
-      gap: 10px;
-      margin-bottom: 34px;
-    }
+    .join-inner p { font-size: 18px; color: var(--ink-soft-light); margin-bottom: 26px; }
+    .roadmap-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-bottom: 32px; }
     .roadmap-chip {
       font-family: var(--font-mono);
       font-size: 12px;
@@ -861,38 +861,38 @@
       border-radius: 2px;
     }
 
-    /* ======================== 9. BLUEPRINT REVEAL + FLOATING FOOTER CARD (ILLOCA 1:1) ======================== */
     .footer-blueprint {
-      margin-top: -60px;
+      margin-top: 0;
       background: var(--blueprint-bg);
       background-image:
         linear-gradient(90deg, rgba(255,255,255,0.10) 1px, transparent 0),
         linear-gradient(rgba(255,255,255,0.10) 1px, transparent 0);
       background-size: 28px 28px;
-      padding: 120px 20px 64px;
+      padding: 64px 20px 64px;
       position: relative;
-      z-index: 1;
+      z-index: 7;
     }
     .footer-card {
-      max-width: 1120px;
+      max-width: 1140px;
       margin: 0 auto;
       background: var(--primary);
       border: 1px solid rgba(255,255,255,0.16);
       box-shadow: inset 0 2px 3px rgba(80,115,208,0.22), 6px 6px rgba(0,0,0,0.22);
-      padding: 44px 44px 32px;
+      padding: 40px 44px 32px;
       color: var(--ink-cream);
       position: relative;
       overflow: hidden;
     }
     .footer-watermark {
       font-family: var(--font-display);
-      font-size: clamp(64px, 12vw, 150px);
+      font-size: clamp(64px, 13vw, 176px);
       font-weight: 700;
       letter-spacing: -0.05em;
-      line-height: 0.85;
-      color: rgba(11, 25, 65, 0.35);
+      line-height: 0.86;
+      color: rgba(11, 25, 65, 0.36);
       user-select: none;
-      margin-bottom: 32px;
+      text-align: center;
+      margin-bottom: 34px;
     }
     .footer-cols {
       display: grid;
@@ -910,12 +910,7 @@
       color: var(--coral-emph);
       margin-bottom: 12px;
     }
-    .footer-col a {
-      display: block;
-      font-size: 14px;
-      color: var(--ink-soft-light);
-      padding: 4px 0;
-    }
+    .footer-col a { display: block; font-size: 14px; color: var(--ink-soft-light); padding: 4px 0; }
     .footer-col a:hover { color: #fff; text-decoration: underline dotted var(--coral-emph); }
     .footer-bottom {
       display: flex;
@@ -925,10 +920,10 @@
       padding-top: 18px;
       font-family: var(--font-mono);
       font-size: 12px;
-      color: rgba(234,223,201,0.65);
+      color: rgba(234,223,201,0.68);
     }
 
-    /* ======================== 10. OPENROUTER WORKSPACE CONSOLE (ILLOCA DESIGN SYSTEM) ======================== */
+    /* ======================== 9. OPENROUTER WORKSPACE CONSOLE ======================== */
     .workspace-shell {
       padding-top: 96px;
       min-height: 100vh;
@@ -938,7 +933,7 @@
       padding-right: 18px;
       padding-bottom: 48px;
       display: grid;
-      grid-template-columns: 248px 1fr;
+      grid-template-columns: 236px minmax(0, 1fr);
       gap: 20px;
       align-items: start;
     }
@@ -949,7 +944,7 @@
       border: 1px solid var(--border-nav);
       box-shadow: var(--shadow-card);
       border-radius: 3px;
-      padding: 16px 12px;
+      padding: 14px 10px;
       position: sticky;
       top: 96px;
     }
@@ -960,8 +955,9 @@
       padding: 6px 10px 12px;
       border-bottom: 1px dashed rgba(66,66,66,0.28);
       margin-bottom: 10px;
+      word-break: break-word;
     }
-    .ws-crumb b { display: block; color: var(--ink-strong); font-size: 13px; margin-top: 2px; }
+    .ws-crumb b { display: block; color: var(--ink-strong); font-size: 12.5px; margin-top: 2px; }
     .ws-group-label {
       font-family: var(--font-mono);
       font-size: 10px;
@@ -975,7 +971,7 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 9px 10px;
+      padding: 8px 10px;
       border: 1px solid transparent;
       border-radius: 3px;
       background: transparent;
@@ -1007,41 +1003,36 @@
       border: 1px solid var(--border-nav);
       box-shadow: var(--shadow-sheet);
       border-radius: 3px;
-      padding: 28px;
-      min-height: 76vh;
+      padding: 26px;
+      min-width: 0;
     }
     .ws-header {
       display: flex;
       justify-content: space-between;
-      align-items: flex-start;
-      gap: 16px;
+      align-items: center;
+      gap: 14px;
       flex-wrap: wrap;
       margin-bottom: 18px;
     }
-    .ws-header h1 {
-      font-family: var(--font-display);
-      font-size: 28px;
-      font-weight: 700;
-      color: var(--ink-strong);
-      line-height: 1.1;
-    }
-    .ws-header p { font-size: 13px; color: var(--ink-muted); margin-top: 4px; }
-    .ws-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .ws-header h1 { font-family: var(--font-display); font-size: 26px; font-weight: 700; color: var(--ink-strong); line-height: 1.15; }
+    .ws-header p { font-size: 13px; color: var(--ink-muted); margin-top: 3px; }
+    .ws-controls { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; }
+    @media (max-width: 720px) { .ws-controls { flex-wrap: wrap; } }
     .ws-pill {
       font-family: var(--font-mono);
       font-size: 12px;
-      padding: 6px 10px;
+      height: 36px;
+      padding: 0 10px;
+      display: inline-flex;
+      align-items: center;
       background: var(--canvas);
       border: 1px solid var(--border-card);
       border-radius: 2px;
       color: var(--ink-strong);
+      white-space: nowrap;
     }
-    .ws-subtabs {
-      display: flex;
-      gap: 18px;
-      border-bottom: 1px dashed var(--border-nav);
-      margin-bottom: 22px;
-    }
+    select.ws-pill { width: auto; cursor: pointer; }
+    .ws-subtabs { display: flex; gap: 18px; border-bottom: 1px dashed var(--border-nav); margin-bottom: 20px; }
     .ws-subtab {
       background: transparent;
       border: 0;
@@ -1054,46 +1045,49 @@
     }
     .ws-subtab.active { color: var(--primary); border-bottom-color: var(--coral); }
 
-    /* OpenRouter 图一 Empty-State / Quickstart Banner */
     .ws-first-req {
       background: var(--canvas);
       border: 1px dashed var(--border-nav);
       border-radius: 3px;
-      padding: 28px 20px;
+      padding: 24px 20px;
       text-align: center;
       margin-bottom: 20px;
     }
-    .ws-first-req h2 { font-family: var(--font-display); font-size: 22px; color: var(--ink-strong); margin-bottom: 6px; }
-    .ws-first-req p { font-size: 13px; color: var(--ink-body); max-width: 540px; margin: 0 auto 18px; }
-    .ws-first-actions { display: flex; justify-content: center; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .ws-first-req h2 { font-family: var(--font-display); font-size: 21px; color: var(--ink-strong); margin-bottom: 6px; }
+    .ws-first-req p { font-size: 13.5px; color: var(--ink-body); max-width: 560px; margin: 0 auto 16px; }
+    .ws-first-actions { display: flex; justify-content: center; align-items: center; gap: 10px; flex-wrap: wrap; }
 
-    /* OpenRouter 图一 5-Card KPI Strip */
+    /* Balanced 5-column KPI row (OpenRouter 图一) */
     .kpi-grid {
       display: grid;
-      grid-template-columns: repeat(5, 1fr);
-      gap: 12px;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 10px;
       margin-bottom: 18px;
     }
-    @media (max-width: 1080px) { .kpi-grid { grid-template-columns: repeat(2, 1fr); } }
+    @media (max-width: 820px) { .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
     .kpi-card {
       background: #FFFBF3;
       border: 1px solid var(--border-card);
       box-shadow: 3px 3px rgba(0,0,0,0.06);
-      padding: 14px 16px;
+      padding: 13px 14px;
       border-radius: 2px;
+      min-width: 0;
     }
-    .kpi-card label { font-family: var(--font-mono); font-size: 11px; color: var(--ink-muted); display: block; margin-bottom: 6px; }
-    .kpi-card strong { font-family: var(--font-display); font-size: 24px; color: var(--ink-strong); display: block; line-height: 1.1; }
-    .kpi-card small { font-family: var(--font-mono); font-size: 11px; color: var(--ink-num); display: block; margin-top: 6px; }
+    .kpi-card label { font-family: var(--font-mono); font-size: 11px; color: var(--ink-muted); display: block; margin-bottom: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .kpi-card strong { font-family: var(--font-display); font-size: 22px; color: var(--ink-strong); display: block; line-height: 1.1; }
+    .kpi-card small { font-family: var(--font-mono); font-size: 10.5px; color: var(--ink-num); display: block; margin-top: 6px; }
 
-    .ws-two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 18px; }
-    @media (max-width: 820px) { .ws-two-col { grid-template-columns: 1fr; } }
+    .ws-two-col { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; margin-bottom: 18px; }
+    .pg-grid { display: grid; grid-template-columns: minmax(230px, 270px) minmax(0, 1fr); gap: 16px; }
+    @media (max-width: 820px) { .ws-two-col, .pg-grid { grid-template-columns: 1fr; } }
+
     .ws-panel {
       background: #FFFBF3;
       border: 1px solid var(--border-card);
       box-shadow: 3px 3px rgba(0,0,0,0.06);
       border-radius: 2px;
       padding: 18px;
+      min-width: 0;
     }
     .ws-panel-head {
       display: flex;
@@ -1105,19 +1099,13 @@
     }
     .ws-panel-head h3 { font-size: 15px; font-weight: 600; color: var(--ink-strong); }
     .ws-panel-head button { background: transparent; border: 0; font-family: var(--font-mono); font-size: 12px; color: var(--cobalt); }
-    .empty-window {
-      padding: 34px 12px;
-      text-align: center;
-      font-family: var(--font-mono);
-      font-size: 12px;
-      color: var(--ink-num);
-    }
+    .empty-window { padding: 30px 12px; text-align: center; font-family: var(--font-mono); font-size: 12px; color: var(--ink-num); }
 
-    /* Form controls & Modals */
     .field { margin-bottom: 12px; }
     .field label { display: block; font-family: var(--font-mono); font-size: 11px; color: var(--ink-muted); margin-bottom: 4px; text-transform: uppercase; }
-    .input, select, textarea {
+    .input, select.input, textarea.input {
       width: 100%;
+      min-width: 0;
       padding: 9px 11px;
       border: 1px solid var(--border-nav);
       background: #fff;
@@ -1126,6 +1114,10 @@
       font-family: var(--font-body);
       font-size: 14px;
     }
+    .pg-composer { display: flex; gap: 8px; width: 100%; align-items: center; }
+    .pg-composer .input { flex: 1 1 0; min-width: 0; }
+    .pg-prompt-chips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+
     .modal-backdrop {
       position: fixed;
       inset: 0;
@@ -1139,14 +1131,14 @@
     }
     .modal-card {
       width: 100%;
-      max-width: 440px;
+      max-width: 460px;
       background: var(--paper-white);
       border: 1px solid var(--border-nav);
       box-shadow: 8px 8px rgba(0,0,0,0.22);
       padding: 26px;
       border-radius: 3px;
     }
-    .modal-card h3 { font-family: var(--font-display); font-size: 24px; margin-bottom: 6px; color: var(--ink-strong); }
+    .modal-card h3 { font-family: var(--font-display); font-size: 22px; margin-bottom: 6px; color: var(--ink-strong); }
     .toast {
       position: fixed;
       right: 20px;
@@ -1164,43 +1156,36 @@
     .chat-box {
       border: 1px solid var(--border-card);
       background: #fff;
-      min-height: 260px;
-      max-height: 420px;
+      min-height: 250px;
+      max-height: 390px;
       overflow-y: auto;
       padding: 16px;
       margin-bottom: 12px;
       border-radius: 2px;
     }
     .chat-msg { display: flex; gap: 10px; margin-bottom: 12px; align-items: flex-start; }
-    .chat-msg img { width: 36px; height: 36px; object-fit: contain; background: #fff; border: 1px solid var(--border-card); border-radius: 3px; padding: 2px; flex-shrink: 0; }
+    .chat-msg img { width: 34px; height: 34px; object-fit: contain; background: #FFFBF3; border: 1px solid var(--border-card); border-radius: 3px; padding: 2px; flex-shrink: 0; }
     .chat-bubble { background: var(--canvas); padding: 10px 14px; border-radius: 3px; font-size: 14px; white-space: pre-wrap; max-width: 85%; }
     .chat-msg.user { flex-direction: row-reverse; }
     .chat-msg.user .chat-bubble { background: var(--primary); color: var(--ink-light); }
-    .lang-toggle {
-      height: 36px;
-      padding: 0 11px;
-      border: 1px solid var(--border-nav);
-      background: var(--canvas);
-      color: var(--ink-strong);
-      font-family: var(--font-mono);
-      font-size: 12px;
-      font-weight: 600;
-      border-radius: 3px;
-      box-shadow: 2px 2px rgba(0,0,0,0.08);
-      transition: background 0.15s, color 0.15s;
-    }
-    .lang-toggle:hover { background: var(--primary); color: var(--ink-light); border-color: var(--primary); }
   </style>
 </head>
 <body>
 
-  <!-- ======================== FIXED FLOATING NAVIGATION (ILLOCA 1:1) ======================== -->
+  <!-- ======================== FIXED FLOATING NAVIGATION ======================== -->
   <header class="nav-fixed">
     <div class="nav-row">
       <div class="nav-marginalia" id="nav-coords">X: 0000 / Y: 0000</div>
       <nav class="nav-shell">
         <div class="brand" onclick="switchView('landing')">
-          <span class="brand-mark"><i></i><i></i><i></i><i></i></span>
+          <svg viewBox="0 0 36 36" aria-hidden="true">
+            <rect width="36" height="36" rx="2" fill="#283F7D"/>
+            <path d="M5 5h11v11H5z" fill="#FFFBF3"/>
+            <path d="M20 5h11L20 16z" fill="#EC633D"/>
+            <circle cx="10.5" cy="25.5" r="5.5" fill="none" stroke="#FFFBF3" stroke-width="2.2"/>
+            <path d="M20 20h11v11H20z" fill="#3B60C5"/>
+            <path d="M20 25.5h11M25.5 20v11" stroke="#FFFBF3" stroke-width="1.5"/>
+          </svg>
           <span>moliply<sup style="font-size:11px">®</sup></span>
         </div>
 
@@ -1209,14 +1194,17 @@
           <button class="nav-link" id="nav-pricing" onclick="goLandingSection('pricing')">Pricing</button>
           <button class="nav-link" id="nav-faqs" onclick="goLandingSection('faqs')">Docs &amp; FAQ</button>
           <button class="nav-link" id="nav-workspace" onclick="switchView('workspace')">Workspace</button>
-          <a class="nav-link" href="https://moliply.shop" target="_blank" rel="noopener">Credits Shop ↗</a>
+          <a class="nav-link" id="nav-shop" href="https://moliply.shop" target="_blank" rel="noopener">Credits Shop ↗</a>
         </div>
 
         <div class="nav-actions">
-          <button class="lang-toggle" id="lang-toggle-btn" onclick="toggleLang()" title="切换中/英文">EN</button>
+          <button class="cmd-k-btn" onclick="openCmdModal()" title="Quick Search"><span>Search</span><kbd>⌘K</kbd></button>
+          <button class="lang-toggle" id="lang-toggle-btn" onclick="toggleLang()" title="Switch Language">EN</button>
           <button class="nav-link" id="nav-auth-btn" onclick="openAuthModal('login')">Sign in</button>
-          <button class="btn-illoca" onclick="switchView('workspace')">
-            <span class="btn-tile">⌘</span>
+          <button class="btn-illoca" id="nav-dashboard-btn" onclick="switchView('workspace')">
+            <span class="btn-tile">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16"/><path d="M4 20 12 4l8 16"/><path d="M8.5 13h7"/></svg>
+            </span>
             <span id="nav-cta-label">Dashboard</span>
           </button>
         </div>
@@ -1225,41 +1213,39 @@
     </div>
   </header>
 
-  <!-- ======================== VIEW 1: 1:1 ILLOCA LANDING × OPENROUTER MULTI-MODEL ======================== -->
+  <!-- ======================== VIEW 1: 1:1 ILLOCA LANDING × OPENROUTER ======================== -->
   <main id="view-landing">
-    <!-- HERO -->
     <section class="hero">
       <div class="hero-inner">
-        <div class="eyebrow-hand">Multi-Model Gateway · Live</div>
-        <h1>The future is multi-model</h1>
-        <p class="hero-sub">
-          Run all your AI workloads on one neutral architectural gateway — native OpenAI, Anthropic, and Gemini pass-through with Prompt Caching, BYOK, and automatic multi-pool failover.
-        </p>
+        <div class="eyebrow-hand" id="hero-eyebrow">Multi-Model Gateway · Live</div>
+        <h1 id="hero-title">The future is multi-model</h1>
+        <p class="hero-sub" id="hero-sub">Run all your AI workloads on one neutral architectural gateway — native OpenAI, Anthropic, and Gemini pass-through with Prompt Caching, BYOK, and automatic multi-pool failover.</p>
 
         <div class="hero-cta-row">
           <button class="btn-illoca" onclick="openQuickKeyFlow()">
-            <span class="btn-tile">↗</span>
-            <span>Get API key</span>
+            <span class="btn-tile">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg>
+            </span>
+            <span id="hero-cta-primary">Get API key</span>
           </button>
           <button class="btn-paper" onclick="switchView('workspace')">
-            <span>Open Workspace</span>
+            <span id="hero-cta-secondary">Open Workspace</span>
             <span class="arrow-box">→</span>
           </button>
         </div>
 
         <div class="hero-stats">
-          <div class="hero-stat"><b id="stat-models">19+</b><span>Frontier Models</span></div>
-          <div class="hero-stat"><b>0 ms</b><span>Schema Mutation</span></div>
-          <div class="hero-stat"><b>99.95%</b><span>Multi-Pool Uptime</span></div>
-          <div class="hero-stat"><b>0.1×</b><span>Prompt Cache Read</span></div>
+          <div class="hero-stat"><b id="stat-models">19+</b><span id="stat-lbl-1">Frontier Models</span></div>
+          <div class="hero-stat"><b>0 ms</b><span id="stat-lbl-2">Schema Mutation</span></div>
+          <div class="hero-stat"><b>99.95%</b><span id="stat-lbl-3">Multi-Pool Uptime</span></div>
+          <div class="hero-stat"><b>0.1×</b><span id="stat-lbl-4">Prompt Cache Read</span></div>
         </div>
 
-        <!-- 16:9 Framed Interactive Orbital Multi-Model Centerpiece (Illoca Frame × OpenRouter 图二) -->
         <div class="hero-stage">
           <div class="stage-bar">
-            <div class="stage-dots">
-              <span></span><span></span><span></span>
-              <span style="margin-left:8px;color:#EADFC9">api.moliply.com · Unified Multi-Model Router</span>
+            <div class="stage-left">
+              <div class="stage-dots"><i></i><i></i><i></i></div>
+              <span class="stage-domain" id="stage-domain-txt">api.moliply.com · Unified Multi-Model Router</span>
             </div>
             <div class="stage-tabs">
               <button class="stage-tab active" onclick="setHeroSnippet('anthropic', this)">Anthropic /v1/messages</button>
@@ -1270,18 +1256,18 @@
           <div class="stage-body">
             <div class="orbital-wrap">
               <canvas id="orbital-canvas"></canvas>
-              <div class="orbital-caption">ORBITAL ROUTING TOPOLOGY · ZERO-MUTATION PASS-THROUGH · STICKY AFFINITY</div>
+              <div class="orbital-caption" id="orbital-caption">ORBITAL ROUTING TOPOLOGY · ZERO-MUTATION PASS-THROUGH · STICKY AFFINITY</div>
             </div>
             <div class="stage-code-panel">
               <div>
-                <div class="mono" style="font-size:11px;color:#EC633D;margin-bottom:8px;letter-spacing:.08em">DROP-IN SDK CONFIGURATION</div>
+                <div class="mono" id="sdk-cfg-label" style="font-size:11px;color:#EC633D;margin-bottom:8px;letter-spacing:.08em">DROP-IN SDK CONFIGURATION</div>
                 <pre id="hero-code-snippet"></pre>
               </div>
               <div class="stage-gijinka-strip">
-                <img id="hero-gijinka-thumb" src="/static/characters/claude.webp" alt="Claude 娘" />
+                <img id="hero-gijinka-thumb" src="/static/characters/claude.webp" alt="Claude" />
                 <div class="meta">
-                  <strong id="hero-gijinka-name">Claude 娘 · claude-sonnet-4</strong>
-                  <small id="hero-gijinka-spec">200K Context · Native Prompt Caching 0.1× · Official AI-Gijinka Edition</small>
+                  <strong id="hero-gijinka-name">Claude · claude-sonnet-4</strong>
+                  <small id="hero-gijinka-spec">200K Context · Native Prompt Caching 0.1×</small>
                 </div>
               </div>
             </div>
@@ -1289,398 +1275,259 @@
         </div>
 
         <div class="partner-strip">
-          <span>CLAUDE CODE</span>
-          <span>CURSOR</span>
-          <span>OPENAI SDK</span>
-          <span>ANTHROPIC SDK</span>
-          <span>GOOGLE GENAI</span>
-          <span>CLINE / ROO</span>
-          <span>LANGCHAIN</span>
-          <span>VERCEL AI SDK</span>
+          <span>CLAUDE CODE</span><span>CURSOR</span><span>OPENAI SDK</span><span>ANTHROPIC SDK</span><span>GOOGLE GENAI</span><span>CLINE / ROO</span><span>LANGCHAIN</span><span>VERCEL AI SDK</span>
         </div>
       </div>
     </section>
 
     <!-- FOLDER SHEET #1: FEATURES -->
     <section class="sheet-wrap" id="features">
-      <div class="folder-tab-row">
-        <div class="folder-tab tab-features">01 // FEATURES</div>
-      </div>
-      <div class="sheet-body sheet-features sheet-tilt-l">
-        <div class="sec-head">
-          <h2>Turn one key into every model</h2>
-          <p>Engineered like a precision drafting instrument: raw protocol fidelity, sub-second failover, and workspace-grade observability out of the box.</p>
-        </div>
-        <div class="features-grid">
-          <article class="feature-card">
-            <span class="feature-num">01</span>
-            <h3>Zero-Mutation Pass-Through</h3>
-            <p>Native Anthropic <code>/v1/messages</code>, OpenAI <code>/v1/chat/completions</code> &amp; <code>/v1/responses</code>, and Gemini <code>/v1beta</code> endpoints. Extended thinking, tool calls, and cache_control headers arrive untouched.</p>
-          </article>
-          <article class="feature-card">
-            <span class="feature-num">02</span>
-            <h3>Dual Pool + BYOK Failover</h3>
-            <p>Combine official API keys, CCE OAuth subscription pools, and your own BYOK credentials with circuit-breaking retries, sticky session affinity, and automatic 429/529 rerouting.</p>
-          </article>
-          <article class="feature-card">
-            <span class="feature-num">03</span>
-            <h3>OpenRouter-Grade Workspace</h3>
-            <p>Track total spend, request volume, token throughput, cache hit rate, and blended $/1M across keys and models in real time — plus instant sub-key splitting and Prometheus <code>/metrics</code>.</p>
-          </article>
-          <article class="feature-card">
-            <span class="feature-num">04</span>
-            <h3>Prompt Caching &amp; Guardrails</h3>
-            <p>Full 1.25× cache-write and 0.1× cache-read billing transparency, per-key RPM rate limits, and hard USD credit caps so runaway agents never burn your budget.</p>
-          </article>
+      <div class="sheet-frame tilt-l">
+        <div class="folder-tab-row"><div class="folder-tab tab-features" id="tab-feat">01 // FEATURES</div></div>
+        <div class="sheet-body sheet-features">
+          <div class="sec-head">
+            <h2 id="feat-h2">Turn one key into every model</h2>
+            <p id="feat-p">Engineered like a precision drafting instrument: raw protocol fidelity, sub-second failover, and workspace-grade observability out of the box.</p>
+          </div>
+          <div class="features-grid">
+            <article class="feature-card"><span class="feature-num">01</span><h3 id="f1-h">Zero-Mutation Pass-Through</h3><p id="f1-p">Native Anthropic /v1/messages, OpenAI /v1/chat/completions &amp; /v1/responses, and Gemini /v1beta endpoints. Extended thinking, tool calls, and cache_control headers arrive untouched.</p></article>
+            <article class="feature-card"><span class="feature-num">02</span><h3 id="f2-h">Dual Pool + BYOK Failover</h3><p id="f2-p">Combine official API keys, CCE OAuth subscription pools, and your own BYOK credentials with circuit-breaking retries, sticky session affinity, and automatic 429/529 rerouting.</p></article>
+            <article class="feature-card"><span class="feature-num">03</span><h3 id="f3-h">OpenRouter-Grade Workspace</h3><p id="f3-p">Track total spend, request volume, token throughput, cache hit rate, and blended $/1M across keys and models in real time — plus instant sub-key splitting and Prometheus /metrics.</p></article>
+            <article class="feature-card"><span class="feature-num">04</span><h3 id="f4-h">Prompt Caching &amp; Guardrails</h3><p id="f4-p">Full 1.25× cache-write and 0.1× cache-read billing transparency, per-key RPM rate limits, and hard USD credit caps so runaway agents never burn your budget.</p></article>
+          </div>
         </div>
       </div>
     </section>
 
-    <!-- FOLDER SHEET #2: MODEL LIBRARY (OFFICIAL AI-GIJINKA ROSTER CAROUSEL + LIVE 19-MODEL DIRECTORY) -->
+    <!-- FOLDER SHEET #2: MODEL LIBRARY -->
     <section class="sheet-wrap z3" id="library">
-      <div class="folder-tab-row right">
-        <div class="folder-tab tab-library">02 // MODEL LIBRARY</div>
-      </div>
-      <div class="sheet-body sheet-library sheet-tilt-r">
-        <div class="sec-head">
-          <div class="eyebrow-hand">Official AI-Gijinka Roster</div>
-          <h2>Built for every workload</h2>
-          <p>Click any model card to inspect pricing or test it live inside the MOLIPLY Workspace Playground.</p>
-        </div>
-
-        <div class="marquee-viewport">
-          <div class="marquee-track" id="gijinka-marquee"></div>
-        </div>
-
-        <div class="catalog-box">
-          <div class="catalog-toolbar">
-            <div class="chip-group">
-              <button class="filter-chip active" onclick="filterModels('all', this)">All Models</button>
-              <button class="filter-chip" onclick="filterModels('anthropic', this)">Anthropic</button>
-              <button class="filter-chip" onclick="filterModels('openai', this)">OpenAI &amp; Compat</button>
-              <button class="filter-chip" onclick="filterModels('gemini', this)">Gemini</button>
-            </div>
-            <input class="search-input" id="model-search" placeholder="Filter model id, provider..." oninput="renderModelTable()" />
+      <div class="sheet-frame tilt-r">
+        <div class="folder-tab-row right"><div class="folder-tab tab-library" id="tab-lib">02 // MODEL LIBRARY</div></div>
+        <div class="sheet-body sheet-library">
+          <div class="sec-head">
+            <div class="eyebrow-hand" id="lib-eyebrow">Official AI-Gijinka Roster</div>
+            <h2 id="lib-h2">Built for every workload</h2>
+            <p id="lib-p">Click any model card to inspect pricing or test it live inside the MOLIPLY Workspace Playground.</p>
           </div>
-          <div style="overflow-x:auto">
-            <table class="model-table">
-              <thead>
-                <tr>
-                  <th>Model</th>
-                  <th>Protocol</th>
-                  <th>Context</th>
-                  <th>Input / 1M</th>
-                  <th>Output / 1M</th>
-                  <th>Cache Read</th>
-                  <th>Action</th>
-                </tr>
-              </thead>
-              <tbody id="model-table-body"></tbody>
-            </table>
+          <div class="marquee-viewport"><div class="marquee-track" id="gijinka-marquee"></div></div>
+          <div class="catalog-box">
+            <div class="catalog-toolbar">
+              <div class="chip-group">
+                <button class="filter-chip active" id="flt-all" onclick="filterModels('all', this)">All Models</button>
+                <button class="filter-chip" onclick="filterModels('anthropic', this)">Anthropic</button>
+                <button class="filter-chip" id="flt-openai" onclick="filterModels('openai', this)">OpenAI &amp; Compat</button>
+                <button class="filter-chip" onclick="filterModels('gemini', this)">Gemini</button>
+              </div>
+              <input class="search-input" id="model-search" placeholder="Filter model id, provider..." oninput="renderModelTable()" />
+            </div>
+            <div style="overflow-x:auto">
+              <table class="model-table">
+                <thead>
+                  <tr>
+                    <th id="th-model">Model</th>
+                    <th id="th-proto">Protocol</th>
+                    <th id="th-ctx">Context</th>
+                    <th id="th-in">Input / 1M</th>
+                    <th id="th-out">Output / 1M</th>
+                    <th id="th-cache">Cache Read</th>
+                    <th id="th-act">Action</th>
+                  </tr>
+                </thead>
+                <tbody id="model-table-body"></tbody>
+              </table>
+            </div>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- FOLDER SHEET #3: PRICING (3-COLUMN OVERLAPPING WHITE / TERRACOTTA / COBALT) -->
+    <!-- FOLDER SHEET #3: PRICING -->
     <section class="sheet-wrap z4" id="pricing">
-      <div class="folder-tab-row">
-        <div class="folder-tab tab-pricing">03 // PRICING</div>
-      </div>
-      <div class="sheet-body sheet-pricing sheet-tilt-l">
-        <div class="sec-head">
-          <h2>Transparent pay-as-you-go — <span class="emph">zero hidden markup.</span></h2>
-          <p>Top up credits instantly at <strong>moliply.shop</strong> or bring your own keys. Credits never expire and work across all 19+ models.</p>
+      <div class="sheet-frame tilt-l">
+        <div class="folder-tab-row"><div class="folder-tab tab-pricing" id="tab-price">03 // PRICING</div></div>
+        <div class="sheet-body sheet-pricing">
+          <div class="sec-head">
+            <h2 id="price-h2">Transparent pay-as-you-go — <span class="emph">zero hidden markup.</span></h2>
+            <p id="price-p">Top up credits instantly at moliply.shop or bring your own keys. Credits never expire and work across all 19+ models.</p>
+          </div>
+          <div class="pricing-grid" id="pricing-grid"></div>
+          <p class="pricing-footnote" id="price-foot">Every registered workspace includes instant API key generation and live Playground access.</p>
         </div>
-
-        <div class="pricing-grid">
-          <div class="tier-card tier-white">
-            <div>
-              <div class="tier-tag">Explore</div>
-              <div class="tier-name">Starter Pack</div>
-              <div class="tier-price">$5 <small>/ credit pack</small></div>
-              <ul class="tick-list">
-                <li>✓ Instant API key issuance (<code>sk-moli-...</code>)</li>
-                <li>✓ Access to all 19+ frontier models</li>
-                <li>✓ 60 RPM workspace rate limit</li>
-                <li>✓ Full Prompt Caching 0.1× discount</li>
-                <li>✓ Real-time Activity &amp; Logs dashboard</li>
-              </ul>
-            </div>
-            <a class="btn-paper" href="https://moliply.shop" target="_blank" rel="noopener">
-              <span>Buy Starter Credits</span>
-              <span class="arrow-box">→</span>
-            </a>
-          </div>
-
-          <div class="tier-card tier-red">
-            <div>
-              <div class="tier-tag">Most Popular · Developer</div>
-              <div class="tier-name">Pro Builder</div>
-              <div class="tier-price">$20 <small>/ credit pack</small></div>
-              <ul class="tick-list light">
-                <li>✓ Priority CCE + Official API dual-pool routing</li>
-                <li>✓ 180 RPM &amp; unlimited sub-key splitting</li>
-                <li>✓ Claude Code &amp; Cursor zero-config presets</li>
-                <li>✓ Automatic 429/529 cross-channel failover</li>
-                <li>✓ Blended $/1M &amp; cache hit telemetry</li>
-              </ul>
-            </div>
-            <a class="btn-paper blue-arrow" href="https://moliply.shop" target="_blank" rel="noopener">
-              <span>Top Up Pro Credits</span>
-              <span class="arrow-box">→</span>
-            </a>
-          </div>
-
-          <div class="tier-card tier-blue">
-            <div>
-              <div class="tier-tag">Scale · Organization</div>
-              <div class="tier-name">Team &amp; BYOK</div>
-              <div class="tier-price">$100 <small>/ credit pack</small></div>
-              <ul class="tick-list light">
-                <li>✓ Bring Your Own Key (BYOK) hybrid routing</li>
-                <li>✓ 600 RPM dedicated concurrency pool</li>
-                <li>✓ Per-key USD guardrails &amp; instant revocation</li>
-                <li>✓ Prometheus <code>/metrics</code> &amp; webhook alerts</li>
-                <li>✓ Dedicated onboarding &amp; invoice support</li>
-              </ul>
-            </div>
-            <button class="btn-paper" onclick="switchView('workspace')">
-              <span>Open Team Workspace</span>
-              <span class="arrow-box">→</span>
-            </button>
-          </div>
-        </div>
-
-        <p class="pricing-footnote">Every registered workspace includes instant API key generation and live Playground access.</p>
       </div>
     </section>
 
-    <!-- FOLDER SHEET #4: FAQS (4fr / 5fr ASYMMETRIC SPLIT) -->
+    <!-- FOLDER SHEET #4: FAQS -->
     <section class="sheet-wrap z5" id="faqs">
-      <div class="folder-tab-row right">
-        <div class="folder-tab tab-faqs">04 // FAQS</div>
+      <div class="sheet-frame tilt-r">
+        <div class="folder-tab-row right"><div class="folder-tab tab-faqs" id="tab-faq">04 // FAQS</div></div>
+        <div class="sheet-body sheet-faqs">
+          <div class="faq-grid">
+            <div class="faq-left">
+              <div class="faq-help-tag" id="faq-help">need help?</div>
+              <h2 id="faq-h2">Frequently Asked Questions</h2>
+              <p id="faq-p" style="color:var(--ink-body);margin-bottom:24px">Everything you need to connect Claude Code, Cursor, OpenAI SDK, or custom agents to api.moliply.com.</p>
+              <button class="btn-paper" onclick="switchView('workspace')">
+                <span id="faq-cta">Launch Workspace</span><span class="arrow-box">→</span>
+              </button>
+            </div>
+            <div class="faq-right" id="faq-list"></div>
+          </div>
+        </div>
       </div>
-      <div class="sheet-body sheet-faqs sheet-tilt-r">
-        <div class="faq-grid">
-          <div class="faq-left">
-            <div class="faq-help-tag">need help?</div>
-            <h2>Frequently Asked Questions</h2>
-            <p style="color:var(--ink-body);margin-bottom:24px">Everything you need to connect Claude Code, Cursor, OpenAI SDK, or custom agents to <code>api.moliply.com</code>.</p>
-            <button class="btn-paper" onclick="switchView('workspace')">
-              <span>Launch Workspace</span>
-              <span class="arrow-box">→</span>
+    </section>
+
+    <!-- FOLDER SHEET #5: JOIN NOW -->
+    <section class="sheet-wrap z6" id="signup">
+      <div class="sheet-frame">
+        <div class="folder-tab-row"><div class="folder-tab tab-join" id="tab-join">05 // JOIN NOW</div></div>
+        <div class="sheet-body sheet-join">
+          <canvas id="join-canvas"></canvas>
+          <div class="join-inner">
+            <h2 id="join-h2">One endpoint.<br/>Every frontier model.</h2>
+            <p id="join-p">Start building in under 30 seconds — zero lock-in, full protocol fidelity, and unified billing across every provider.</p>
+            <div class="roadmap-chips">
+              <span class="roadmap-chip">Anthropic /v1/messages</span>
+              <span class="roadmap-chip">OpenAI /v1/chat/completions</span>
+              <span class="roadmap-chip">OpenAI /v1/responses</span>
+              <span class="roadmap-chip">Gemini /v1beta</span>
+              <span class="roadmap-chip">Prompt Caching 0.1×</span>
+              <span class="roadmap-chip">BYOK Hybrid Pool</span>
+              <span class="roadmap-chip">Sub-Key Splitting</span>
+              <span class="roadmap-chip">Budget Guardrails</span>
+              <span class="roadmap-chip">Prometheus /metrics</span>
+            </div>
+            <button class="btn-paper" onclick="openQuickKeyFlow()">
+              <span id="join-cta">Create free API key</span><span class="arrow-box">→</span>
             </button>
           </div>
-          <div class="faq-right" id="faq-list"></div>
         </div>
       </div>
     </section>
 
-    <!-- FOLDER SHEET #5: JOIN NOW (DEEP NAVY + FLOATING WIREFRAME CUBES) -->
-    <section class="sheet-wrap z6" id="signup">
-      <div class="folder-tab-row">
-        <div class="folder-tab tab-join">05 // JOIN NOW</div>
-      </div>
-      <div class="sheet-body sheet-join">
-        <canvas id="join-canvas"></canvas>
-        <div class="join-inner">
-          <h2>One endpoint.<br/>Every frontier model.</h2>
-          <p>Start building in under 30 seconds — zero lock-in, full protocol fidelity, and unified billing across every provider.</p>
-          <div class="roadmap-chips">
-            <span class="roadmap-chip">Anthropic /v1/messages</span>
-            <span class="roadmap-chip">OpenAI /v1/chat/completions</span>
-            <span class="roadmap-chip">OpenAI /v1/responses</span>
-            <span class="roadmap-chip">Gemini /v1beta</span>
-            <span class="roadmap-chip">Prompt Caching 0.1×</span>
-            <span class="roadmap-chip">BYOK Hybrid Pool</span>
-            <span class="roadmap-chip">Sub-Key Splitting</span>
-            <span class="roadmap-chip">Budget Guardrails</span>
-            <span class="roadmap-chip">Prometheus /metrics</span>
-          </div>
-          <button class="btn-paper" onclick="openQuickKeyFlow()">
-            <span>Create free API key</span>
-            <span class="arrow-box">→</span>
-          </button>
-        </div>
-      </div>
-    </section>
-
-    <!-- BLUEPRINT REVEAL + FLOATING FOOTER CARD -->
+    <!-- BLUEPRINT FOOTER -->
     <footer class="footer-blueprint">
       <div class="footer-card">
         <div class="footer-watermark">moliply®</div>
         <div class="footer-cols">
-          <div>
-            <p style="font-size:15px;color:#EADFC9;max-width:340px;line-height:1.6">
-              Architectural-grade AI API relay and multi-model workspace. Built for engineers who demand raw protocol fidelity and zero downtime.
-            </p>
+          <div><p id="ft-tagline" style="font-size:15px;color:#EADFC9;max-width:340px;line-height:1.6">Architectural-grade AI API relay and multi-model workspace. Built for engineers who demand raw protocol fidelity and zero downtime.</p></div>
+          <div class="footer-col">
+            <h4 id="ft-h-quick">Quick Links</h4>
+            <a id="ft-l-feat" href="#features" onclick="goLandingSection('features');return false;">Features</a>
+            <a id="ft-l-lib" href="#library" onclick="goLandingSection('library');return false;">Model Library</a>
+            <a id="ft-l-price" href="#pricing" onclick="goLandingSection('pricing');return false;">Pricing</a>
+            <a id="ft-l-faq" href="#faqs" onclick="goLandingSection('faqs');return false;">FAQs</a>
           </div>
           <div class="footer-col">
-            <h4>Quick Links</h4>
-            <a href="#features" onclick="goLandingSection('features');return false;">Features</a>
-            <a href="#library" onclick="goLandingSection('library');return false;">Model Library</a>
-            <a href="#pricing" onclick="goLandingSection('pricing');return false;">Pricing</a>
-            <a href="#faqs" onclick="goLandingSection('faqs');return false;">FAQs</a>
-          </div>
-          <div class="footer-col">
-            <h4>Ecosystem</h4>
-            <a href="/workspace" onclick="switchView('workspace');return false;">Workspace Dashboard</a>
-            <a href="https://moliply.shop" target="_blank" rel="noopener">MOLIPLY Credits Shop ↗</a>
-            <a href="https://api.moliply.com/v1/pricing" target="_blank" rel="noopener">Pricing JSON API ↗</a>
-            <a href="https://moliply.com/healthz" target="_blank" rel="noopener">System Healthz ↗</a>
+            <h4 id="ft-h-eco">Ecosystem</h4>
+            <a id="ft-l-ws" href="/workspace" onclick="switchView('workspace');return false;">Workspace Dashboard</a>
+            <a id="ft-l-shop" href="https://moliply.shop" target="_blank" rel="noopener">MOLIPLY Credits Shop ↗</a>
+            <a id="ft-l-api" href="https://api.moliply.com/v1/pricing" target="_blank" rel="noopener">Pricing JSON API ↗</a>
+            <a id="ft-l-hz" href="https://moliply.com/healthz" target="_blank" rel="noopener">System Healthz ↗</a>
           </div>
         </div>
         <div class="footer-bottom">
-          <span>Copyright ©2026 MOLIPLY · api.moliply.com</span>
-          <span>Illustrations: Official AI-Gijinka Community Edition</span>
+          <span id="ft-copy">Copyright ©2026 MOLIPLY · api.moliply.com</span>
+          <span id="ft-art">Illustrations: Official AI-Gijinka Community Edition</span>
         </div>
       </div>
     </footer>
   </main>
 
-  <!-- ======================== VIEW 2: OPENROUTER WORKSPACE CONSOLE (ILLOCA DESIGN SYSTEM) ======================== -->
+  <!-- ======================== VIEW 2: OPENROUTER WORKSPACE CONSOLE ======================== -->
   <section id="view-workspace" class="workspace-shell hidden">
     <aside class="ws-sidebar">
-      <div class="ws-crumb">
-        <span>Personal /</span>
-        <b id="ws-user-label">Default Workspace</b>
-      </div>
-      <button class="ws-nav-item" onclick="switchView('landing')"><span>← Back to Landing</span></button>
-      <div class="ws-group-label">WORKSPACE</div>
-      <button class="ws-nav-item active" data-ws="activity" onclick="setWsTab('activity')"><span>Activity</span></button>
-      <button class="ws-nav-item" data-ws="logs" onclick="setWsTab('logs')"><span>Logs</span></button>
-      <button class="ws-nav-item" data-ws="keys" onclick="setWsTab('keys')"><span>Keys</span><span class="ws-badge" id="ws-keys-count">0</span></button>
-      <button class="ws-nav-item" data-ws="guardrails" onclick="setWsTab('guardrails')"><span>Guardrails</span></button>
-      <button class="ws-nav-item" data-ws="byok" onclick="setWsTab('byok')"><span>BYOK</span></button>
-      <button class="ws-nav-item" data-ws="routing" onclick="setWsTab('routing')"><span>Routing</span></button>
-      <button class="ws-nav-item" data-ws="presets" onclick="setWsTab('presets')"><span>Presets</span></button>
-      <button class="ws-nav-item" data-ws="observability" onclick="setWsTab('observability')"><span>Observability</span></button>
-      <div class="ws-group-label">INTERACTIVE</div>
-      <button class="ws-nav-item" data-ws="playground" onclick="setWsTab('playground')"><span>Playground</span><span class="ws-badge">LIVE</span></button>
-      <button class="ws-nav-item" data-ws="settings" onclick="setWsTab('settings')"><span>Settings</span></button>
+      <div class="ws-crumb"><b id="ws-user-label">Personal · Default Workspace</b></div>
+      <button class="ws-nav-item" onclick="switchView('landing')"><span id="ws-back-lbl">← Back to Landing</span></button>
+      <div class="ws-group-label" id="ws-grp-1">WORKSPACE</div>
+      <button class="ws-nav-item active" data-ws="activity" onclick="setWsTab('activity')"><span id="ws-n-activity">Activity</span></button>
+      <button class="ws-nav-item" data-ws="logs" onclick="setWsTab('logs')"><span id="ws-n-logs">Logs</span></button>
+      <button class="ws-nav-item" data-ws="keys" onclick="setWsTab('keys')"><span id="ws-n-keys">Keys</span><span class="ws-badge" id="ws-keys-count">0</span></button>
+      <button class="ws-nav-item" data-ws="guardrails" onclick="setWsTab('guardrails')"><span id="ws-n-guardrails">Guardrails</span></button>
+      <button class="ws-nav-item" data-ws="byok" onclick="setWsTab('byok')"><span id="ws-n-byok">BYOK</span></button>
+      <button class="ws-nav-item" data-ws="routing" onclick="setWsTab('routing')"><span id="ws-n-routing">Routing</span></button>
+      <button class="ws-nav-item" data-ws="presets" onclick="setWsTab('presets')"><span id="ws-n-presets">Presets</span></button>
+      <button class="ws-nav-item" data-ws="observability" onclick="setWsTab('observability')"><span id="ws-n-observability">Observability</span></button>
+      <div class="ws-group-label" id="ws-grp-2">INTERACTIVE</div>
+      <button class="ws-nav-item" data-ws="playground" onclick="setWsTab('playground')"><span id="ws-n-playground">Playground</span><span class="ws-badge">LIVE</span></button>
+      <button class="ws-nav-item" data-ws="settings" onclick="setWsTab('settings')"><span id="ws-n-settings">Settings</span></button>
     </aside>
 
     <div class="ws-main">
-      <!-- ACTIVITY (OpenRouter 图一 1:1 Information Architecture) -->
+      <!-- ACTIVITY -->
       <div id="ws-pane-activity">
         <div class="ws-header">
-          <div>
-            <h1>Activity</h1>
-            <p>Your usage across models on MOLIPLY</p>
-          </div>
+          <div><h1 id="ws-act-h1">Activity</h1><p id="ws-act-sub">Your usage across models on MOLIPLY</p></div>
           <div class="ws-controls">
             <span class="ws-pill">UTC</span>
             <select class="ws-pill" id="ws-range" onchange="loadWorkspaceData()">
-              <option value="30d">1mo · Past 1 Month</option>
-              <option value="7d">7d · Past 7 Days</option>
-              <option value="24h">24h · Past 24 Hours</option>
+              <option value="30d" id="opt-30d">1mo · Past 1 Month</option>
+              <option value="7d" id="opt-7d">7d · Past 7 Days</option>
+              <option value="24h" id="opt-24h">24h · Past 24 Hours</option>
             </select>
             <button class="btn-illoca" style="height:36px;padding:2px 12px 2px 2px" onclick="openCreateKeyModal()">
               <span class="btn-tile" style="width:28px;height:28px">+</span>
-              <span>Create API key</span>
+              <span id="ws-btn-create">Create API key</span>
             </button>
           </div>
         </div>
 
         <div class="ws-subtabs">
-          <button class="ws-subtab active" onclick="setActivitySub('overview', this)">Overview</button>
-          <button class="ws-subtab" onclick="setActivitySub('trends', this)">Trends</button>
-          <button class="ws-subtab" onclick="setActivitySub('explore', this)">Explore</button>
-          <button class="ws-subtab" onclick="setWsTab('guardrails')">Guardrails</button>
+          <button class="ws-subtab active" id="sub-ov" onclick="setActivitySub('overview', this)">Overview</button>
+          <button class="ws-subtab" id="sub-tr" onclick="setActivitySub('trends', this)">Trends</button>
+          <button class="ws-subtab" id="sub-ex" onclick="setActivitySub('explore', this)">Explore</button>
+          <button class="ws-subtab" id="sub-gr" onclick="setWsTab('guardrails')">Guardrails</button>
         </div>
 
-        <!-- Make your first request banner (OpenRouter 图一) -->
         <div class="ws-first-req" id="ws-first-req-box">
           <h2 id="ws-first-title">Make your first request</h2>
           <p id="ws-first-desc">Create an API key and add credits to start calling any model. Your usage shows up here immediately after your first request.</p>
           <div class="ws-first-actions">
-            <button class="btn-illoca" onclick="openQuickKeyFlow()">
-              <span class="btn-tile">⌘</span>
-              <span>Create API key</span>
-            </button>
-            <a class="btn-paper" href="https://moliply.shop" target="_blank" rel="noopener">
-              <span>Buy credits</span>
-              <span class="arrow-box">↗</span>
-            </a>
-            <button class="nav-link" onclick="setWsTab('playground')">Open Playground →</button>
+            <button class="btn-illoca" style="height:40px" onclick="openQuickKeyFlow()"><span class="btn-tile" style="width:30px;height:30px">+</span><span id="ws-first-btn-key">Create API key</span></button>
+            <a class="btn-paper" style="height:40px" href="https://moliply.shop" target="_blank" rel="noopener"><span id="ws-first-btn-buy">Buy credits</span><span class="arrow-box" style="width:30px;height:30px">↗</span></a>
+            <button class="btn-paper blue-arrow" style="height:40px" onclick="setWsTab('playground')"><span id="ws-first-btn-pg">Open Playground</span><span class="arrow-box" style="width:30px;height:30px">→</span></button>
           </div>
         </div>
 
-        <!-- 5 KPI Cards (OpenRouter 图一) -->
         <div class="kpi-grid">
-          <div class="kpi-card">
-            <label>Total spend</label>
-            <strong id="kpi-spend">$0.00</strong>
-            <small id="kpi-balance">Balance: $0.00</small>
-          </div>
-          <div class="kpi-card">
-            <label>Requests</label>
-            <strong id="kpi-requests">0</strong>
-            <small>In selected window</small>
-          </div>
-          <div class="kpi-card">
-            <label>Token volume</label>
-            <strong id="kpi-tokens">0</strong>
-            <small>Input + Output</small>
-          </div>
-          <div class="kpi-card">
-            <label>Cache hit rate</label>
-            <strong id="kpi-cache">—</strong>
-            <small>Prompt Caching 0.1×</small>
-          </div>
-          <div class="kpi-card">
-            <label>Blended $/1M</label>
-            <strong id="kpi-blended">—</strong>
-            <small>Effective unit cost</small>
-          </div>
+          <div class="kpi-card"><label id="kl-spend">Total spend</label><strong id="kpi-spend">$0.00</strong><small id="kpi-balance">Balance: $0.00</small></div>
+          <div class="kpi-card"><label id="kl-req">Requests</label><strong id="kpi-requests">0</strong><small id="ks-req">In selected window</small></div>
+          <div class="kpi-card"><label id="kl-tok">Token volume</label><strong id="kpi-tokens">0</strong><small id="ks-tok">Input + Output</small></div>
+          <div class="kpi-card"><label id="kl-cache">Cache hit rate</label><strong id="kpi-cache">—</strong><small id="ks-cache">Prompt Caching 0.1×</small></div>
+          <div class="kpi-card"><label id="kl-blend">Blended $/1M</label><strong id="kpi-blended">—</strong><small id="ks-blend">Effective unit cost</small></div>
         </div>
 
         <div id="activity-overview-block">
           <div class="ws-two-col">
             <div class="ws-panel">
-              <div class="ws-panel-head">
-                <h3>Top API Keys</h3>
-                <button onclick="setWsTab('keys')">Explore ›</button>
-              </div>
-              <div id="ws-top-keys"><div class="empty-window">No data in this window</div></div>
+              <div class="ws-panel-head"><h3 id="ph-top-keys">Top API Keys</h3><button class="explore-btn" onclick="setWsTab('keys')">Explore ›</button></div>
+              <div id="ws-top-keys"></div>
             </div>
             <div class="ws-panel">
-              <div class="ws-panel-head">
-                <h3>Top Protocols / Apps</h3>
-                <button onclick="setWsTab('logs')">Explore ›</button>
-              </div>
-              <div id="ws-top-protocols"><div class="empty-window">No data in this window</div></div>
+              <div class="ws-panel-head"><h3 id="ph-top-proto">Top Protocols / Apps</h3><button class="explore-btn" onclick="setWsTab('logs')">Explore ›</button></div>
+              <div id="ws-top-protocols"></div>
             </div>
           </div>
-
           <div class="ws-panel">
-            <div class="ws-panel-head">
-              <h3>Usage by model</h3>
-              <button onclick="setWsTab('logs')">Explore ›</button>
-            </div>
-            <div id="ws-usage-models"><div class="empty-window">No model usage recorded in this window</div></div>
+            <div class="ws-panel-head"><h3 id="ph-usage-mod">Usage by model</h3><button class="explore-btn" onclick="setWsTab('logs')">Explore ›</button></div>
+            <div id="ws-usage-models"></div>
           </div>
         </div>
 
         <div id="activity-trends-block" class="hidden">
-          <div class="ws-panel">
-            <div class="ws-panel-head"><h3>Daily Request &amp; Spend Trend</h3></div>
-            <div id="ws-trend-chart"><div class="empty-window">No trend data yet</div></div>
-          </div>
+          <div class="ws-panel"><div class="ws-panel-head"><h3 id="ph-trend">Daily Request &amp; Spend Trend</h3></div><div id="ws-trend-chart"></div></div>
         </div>
       </div>
 
       <!-- LOGS -->
       <div id="ws-pane-logs" class="hidden">
         <div class="ws-header">
-          <div><h1>Logs</h1><p>Recent zero-mutation relay requests with token accounting &amp; TTFT latency</p></div>
-          <button class="btn-paper" onclick="loadWorkspaceData()"><span>Refresh Logs</span><span class="arrow-box">↻</span></button>
+          <div><h1 id="ws-logs-h1">Logs</h1><p id="ws-logs-sub">Recent zero-mutation relay requests with token accounting &amp; TTFT latency</p></div>
+          <button class="btn-paper" style="height:38px" onclick="loadWorkspaceData()"><span id="ws-logs-ref">Refresh Logs</span><span class="arrow-box" style="width:28px;height:28px">↻</span></button>
         </div>
         <div class="ws-panel" style="overflow-x:auto">
           <table class="model-table">
-            <thead><tr><th>Time</th><th>Model</th><th>Protocol</th><th>Tokens (In/Out/Cache)</th><th>TTFT</th><th>Cost</th><th>Status</th></tr></thead>
-            <tbody id="ws-logs-body"><tr><td colspan="7" class="empty-window">Sign in to inspect request logs</td></tr></tbody>
+            <thead><tr><th id="lth-1">Time</th><th id="lth-2">Model</th><th id="lth-3">Protocol</th><th id="lth-4">Tokens (In/Out/Cache)</th><th id="lth-5">TTFT</th><th id="lth-6">Cost</th><th id="lth-7">Status</th></tr></thead>
+            <tbody id="ws-logs-body"></tbody>
           </table>
         </div>
       </div>
@@ -1688,103 +1535,89 @@
       <!-- KEYS -->
       <div id="ws-pane-keys" class="hidden">
         <div class="ws-header">
-          <div><h1>API Keys</h1><p>Create, split, and revoke workspace API keys (<code>sk-moli-...</code>)</p></div>
+          <div><h1 id="ws-keys-h1">API Keys</h1><p id="ws-keys-sub">Create, split, and revoke workspace API keys (sk-moli-...)</p></div>
           <div class="ws-controls">
-            <button class="btn-illoca" style="height:40px" onclick="openCreateKeyModal()"><span class="btn-tile" style="width:30px;height:30px">+</span><span>Create API key</span></button>
-            <a class="btn-paper" style="height:40px" href="https://moliply.shop" target="_blank" rel="noopener"><span>Buy Credits</span><span class="arrow-box">↗</span></a>
+            <button class="btn-illoca" style="height:38px;padding:2px 12px 2px 2px" onclick="openCreateKeyModal()"><span class="btn-tile" style="width:30px;height:30px">+</span><span id="ws-keys-btn-new">Create API key</span></button>
+            <a class="btn-paper" style="height:38px" href="https://moliply.shop" target="_blank" rel="noopener"><span id="ws-keys-btn-buy">Buy Credits</span><span class="arrow-box" style="width:30px;height:30px">↗</span></a>
           </div>
         </div>
-        <div class="ws-panel" id="ws-keys-list"><div class="empty-window">Sign in to manage your API keys</div></div>
+        <div class="ws-panel" id="ws-keys-list"></div>
       </div>
 
       <!-- GUARDRAILS -->
       <div id="ws-pane-guardrails" class="hidden">
-        <div class="ws-header"><div><h1>Guardrails</h1><p>Budget ceilings, per-key RPM caps, and automatic circuit protection</p></div></div>
+        <div class="ws-header"><div><h1 id="ws-gr-h1">Guardrails</h1><p id="ws-gr-sub">Budget ceilings, per-key RPM caps, and automatic circuit protection</p></div></div>
         <div class="ws-two-col">
-          <div class="ws-panel">
-            <div class="ws-panel-head"><h3>Credit Reservation &amp; Hard Cap</h3></div>
-            <p style="font-size:14px;color:var(--ink-body)">Every request atomically reserves credit before upstream dispatch and settles exact token cost on stream completion. Keys automatically stop at $0.00 balance.</p>
-          </div>
-          <div class="ws-panel">
-            <div class="ws-panel-head"><h3>Sub-Key Isolation</h3></div>
-            <p style="font-size:14px;color:var(--ink-body)">Split a parent key's balance into isolated project/agent keys with independent RPM limits and instant O(1) revocation.</p>
-          </div>
+          <div class="ws-panel"><div class="ws-panel-head"><h3 id="gr-c1-h">Credit Reservation &amp; Hard Cap</h3></div><p id="gr-c1-p" style="font-size:14px;color:var(--ink-body)">Every request atomically reserves credit before upstream dispatch and settles exact token cost on stream completion. Keys automatically stop at $0.00 balance.</p></div>
+          <div class="ws-panel"><div class="ws-panel-head"><h3 id="gr-c2-h">Sub-Key Isolation</h3></div><p id="gr-c2-p" style="font-size:14px;color:var(--ink-body)">Split a parent key's balance into isolated project/agent keys with independent RPM limits and instant O(1) revocation.</p></div>
         </div>
       </div>
 
       <!-- BYOK -->
       <div id="ws-pane-byok" class="hidden">
-        <div class="ws-header"><div><h1>BYOK (Bring Your Own Key)</h1><p>Route through your own provider keys or blend with MOLIPLY's managed pools</p></div></div>
+        <div class="ws-header"><div><h1 id="ws-byok-h1">BYOK</h1><p id="ws-byok-sub">Route through your own provider keys or blend with MOLIPLY's managed pools</p></div></div>
         <div class="ws-panel">
-          <div class="ws-panel-head"><h3>Supported Upstream Providers</h3></div>
-          <p style="font-size:14px;color:var(--ink-body);margin-bottom:16px">MOLIPLY supports dual-mode credentials: official provider API Keys (Anthropic, OpenAI, Google, DeepSeek, xAI) and CCE OAuth subscription pools with single-flight token refresh.</p>
-          <div class="roadmap-chips" style="justify-content:flex-start;margin-bottom:0">
-            <span class="ws-pill">Anthropic Direct API</span>
-            <span class="ws-pill">CCE OAuth Pool</span>
-            <span class="ws-pill">OpenAI Direct API</span>
-            <span class="ws-pill">Google AI Studio / Vertex</span>
-            <span class="ws-pill">DeepSeek / xAI / Qwen</span>
+          <div class="ws-panel-head"><h3 id="byok-c1-h">Supported Upstream Providers</h3></div>
+          <p id="byok-c1-p" style="font-size:14px;color:var(--ink-body);margin-bottom:16px">MOLIPLY supports dual-mode credentials: official provider API Keys (Anthropic, OpenAI, Google, DeepSeek, xAI) and CCE OAuth subscription pools with single-flight token refresh.</p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <span class="ws-pill">Anthropic Direct API</span><span class="ws-pill">CCE OAuth Pool</span><span class="ws-pill">OpenAI Direct API</span><span class="ws-pill">Google AI Studio</span><span class="ws-pill">DeepSeek / xAI / Qwen</span>
           </div>
         </div>
       </div>
 
       <!-- ROUTING -->
       <div id="ws-pane-routing" class="hidden">
-        <div class="ws-header"><div><h1>Routing</h1><p>Sticky session affinity, health-weighted dispatch, and automatic failover</p></div></div>
+        <div class="ws-header"><div><h1 id="ws-rt-h1">Routing</h1><p id="ws-rt-sub">Sticky session affinity, health-weighted dispatch, and automatic failover</p></div></div>
         <div class="ws-panel">
-          <div class="ws-panel-head"><h3>Active Routing Policy</h3><span class="ws-badge">ACTIVE</span></div>
-          <ul class="tick-list">
-            <li>✓ <strong>Sticky Key Affinity</strong> — Keeps prompt-cached multi-turn sessions pinned to the same upstream channel to maximize 0.1× cache reads.</li>
-            <li>✓ <strong>3-Hop Automatic Failover</strong> — Retries 429 / 500 / 502 / 503 / 529 across healthy channels transparently.</li>
-            <li>✓ <strong>Single-Flight OAuth Refresh</strong> — Prevents thundering-herd token refreshes under concurrent load.</li>
-          </ul>
+          <div class="ws-panel-head"><h3 id="rt-c1-h">Active Routing Policy</h3><span class="ws-badge">ACTIVE</span></div>
+          <ul class="tick-list" id="rt-list"></ul>
         </div>
       </div>
 
       <!-- PRESETS -->
       <div id="ws-pane-presets" class="hidden">
-        <div class="ws-header"><div><h1>Presets</h1><p>Save reusable model + system prompt blueprints for your Playground &amp; agents</p></div></div>
+        <div class="ws-header"><div><h1 id="ws-pr-h1">Presets</h1><p id="ws-pr-sub">Save reusable model + system prompt blueprints for your Playground &amp; agents</p></div></div>
         <div class="ws-two-col">
           <div class="ws-panel">
-            <div class="ws-panel-head"><h3>New Preset</h3></div>
-            <div class="field"><label>Preset Name</label><input class="input" id="preset-name" placeholder="e.g. Claude Code Architect" /></div>
-            <div class="field"><label>Model</label><select class="input" id="preset-model"></select></div>
-            <div class="field"><label>System Prompt</label><textarea class="input" id="preset-sys" rows="3" placeholder="You are a concise senior systems engineer..."></textarea></div>
-            <button class="btn-illoca" onclick="savePreset()"><span class="btn-tile">+</span><span>Save Preset</span></button>
+            <div class="ws-panel-head"><h3 id="pr-new-h">New Preset</h3></div>
+            <div class="field"><label id="pr-l-name">Preset Name</label><input class="input" id="preset-name" placeholder="Claude Code Architect" /></div>
+            <div class="field"><label id="pr-l-mod">Model</label><select class="input" id="preset-model"></select></div>
+            <div class="field"><label id="pr-l-sys">System Prompt</label><textarea class="input" id="preset-sys" rows="3"></textarea></div>
+            <button class="btn-illoca" style="height:40px" onclick="savePreset()"><span class="btn-tile" style="width:30px;height:30px">+</span><span id="pr-btn-save">Save Preset</span></button>
           </div>
-          <div class="ws-panel">
-            <div class="ws-panel-head"><h3>Saved Presets</h3></div>
-            <div id="ws-presets-list"></div>
-          </div>
+          <div class="ws-panel"><div class="ws-panel-head"><h3 id="pr-saved-h">Saved Presets</h3></div><div id="ws-presets-list"></div></div>
         </div>
       </div>
 
       <!-- OBSERVABILITY -->
       <div id="ws-pane-observability" class="hidden">
-        <div class="ws-header"><div><h1>Observability</h1><p>Live gateway health, Prometheus metrics, and X-Request-Id tracing</p></div></div>
+        <div class="ws-header"><div><h1 id="ws-ob-h1">Observability</h1><p id="ws-ob-sub">Live gateway health, Prometheus metrics, and X-Request-Id tracing</p></div></div>
         <div class="ws-panel">
-          <div class="ws-panel-head"><h3>Live Prometheus Snapshot (<code>/metrics</code>)</h3><button onclick="loadMetrics()">Refresh ↻</button></div>
+          <div class="ws-panel-head"><h3 id="ob-c1-h">Live Prometheus Snapshot (/metrics)</h3><button onclick="loadMetrics()" id="ob-btn-ref">Refresh ↻</button></div>
           <pre id="ws-metrics-pre" style="background:#10172B;color:#EADFC9;padding:16px;border-radius:3px;font-family:var(--font-mono);font-size:12px">Loading /metrics...</pre>
         </div>
       </div>
 
       <!-- PLAYGROUND -->
       <div id="ws-pane-playground" class="hidden">
-        <div class="ws-header"><div><h1>Multi-Model Playground</h1><p>Test any model live with your <code>sk-moli-...</code> key</p></div></div>
-        <div class="ws-two-col" style="grid-template-columns: 300px 1fr;">
+        <div class="ws-header"><div><h1 id="ws-pg-h1">Multi-Model Playground</h1><p id="ws-pg-sub">Test any model live with your sk-moli-... key</p></div></div>
+        <div class="pg-grid">
           <div class="ws-panel">
-            <div class="field"><label>API Key (sk-moli-...)</label><input class="input mono" id="pg-key" type="password" placeholder="Paste your sk-moli-... key" /></div>
-            <div class="field"><label>Model</label><select class="input" id="pg-model" onchange="updatePgAvatar()"></select></div>
+            <div class="field"><label id="pg-l-key">API Key (sk-moli-...)</label><input class="input mono" id="pg-key" type="password" placeholder="Paste your sk-moli-... key" /></div>
+            <div class="field"><label id="pg-l-mod">Model</label><select class="input" id="pg-model" onchange="updatePgAvatar()"></select></div>
             <div style="text-align:center;margin-top:14px">
-              <div class="gijinka-frame" style="max-width:190px;margin:0 auto 8px"><img id="pg-avatar" src="/static/characters/claude.webp" alt="Model character" /></div>
-              <div class="mono" style="font-size:11px;color:var(--ink-muted)" id="pg-model-caption">Claude 娘 · claude-sonnet-4</div>
+              <div class="gijinka-frame" style="max-width:185px;margin:0 auto 8px"><img id="pg-avatar" src="/static/characters/claude.webp" alt="Model character" /></div>
+              <div class="mono" style="font-size:11px;color:var(--ink-muted)" id="pg-model-caption">Anthropic · claude-sonnet-4</div>
             </div>
           </div>
-          <div class="ws-panel">
-            <div class="chat-box" id="pg-chat"></div>
-            <div style="display:flex;gap:8px">
+          <div class="ws-panel" style="display:flex;flex-direction:column;justify-content:space-between">
+            <div>
+              <div class="pg-prompt-chips" id="pg-quick-chips"></div>
+              <div class="chat-box" id="pg-chat"></div>
+            </div>
+            <div class="pg-composer">
               <input class="input" id="pg-input" placeholder="Send a prompt to test live routing..." onkeydown="if(event.key==='Enter')sendPgMessage()" />
-              <button class="btn-illoca" style="height:40px" onclick="sendPgMessage()"><span class="btn-tile" style="width:30px;height:30px">↗</span><span>Send</span></button>
+              <button class="btn-illoca" style="height:40px;padding:2px 14px 2px 3px" onclick="sendPgMessage()"><span class="btn-tile" style="width:30px;height:30px">↗</span><span id="pg-btn-send">Send</span></button>
             </div>
           </div>
         </div>
@@ -1792,41 +1625,52 @@
 
       <!-- SETTINGS -->
       <div id="ws-pane-settings" class="hidden">
-        <div class="ws-header"><div><h1>Workspace Settings</h1><p>Account authentication, OAuth providers, and billing links</p></div></div>
+        <div class="ws-header"><div><h1 id="ws-set-h1">Workspace Settings</h1><p id="ws-set-sub">Account authentication, OAuth providers, and billing links</p></div></div>
         <div class="ws-panel" id="ws-settings-body"></div>
       </div>
     </div>
   </section>
 
-  <!-- ======================== AUTH MODAL ======================== -->
+  <!-- AUTH MODAL -->
   <div id="auth-modal" class="modal-backdrop hidden" onclick="if(event.target===this)closeAuthModal()">
     <div class="modal-card">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
         <h3 id="auth-modal-title">Sign in to MOLIPLY</h3>
         <button style="background:none;border:0;font-size:20px" onclick="closeAuthModal()">×</button>
       </div>
-      <p style="font-size:13px;color:var(--ink-muted);margin-bottom:16px">Access your Workspace Activity, API Keys, and Playground.</p>
-      <div class="field"><label>Email</label><input class="input" id="auth-email" type="email" placeholder="you@company.com" /></div>
-      <div class="field"><label>Password (min 8 chars)</label><input class="input" id="auth-pass" type="password" placeholder="••••••••" /></div>
+      <p id="auth-modal-sub" style="font-size:13px;color:var(--ink-muted);margin-bottom:16px">Access your Workspace Activity, API Keys, and Playground.</p>
+      <div class="field"><label id="auth-l-email">Email</label><input class="input" id="auth-email" type="email" placeholder="you@company.com" /></div>
+      <div class="field"><label id="auth-l-pass">Password (min 8 chars)</label><input class="input" id="auth-pass" type="password" placeholder="••••••••" /></div>
       <div style="display:flex;gap:10px;margin-top:16px">
         <button class="btn-illoca" style="flex:1;justify-content:center" onclick="submitAuth()"><span class="btn-tile">→</span><span id="auth-submit-txt">Sign in</span></button>
         <button class="btn-paper" onclick="toggleAuthMode()"><span id="auth-toggle-txt">Register</span><span class="arrow-box">⇄</span></button>
       </div>
-      <div id="oauth-row" class="hidden" style="margin-top:14px;padding-top:14px;border-top:1px dashed var(--border-nav);display:flex;gap:8px"></div>
     </div>
   </div>
 
-  <!-- ======================== CREATE KEY MODAL ======================== -->
+  <!-- CREATE KEY MODAL -->
   <div id="key-modal" class="modal-backdrop hidden" onclick="if(event.target===this)closeCreateKeyModal()">
     <div class="modal-card">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
-        <h3>Create API Key</h3>
+        <h3 id="km-title">Create API Key</h3>
         <button style="background:none;border:0;font-size:20px" onclick="closeCreateKeyModal()">×</button>
       </div>
-      <div class="field"><label>Key Label</label><input class="input" id="new-key-label" value="Production Agent Key" /></div>
-      <div class="field"><label>RPM Limit</label><input class="input mono" id="new-key-rpm" type="number" value="60" min="1" max="600" /></div>
+      <div class="field"><label id="km-l-label">Key Label</label><input class="input" id="new-key-label" value="Production Agent Key" /></div>
+      <div class="field"><label id="km-l-rpm">RPM Limit</label><input class="input mono" id="new-key-rpm" type="number" value="60" min="1" max="600" /></div>
       <div id="created-key-reveal" class="hidden" style="background:#10172B;color:#4ADE80;padding:12px;border-radius:3px;font-family:var(--font-mono);font-size:12px;word-break:break-all;margin-bottom:12px"></div>
-      <button class="btn-illoca" style="width:100%;justify-content:center" onclick="submitCreateKey()"><span class="btn-tile">+</span><span>Generate sk-moli Key</span></button>
+      <button class="btn-illoca" style="width:100%;justify-content:center" onclick="submitCreateKey()"><span class="btn-tile">+</span><span id="km-btn-gen">Generate sk-moli Key</span></button>
+    </div>
+  </div>
+
+  <!-- CMD+K QUICK PALETTE MODAL -->
+  <div id="cmd-modal" class="modal-backdrop hidden" onclick="if(event.target===this)closeCmdModal()">
+    <div class="modal-card" style="max-width:520px">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+        <h3 id="cmd-title">Quick Jump (⌘K)</h3>
+        <button style="background:none;border:0;font-size:20px" onclick="closeCmdModal()">×</button>
+      </div>
+      <input class="input mono" id="cmd-input" placeholder="Search model or workspace tab..." oninput="renderCmdResults()" />
+      <div id="cmd-results" style="margin-top:12px;max-height:280px;overflow-y:auto"></div>
     </div>
   </div>
 
@@ -1834,32 +1678,36 @@
 
   <script>
     const STATE = {
+      lang: localStorage.getItem('moli_lang') || ((navigator.language || '').toLowerCase().startsWith('zh') ? 'zh' : 'en'),
       token: localStorage.getItem('moli_jwt') || '',
       email: localStorage.getItem('moli_email') || '',
+      heroProto: 'anthropic',
       models: [],
       filter: 'all',
       authMode: 'login',
-      keysData: null,
       activity: null,
+      keysData: null,
       presets: JSON.parse(localStorage.getItem('moli_presets') || '[]'),
     };
 
     const ROSTER = [
-      { id: 'claude-sonnet-4', name: 'Claude 娘', sub: 'Anthropic · 橙发花朵发饰', img: '/static/characters/claude.webp', proto: 'anthropic', price: '$3 / $15' },
-      { id: 'gpt-4.1', name: 'GPT 娘', sub: 'OpenAI · 白发龙娘', img: '/static/characters/gpt.webp', proto: 'openai', price: '$2 / $8' },
-      { id: 'gemini-2.5-pro', name: 'Gemini 娘', sub: 'Google · 异色瞳猫耳', img: '/static/characters/gemini.webp', proto: 'gemini', price: '$1.25 / $10' },
-      { id: 'deepseek-r1', name: 'DeepSeek 娘', sub: 'DeepSeek · 蓝发鲸鱼娘', img: '/static/characters/deepseek.webp', proto: 'openai', price: '$0.55 / $2.19' },
-      { id: 'grok-3', name: 'Grok 娘', sub: 'xAI · 金发黑色礼服', img: '/static/characters/grok.webp', proto: 'openai', price: '$3 / $15' },
-      { id: 'kimi-k2', name: 'Kimi 娘', sub: 'Moonshot · 银紫女仆装', img: '/static/characters/kimi.webp', proto: 'openai', price: '$0.60 / $2.50' },
-      { id: 'glm-4-plus', name: 'GLM 娘', sub: 'Zhipu · 黑发狐耳', img: '/static/characters/glm.webp', proto: 'openai', price: '$0.70 / $2.80' },
-      { id: 'qwen-max', name: 'Qwen 娘', sub: 'Alibaba · 新中式蓝紫裙', img: '/static/characters/qwen.webp', proto: 'openai', price: '$1.60 / $6.40' },
+      { id: 'claude-sonnet-4', zhName: 'Claude 娘', enName: 'Claude', zhSub: 'Anthropic · 橙发花朵发饰', enSub: 'Anthropic · Coding & Reasoning', img: '/static/characters/claude.webp', proto: 'anthropic', price: '$3 / $15' },
+      { id: 'gpt-4.1', zhName: 'GPT 娘', enName: 'GPT-4.1', zhSub: 'OpenAI · 白发龙娘', enSub: 'OpenAI · 1M Context Flagship', img: '/static/characters/gpt.webp', proto: 'openai', price: '$2 / $8' },
+      { id: 'gemini-2.5-pro', zhName: 'Gemini 娘', enName: 'Gemini 2.5', zhSub: 'Google · 异色瞳猫耳', enSub: 'Google · Multimodal 1M Pro', img: '/static/characters/gemini.webp', proto: 'gemini', price: '$1.25 / $10' },
+      { id: 'deepseek-r1', zhName: 'DeepSeek 娘', enName: 'DeepSeek R1', zhSub: 'DeepSeek · 蓝发鲸鱼娘', enSub: 'DeepSeek · Open Reasoning', img: '/static/characters/deepseek.webp', proto: 'openai', price: '$0.55 / $2.19' },
+      { id: 'grok-3', zhName: 'Grok 娘', enName: 'Grok 3', zhSub: 'xAI · 金发黑色礼服', enSub: 'xAI · Frontier Intelligence', img: '/static/characters/grok.webp', proto: 'openai', price: '$3 / $15' },
+      { id: 'kimi-k2', zhName: 'Kimi 娘', enName: 'Kimi K2', zhSub: 'Moonshot · 银紫女仆装', enSub: 'Moonshot · 200K Agentic', img: '/static/characters/kimi.webp', proto: 'openai', price: '$0.60 / $2.50' },
+      { id: 'glm-4-plus', zhName: 'GLM 娘', enName: 'GLM-4 Plus', zhSub: 'Zhipu · 黑发狐耳', enSub: 'Zhipu · Tool-Use Specialist', img: '/static/characters/glm.webp', proto: 'openai', price: '$0.70 / $2.80' },
+      { id: 'qwen-max', zhName: 'Qwen 娘', enName: 'Qwen Max', zhSub: 'Alibaba · 新中式蓝紫裙', enSub: 'Alibaba · Multilingual Coding', img: '/static/characters/qwen.webp', proto: 'openai', price: '$1.60 / $6.40' },
     ];
 
     const SNIPPETS = {
       anthropic: {
         img: '/static/characters/claude.webp',
-        name: 'Claude 娘 · claude-sonnet-4',
-        spec: '200K Context · Native Prompt Caching 0.1× · Claude Code Ready',
+        zhName: 'Claude 娘 · claude-sonnet-4',
+        enName: 'Claude · claude-sonnet-4',
+        zhSpec: '200K 上下文 · 原生 Prompt Caching 0.1× · Claude Code 开箱即用',
+        enSpec: '200K Context · Native Prompt Caching 0.1× · Claude Code Ready',
         code: `export ANTHROPIC_BASE_URL="https://api.moliply.com"
 export ANTHROPIC_API_KEY="sk-moli-xxxxxxxx"
 
@@ -1871,8 +1719,10 @@ curl https://api.moliply.com/v1/messages \\
       },
       openai: {
         img: '/static/characters/gpt.webp',
-        name: 'GPT 娘 · gpt-4.1 / deepseek-r1 / grok-3',
-        spec: 'OpenAI SDK Compatible · Streaming SSE · Multi-Provider Routing',
+        zhName: 'GPT 娘 · gpt-4.1 / deepseek-r1 / grok-3',
+        enName: 'GPT-4.1 · OpenAI Compatible Pool',
+        zhSpec: 'OpenAI SDK 原生兼容 · SSE 零缓冲流式 · 多模型统一路由',
+        enSpec: 'OpenAI SDK Compatible · Zero-Buffer SSE · Multi-Provider Routing',
         code: `import OpenAI from "openai";
 
 const client = new OpenAI({
@@ -1887,8 +1737,10 @@ const res = await client.chat.completions.create({
       },
       gemini: {
         img: '/static/characters/gemini.webp',
-        name: 'Gemini 娘 · gemini-2.5-pro',
-        spec: '1M Context Window · Native /v1beta Pass-Through',
+        zhName: 'Gemini 娘 · gemini-2.5-pro',
+        enName: 'Gemini 2.5 Pro · Google Native',
+        zhSpec: '100 万上下文窗口 · 原生 /v1beta 零畸变透传',
+        enSpec: '1M Context Window · Native /v1beta Pass-Through',
         code: `curl "https://api.moliply.com/v1beta/models/gemini-2.5-pro:generateContent" \\
   -H "x-goog-api-key: $MOLIPLY_API_KEY" \\
   -H "Content-Type: application/json" \\
@@ -1896,29 +1748,212 @@ const res = await client.chat.completions.create({
       }
     };
 
-    const FAQS = [
-      ['How is MOLIPLY different from a standard reverse proxy?', 'MOLIPLY performs zero-mutation protocol pass-through: Anthropic /v1/messages, OpenAI /v1/chat/completions & /v1/responses, and Gemini /v1beta payloads are forwarded natively without stripping extended thinking, tool schemas, or cache_control headers.'],
-      ['Does Prompt Caching work and how is it billed?', 'Yes. Cache creation tokens are billed at 1.25× input and cache read tokens at 0.1× input (90% savings). Sticky channel affinity pins your multi-turn sessions to the same upstream channel so cache hits stay high.'],
-      ['How do I top up credits or bring my own keys (BYOK)?', 'You can purchase instant credit packs at moliply.shop — your API key is delivered immediately and synced to your moliply.com Workspace. Team plans also support hybrid BYOK routing.'],
-      ['Can I split one balance into multiple isolated keys for different apps?', 'Yes. Inside Workspace → Keys, you can create new keys or split USD balances into isolated sub-keys with separate RPM limits and instant revocation.'],
-      ['Is MOLIPLY compatible with Claude Code, Cursor, and Cline?', '100% drop-in compatible. Just set Base URL to https://api.moliply.com (or https://api.moliply.com/v1 for OpenAI-compatible tools) and paste your sk-moli-... key.']
-    ];
+    const FAQS_I18N = {
+      en: [
+        ['How is MOLIPLY different from a standard reverse proxy?', 'MOLIPLY performs zero-mutation protocol pass-through: Anthropic /v1/messages, OpenAI /v1/chat/completions & /v1/responses, and Gemini /v1beta payloads are forwarded natively without stripping extended thinking, tool schemas, or cache_control headers.'],
+        ['Does Prompt Caching work and how is it billed?', 'Yes. Cache creation tokens are billed at 1.25× input and cache read tokens at 0.1× input (90% savings). Sticky channel affinity pins multi-turn sessions to the same upstream channel so cache hits stay high.'],
+        ['How do I top up credits or bring my own keys (BYOK)?', 'Purchase instant credit packs at moliply.shop — your API key is delivered immediately and synced to your moliply.com Workspace. Team plans also support hybrid BYOK routing.'],
+        ['Can I split one balance into multiple isolated keys?', 'Yes. Inside Workspace → Keys, you can create new keys or split USD balances into isolated sub-keys with separate RPM limits and instant O(1) revocation.'],
+        ['Is MOLIPLY compatible with Claude Code, Cursor, and Cline?', '100% drop-in compatible. Set Base URL to https://api.moliply.com (or https://api.moliply.com/v1 for OpenAI-compatible tools) and paste your sk-moli-... key.']
+      ],
+      zh: [
+        ['MOLIPLY 与普通反代中转站有什么本质区别？', 'MOLIPLY 采用零畸变原生协议透传：Anthropic /v1/messages、OpenAI /v1/chat/completions 与 /v1/responses、Gemini /v1beta 请求体原封不动直达上游，完整保留 Extended Thinking、工具调用与 cache_control 缓存头。'],
+        ['支持 Prompt Caching 提示词缓存吗？如何计费？', '完全支持。缓存写入按 1.25× 输入计费，缓存命中读取仅按 0.1× 输入计费（立省 90%）。配合黏性会话亲和路由，多轮长对话稳定命中同一上游通道。'],
+        ['如何充值额度或接入自己的上游 Key（BYOK）？', '可在 moliply.shop 即时购买按量额度包，下单秒发 sk-moli-... 密钥并自动同步至 moliply.com 控制台；团队方案同时支持混合路由您自有的 BYOK 密钥。'],
+        ['可以把一个主额度拆分成多个子 Key 给不同项目使用吗？', '可以。在控制台 → 密钥管理中，支持一键创建新 Key 或按指定美元额度拆分独立子 Key，每个子 Key 可独立设置 RPM 限流并随时 O(1) 吊销。'],
+        ['是否 100% 兼容 Claude Code、Cursor 与 Cline？', '完全开箱即用。只需将 Base URL 设为 https://api.moliply.com（OpenAI 协议工具填 https://api.moliply.com/v1），填入您的 sk-moli-... 密钥即可直接工作。']
+      ]
+    };
+
+    const PRICING_I18N = {
+      en: [
+        { cls: 'tier-white', tag: 'Explore', name: 'Starter Pack', price: '$5', unit: '/ credit pack', cta: 'Buy Starter Credits', href: 'https://moliply.shop', arrowCls: '', items: [
+          'Instant API key issuance (<code>sk-moli-...</code>)', 'Access to all 19+ frontier models', '60 RPM workspace rate limit', 'Full Prompt Caching 0.1× discount', 'Real-time Activity & Logs dashboard'
+        ]},
+        { cls: 'tier-red', tag: 'Most Popular · Developer', name: 'Pro Builder', price: '$20', unit: '/ credit pack', cta: 'Top Up Pro Credits', href: 'https://moliply.shop', arrowCls: 'blue-arrow', items: [
+          'Priority CCE + Official API dual-pool routing', '180 RPM & unlimited sub-key splitting', 'Claude Code & Cursor zero-config presets', 'Automatic 429/529 cross-channel failover', 'Blended $/1M & cache hit telemetry'
+        ]},
+        { cls: 'tier-blue', tag: 'Scale · Organization', name: 'Team & BYOK', price: '$100', unit: '/ credit pack', cta: 'Open Team Workspace', href: '', arrowCls: '', items: [
+          'Bring Your Own Key (BYOK) hybrid routing', '600 RPM dedicated concurrency pool', 'Per-key USD guardrails & instant revocation', 'Prometheus <code>/metrics</code> & webhook alerts', 'Dedicated onboarding & invoice support'
+        ]}
+      ],
+      zh: [
+        { cls: 'tier-white', tag: '入门体验', name: '轻量额度包', price: '$5', unit: '/ 按量额度包', cta: '购买轻量额度', href: 'https://moliply.shop', arrowCls: '', items: [
+          '下单秒发独立密钥（<code>sk-moli-...</code>）', '全系 19+ 前沿大模型统一调用', '工作台默认 60 RPM 并发限流', '完整透传 0.1× 提示词缓存折扣', '实时 Activity 统计与请求日志面板'
+        ]},
+        { cls: 'tier-red', tag: '最受欢迎 · 开发者首选', name: '开发者主力包', price: '$20', unit: '/ 按量额度包', cta: '充值主力额度', href: 'https://moliply.shop', arrowCls: 'blue-arrow', items: [
+          'CCE 订阅号池 + 官方 API 双池优先路由', '180 RPM 并发与无限子 Key 额度拆分', 'Claude Code / Cursor 零配置开箱即用', '429 / 529 异常自动毫秒级跨通道容灾', '综合单价 $/1M 与缓存命中率实时监控'
+        ]},
+        { cls: 'tier-blue', tag: '规模化 · 团队与企业', name: '团队与 BYOK', price: '$100', unit: '/ 按量额度包', cta: '进入团队控制台', href: '', arrowCls: '', items: [
+          '支持 BYOK 自有上游密钥混合编排路由', '600 RPM 专属高并发上游通道池', '单 Key 美元硬上限风控与即时吊销', 'Prometheus <code>/metrics</code> 与告警推送', '专属架构接入支持与对公结算服务'
+        ]}
+      ]
+    };
+
+    const TEXT = {
+      en: {
+        navModels: 'Models', navPricing: 'Pricing', navFaqs: 'Docs & FAQ', navWorkspace: 'Workspace', navShop: 'Credits Shop ↗',
+        navSignIn: 'Sign in', navDashboard: 'Dashboard',
+        heroEyebrow: 'Multi-Model Gateway · Live', heroTitle: 'The future is multi-model',
+        heroSub: 'Run all your AI workloads on one neutral architectural gateway — native OpenAI, Anthropic, and Gemini pass-through with Prompt Caching, BYOK, and automatic multi-pool failover.',
+        heroCta1: 'Get API key', heroCta2: 'Open Workspace',
+        st1: 'Frontier Models', st2: 'Schema Mutation', st3: 'Multi-Pool Uptime', st4: 'Prompt Cache Read',
+        stageDomain: 'api.moliply.com · Unified Multi-Model Router',
+        orbCap: 'ORBITAL ROUTING TOPOLOGY · ZERO-MUTATION PASS-THROUGH · STICKY AFFINITY',
+        sdkCfg: 'DROP-IN SDK CONFIGURATION',
+        tabFeat: '01 // FEATURES', featH2: 'Turn one key into every model',
+        featP: 'Engineered like a precision drafting instrument: raw protocol fidelity, sub-second failover, and workspace-grade observability out of the box.',
+        f1H: 'Zero-Mutation Pass-Through', f1P: 'Native Anthropic /v1/messages, OpenAI /v1/chat/completions & /v1/responses, and Gemini /v1beta endpoints. Extended thinking, tool calls, and cache_control headers arrive untouched.',
+        f2H: 'Dual Pool + BYOK Failover', f2P: 'Combine official API keys, CCE OAuth subscription pools, and your own BYOK credentials with circuit-breaking retries, sticky session affinity, and automatic 429/529 rerouting.',
+        f3H: 'OpenRouter-Grade Workspace', f3P: 'Track total spend, request volume, token throughput, cache hit rate, and blended $/1M across keys and models in real time — plus instant sub-key splitting and Prometheus /metrics.',
+        f4H: 'Prompt Caching & Guardrails', f4P: 'Full 1.25× cache-write and 0.1× cache-read billing transparency, per-key RPM rate limits, and hard USD credit caps so runaway agents never burn your budget.',
+        tabLib: '02 // MODEL LIBRARY', libEye: 'Official AI-Gijinka Roster', libH2: 'Built for every workload',
+        libP: 'Click any model card to inspect pricing or test it live inside the MOLIPLY Workspace Playground.',
+        fltAll: 'All Models', fltOpenAI: 'OpenAI & Compat', srchPh: 'Filter model id, provider...',
+        thModel: 'Model', thProto: 'Protocol', thCtx: 'Context', thIn: 'Input / 1M', thOut: 'Output / 1M', thCache: 'Cache Read', thAct: 'Action', btnTest: 'Test →',
+        tabPrice: '03 // PRICING', priceH2: 'Transparent pay-as-you-go — <span class="emph">zero hidden markup.</span>',
+        priceP: 'Top up credits instantly at moliply.shop or bring your own keys. Credits never expire and work across all 19+ models.',
+        priceFoot: 'Every registered workspace includes instant API key generation and live Playground access.',
+        tabFaq: '04 // FAQS', faqHelp: 'need help?', faqH2: 'Frequently Asked Questions',
+        faqP: 'Everything you need to connect Claude Code, Cursor, OpenAI SDK, or custom agents to api.moliply.com.', faqCta: 'Launch Workspace',
+        tabJoin: '05 // JOIN NOW', joinH2: 'One endpoint.<br/>Every frontier model.',
+        joinP: 'Start building in under 30 seconds — zero lock-in, full protocol fidelity, and unified billing across every provider.', joinCta: 'Create free API key',
+        ftTag: 'Architectural-grade AI API relay and multi-model workspace. Built for engineers who demand raw protocol fidelity and zero downtime.',
+        ftQuick: 'Quick Links', ftEco: 'Ecosystem', ftFeat: 'Features', ftLib: 'Model Library', ftPrice: 'Pricing', ftFaq: 'FAQs',
+        ftWs: 'Workspace Dashboard', ftShop: 'MOLIPLY Credits Shop ↗', ftApi: 'Pricing JSON API ↗', ftHz: 'System Healthz ↗',
+        ftCopy: 'Copyright ©2026 MOLIPLY · api.moliply.com', ftArt: 'Illustrations: Official AI-Gijinka Community Edition',
+        wsGuest: 'Personal · Default Workspace', wsBack: '← Back to Landing', wsGrp1: 'WORKSPACE', wsGrp2: 'INTERACTIVE',
+        wsAct: 'Activity', wsLogs: 'Logs', wsKeys: 'Keys', wsGr: 'Guardrails', wsByok: 'BYOK', wsRt: 'Routing', wsPr: 'Presets', wsOb: 'Observability', wsPg: 'Playground', wsSet: 'Settings',
+        wsActH1: 'Activity', wsActSub: 'Your usage across models on MOLIPLY',
+        opt30d: '1mo · Past 1 Month', opt7d: '7d · Past 7 Days', opt24h: '24h · Past 24 Hours',
+        btnCreateKey: 'Create API key', btnBuyCredits: 'Buy credits', btnOpenPg: 'Open Playground',
+        subOv: 'Overview', subTr: 'Trends', subEx: 'Explore', subGr: 'Guardrails',
+        klSpend: 'Total spend', klReq: 'Requests', klTok: 'Token volume', klCache: 'Cache hit rate', klBlend: 'Blended $/1M',
+        ksReq: 'In selected window', ksTok: 'Input + Output', ksCache: 'Prompt Caching 0.1×', ksBlend: 'Effective unit cost',
+        phTopKeys: 'Top API Keys', phTopProto: 'Top Protocols / Apps', phUsageMod: 'Usage by model', phTrend: 'Daily Request & Spend Trend', exploreBtn: 'Explore ›',
+        noDataWin: 'No data in this window', noModelWin: 'No model usage recorded in this window',
+        firstGuestTitle: 'Sign in to activate your Workspace', firstGuestDesc: 'Register or sign in to mint API keys, track live Activity metrics, and test models in the Playground.',
+        firstZeroTitle: 'Make your first request', firstZeroDesc: 'Create an API key and add credits to start calling any model. Your usage shows up here after the first request.',
+        wsLogsH1: 'Logs', wsLogsSub: 'Recent zero-mutation relay requests with token accounting & TTFT latency', wsLogsRef: 'Refresh Logs',
+        lth1: 'Time', lth2: 'Model', lth3: 'Protocol', lth4: 'Tokens (In/Out/Cache)', lth5: 'TTFT', lth6: 'Cost', lth7: 'Status',
+        logsGuest: 'Sign in to inspect request logs', logsEmpty: 'No requests logged yet',
+        wsKeysH1: 'API Keys', wsKeysSub: 'Create, split, and revoke workspace API keys (sk-moli-...)', keysGuest: 'Sign in to manage your API keys', keysEmpty: 'No API keys yet. Click "+ Create API key" above.',
+        wsGrH1: 'Guardrails', wsGrSub: 'Budget ceilings, per-key RPM caps, and automatic circuit protection',
+        grC1H: 'Credit Reservation & Hard Cap', grC1P: 'Every request atomically reserves credit before upstream dispatch and settles exact token cost on stream completion. Keys automatically stop at $0.00 balance.',
+        grC2H: 'Sub-Key Isolation', grC2P: 'Split a parent key balance into isolated project/agent keys with independent RPM limits and instant O(1) revocation.',
+        wsByokH1: 'BYOK (Bring Your Own Key)', wsByokSub: 'Route through your own provider keys or blend with MOLIPLY managed pools',
+        byokC1H: 'Supported Upstream Providers', byokC1P: 'MOLIPLY supports dual-mode credentials: official provider API Keys (Anthropic, OpenAI, Google, DeepSeek, xAI) and CCE OAuth subscription pools with single-flight token refresh.',
+        wsRtH1: 'Routing', wsRtSub: 'Sticky session affinity, health-weighted dispatch, and automatic failover', rtC1H: 'Active Routing Policy',
+        rtItems: [
+          '<strong>Sticky Key Affinity</strong> — Keeps prompt-cached multi-turn sessions pinned to the same upstream channel to maximize 0.1× cache reads.',
+          '<strong>3-Hop Automatic Failover</strong> — Retries 429 / 500 / 502 / 503 / 529 across healthy channels transparently.',
+          '<strong>Single-Flight OAuth Refresh</strong> — Prevents thundering-herd token refreshes under concurrent load.'
+        ],
+        wsPrH1: 'Presets', wsPrSub: 'Save reusable model + system prompt blueprints for your Playground & agents',
+        prNewH: 'New Preset', prSavedH: 'Saved Presets', prLName: 'Preset Name', prLMod: 'Model', prLSys: 'System Prompt', prBtnSave: 'Save Preset', prEmpty: 'No saved presets yet',
+        wsObH1: 'Observability', wsObSub: 'Live gateway health, Prometheus metrics, and X-Request-Id tracing', obC1H: 'Live Prometheus Snapshot (/metrics)', obBtnRef: 'Refresh ↻',
+        wsPgH1: 'Multi-Model Playground', wsPgSub: 'Test any model live with your sk-moli-... key', pgLKey: 'API Key (sk-moli-...)', pgLMod: 'Model',
+        pgKeyPh: 'Paste your sk-moli-... key', pgInPh: 'Send a prompt to test live routing...', pgSend: 'Send',
+        pgEmpty: 'Select a model, paste your sk-moli-... key, and send a message or pick a starter prompt above.',
+        pgPrompts: ['Explain Prompt Caching in 3 bullets', 'Write a Python async retry decorator', 'Compare Claude Sonnet 4 vs GPT-4.1'],
+        wsSetH1: 'Workspace Settings', wsSetSub: 'Account authentication, OAuth providers, and billing links',
+        kmTitle: 'Create API Key', kmLLabel: 'Key Label', kmLRpm: 'RPM Limit', kmBtnGen: 'Generate sk-moli Key',
+        cmdTitle: 'Quick Jump (⌘K)', cmdPh: 'Search model or workspace tab...'
+      },
+      zh: {
+        navModels: '模型目录', navPricing: '价格方案', navFaqs: '文档与问答', navWorkspace: '控制台', navShop: '额度商城 ↗',
+        navSignIn: '登录', navDashboard: '进入控制台',
+        heroEyebrow: '多模型统一中转网关 · 在线运行', heroTitle: '未来属于多模型协作',
+        heroSub: '在一个中立、建筑级精度的统一网关上运行全部 AI 负载 — 原生透传 OpenAI、Anthropic、Gemini 协议，内置提示词缓存、BYOK 与多池自动容灾。',
+        heroCta1: '获取 API Key', heroCta2: '打开控制台',
+        st1: '前沿模型覆盖', st2: '协议零畸变', st3: '多池可用率', st4: '缓存读取折扣',
+        stageDomain: 'api.moliply.com · 统一多模型路由引擎',
+        orbCap: '多模型轨道路由拓扑 · 零畸变透传 · 黏性会话亲和',
+        sdkCfg: '开箱即用 SDK 接入配置',
+        tabFeat: '01 // 核心特性', featH2: '一把密钥，贯通全部前沿模型',
+        featP: '如精密制图仪般打造：原生协议零损耗、毫秒级多池容灾，以及开箱即用的 OpenRouter 级可观测控制台。',
+        f1H: '零畸变原生协议透传', f1P: '原生支持 Anthropic /v1/messages、OpenAI /v1/chat/completions 与 /v1/responses、Gemini /v1beta。深度思考、工具调用与缓存头原样直达。',
+        f2H: '双池混部 + BYOK 自动容灾', f2P: '融合官方 API Key、CCE 订阅号池与您的 BYOK 自有密钥，内置熔断重试、黏性会话亲和与 429/529 自动无缝切换。',
+        f3H: 'OpenRouter 级控制台', f3P: '实时洞察累计消费、请求量、Token 吞吐、缓存命中率与综合 $/1M 单价，支持子 Key 拆分与 Prometheus /metrics 导出。',
+        f4H: 'Prompt Caching 与预算风控', f4P: '完整透传 1.25× 缓存写与 0.1× 缓存读账单，配合单 Key RPM 限流与美元硬上限，杜绝 Agent 失控扣费。',
+        tabLib: '02 // 模型图鉴', libEye: '官方 AI 娘化立绘图鉴', libH2: '为每一种场景而生',
+        libP: '点击任意模型卡片，即可查看明细费率或直达 MOLIPLY 在线演练场实测。',
+        fltAll: '全部模型', fltOpenAI: 'OpenAI 及兼容', srchPh: '搜索模型 ID 或厂商...',
+        thModel: '模型名称', thProto: '接入协议', thCtx: '上下文', thIn: '输入 / 1M', thOut: '输出 / 1M', thCache: '缓存读取', thAct: '操作', btnTest: '实测 →',
+        tabPrice: '03 // 透明定价', priceH2: '透明按量计费 — <span class="emph">零隐藏加价。</span>',
+        priceP: '在 moliply.shop 即时充值额度包，或接入自有 BYOK 密钥。额度永不过期，全系 19+ 模型通用。',
+        priceFoot: '每个注册账户均支持一键签发 API Key 与在线演练场实时调试。',
+        tabFaq: '04 // 常见问题', faqHelp: '需要帮助？', faqH2: '常见问题解答',
+        faqP: '关于将 Claude Code、Cursor、OpenAI SDK 或自定义 Agent 接入 api.moliply.com 的一切说明。', faqCta: '打开控制台',
+        tabJoin: '05 // 立即接入', joinH2: '一个端点。<br/>汇聚全部前沿模型。',
+        joinP: '30 秒内完成接入 — 零厂商锁定、完整协议保真、全模型统一结算。', joinCta: '免费创建 API Key',
+        ftTag: '建筑级精度的 AI API 中转站与多模型工作台。为追求原生协议保真与零宕机的工程师而建。',
+        ftQuick: '快速导航', ftEco: '生态服务', ftFeat: '核心特性', ftLib: '模型图鉴', ftPrice: '价格方案', ftFaq: '常见问题',
+        ftWs: 'Workspace 控制台', ftShop: 'MOLIPLY 额度商城 ↗', ftApi: '公开费率 JSON 接口 ↗', ftHz: '网关健康探针 ↗',
+        ftCopy: '版权所有 ©2026 MOLIPLY · api.moliply.com', ftArt: '角色立绘：官方 AI 娘化公益图鉴原图',
+        wsGuest: '个人空间 · 默认工作台', wsBack: '← 返回首页', wsGrp1: '工作台 WORKSPACE', wsGrp2: '交互工具',
+        wsAct: '活跃概览', wsLogs: '请求日志', wsKeys: '密钥管理', wsGr: '预算风控', wsByok: '自有密钥 BYOK', wsRt: '智能路由', wsPr: '预设模板', wsOb: '可观测性', wsPg: '在线演练场', wsSet: '账户设置',
+        wsActH1: '活跃概览', wsActSub: '您在 MOLIPLY 全模型网关上的实时调用与消费概览',
+        opt30d: '1mo · 近 1 个月', opt7d: '7d · 近 7 天', opt24h: '24h · 近 24 小时',
+        btnCreateKey: '创建 API Key', btnBuyCredits: '充值额度', btnOpenPg: '打开演练场',
+        subOv: '概览', subTr: '趋势', subEx: '明细', subGr: '风控',
+        klSpend: '累计消费', klReq: '请求次数', klTok: 'Token 总量', klCache: '缓存命中率', klBlend: '综合单价 $/1M',
+        ksReq: '当前时间窗口', ksTok: '输入 + 输出', ksCache: '提示词缓存 0.1×', ksBlend: '实际加权单价',
+        phTopKeys: '高频 API Keys', phTopProto: '协议与来源分布', phUsageMod: '各模型用量统计', phTrend: '每日请求与消费趋势', exploreBtn: '查看明细 ›',
+        noDataWin: '当前时间窗口暂无调用数据', noModelWin: '当前时间窗口暂无模型用量记录',
+        firstGuestTitle: '登录账户以启用您的工作台', firstGuestDesc: '注册或登录后即可一键签发 API Key、查看实时用量指标并在演练场在线调试全部模型。',
+        firstZeroTitle: '发起您的第一次 API 请求', firstZeroDesc: '创建一个 API Key 并充值额度即可调用任意模型，首次请求完成后用量统计将实时展示在此处。',
+        wsLogsH1: '请求日志', wsLogsSub: '最近零畸变中转请求明细，含 Token 核算与首字延迟 (TTFT)', wsLogsRef: '刷新日志',
+        lth1: '时间', lth2: '模型', lth3: '协议', lth4: 'Token（入/出/缓存）', lth5: '首字延迟', lth6: '费用', lth7: '状态码',
+        logsGuest: '请先登录以查看请求日志', logsEmpty: '暂无请求日志记录',
+        wsKeysH1: '密钥管理', wsKeysSub: '创建、拆分额度或随时吊销您的工作台 API Key（sk-moli-...）', keysGuest: '请先登录以管理您的 API Key', keysEmpty: '暂无 API Key，点击上方「+ 创建 API Key」即可即时签发。',
+        wsGrH1: '预算风控', wsGrSub: '美元预算硬上限、单 Key RPM 限流与上游熔断保护',
+        grC1H: '原子预扣与美元硬上限', grC1P: '每次请求派发前原子预扣额度，流式结束后按真实 Token 精确结算；余额归零即自动止损。',
+        grC2H: '子 Key 隔离与 O(1) 吊销', grC2P: '支持将主 Key 余额拆分为多个独立项目子 Key，分别设置 RPM 速率上限并支持秒级热吊销。',
+        wsByokH1: '自有密钥（BYOK）', wsByokSub: '接入您自有的厂商 API Key，或与 MOLIPLY 托管号池混合调度',
+        byokC1H: '支持的上游协议与凭据模式', byokC1P: '支持官方 API Key（Anthropic / OpenAI / Google / DeepSeek / xAI）与 CCE OAuth 订阅号池双模调度，内置单飞并发刷新锁。',
+        wsRtH1: '智能路由', wsRtSub: '黏性会话亲和、健康度加权派发与跨通道自动容灾', rtC1H: '当前生效路由策略',
+        rtItems: [
+          '<strong>黏性会话亲和</strong> — 多轮长对话优先锁定同一上游通道，最大化 0.1× Prompt Caching 命中率。',
+          '<strong>3 跳跨通道自动容灾</strong> — 遇 429 / 500 / 502 / 503 / 529 透明无缝重试至健康上游。',
+          '<strong>单飞 OAuth 令牌刷新</strong> — 高并发场景下避免惊群刷新，保障长连接稳定。'
+        ],
+        wsPrH1: '预设模板', wsPrSub: '保存常用的「模型 + 系统提示词」组合，一键载入演练场或 Agent',
+        prNewH: '新建预设', prSavedH: '已保存预设', prLName: '预设名称', prLMod: '默认模型', prLSys: '系统提示词', prBtnSave: '保存预设', prEmpty: '暂未保存任何预设模板',
+        wsObH1: '可观测性', wsObSub: '网关实时健康度、Prometheus 指标与 X-Request-Id 全链路追踪', obC1H: '实时 Prometheus 指标快照 (/metrics)', obBtnRef: '刷新指标 ↻',
+        wsPgH1: '多模型在线演练场', wsPgSub: '使用您的 sk-moli-... 密钥实时测试全系 19+ 模型响应', pgLKey: 'API Key（sk-moli-...）', pgLMod: '选择模型',
+        pgKeyPh: '粘贴您的 sk-moli-... 密钥', pgInPh: '输入提示词，实时测试路由响应...', pgSend: '发送',
+        pgEmpty: '选择左侧模型并填入 sk-moli-... 密钥，点击上方快捷示例或直接输入提示词开始测试。',
+        pgPrompts: ['用 3 点概括 Prompt Caching 的省钱原理', '写一个 Python 异步指数退避重试装饰器', '对比 Claude Sonnet 4 与 GPT-4.1 的工程优势'],
+        wsSetH1: '账户与工作台设置', wsSetSub: '账户登录状态、OAuth 绑定与额度商城入口',
+        kmTitle: '创建 API Key', kmLLabel: '密钥备注名称', kmLRpm: '每分钟请求上限 (RPM)', kmBtnGen: '生成 sk-moli 密钥',
+        cmdTitle: '快速搜索跳转 (⌘K)', cmdPh: '搜索模型名称或工作台页面...'
+      }
+    };
+
+    const t = k => (TEXT[STATE.lang] || TEXT.en)[k] || TEXT.en[k] || k;
 
     function showToast(msg) {
       const el = document.getElementById('toast');
       el.textContent = msg;
       el.classList.remove('hidden');
-      setTimeout(() => el.classList.add('hidden'), 3200);
+      setTimeout(() => el.classList.add('hidden'), 3000);
     }
 
     function setHeroSnippet(proto, btn) {
+      STATE.heroProto = proto || 'anthropic';
       document.querySelectorAll('.stage-tab').forEach(b => b.classList.remove('active'));
       if (btn) btn.classList.add('active');
-      const s = SNIPPETS[proto] || SNIPPETS.anthropic;
+      else {
+        const idx = proto === 'openai' ? 1 : (proto === 'gemini' ? 2 : 0);
+        const tabs = document.querySelectorAll('.stage-tab');
+        if (tabs[idx]) tabs[idx].classList.add('active');
+      }
+      const s = SNIPPETS[STATE.heroProto] || SNIPPETS.anthropic;
       document.getElementById('hero-code-snippet').textContent = s.code;
       document.getElementById('hero-gijinka-thumb').src = s.img;
-      document.getElementById('hero-gijinka-name').textContent = s.name;
-      document.getElementById('hero-gijinka-spec').textContent = s.spec;
+      document.getElementById('hero-gijinka-name').textContent = STATE.lang === 'zh' ? s.zhName : s.enName;
+      document.getElementById('hero-gijinka-spec').textContent = STATE.lang === 'zh' ? s.zhSpec : s.enSpec;
     }
 
     function switchView(view) {
@@ -1926,6 +1961,7 @@ const res = await client.chat.completions.create({
       document.getElementById('view-landing').classList.toggle('hidden', isWs);
       document.getElementById('view-workspace').classList.toggle('hidden', !isWs);
       document.getElementById('nav-workspace').classList.toggle('active', isWs);
+      document.getElementById('nav-dashboard-btn').classList.toggle('hidden', isWs);
       window.scrollTo({ top: 0, behavior: 'instant' });
       try { history.replaceState(null, '', isWs ? '/workspace' : '/'); } catch {}
       if (isWs) loadWorkspaceData();
@@ -1956,17 +1992,48 @@ const res = await client.chat.completions.create({
       document.getElementById('activity-trends-block').classList.toggle('hidden', sub !== 'trends');
     }
 
-    /* ======================== MODELS & MARQUEE ======================== */
     function renderMarquee() {
-      const cards = [...ROSTER, ...ROSTER].map(c => `
-        <div class="gijinka-card" onclick="launchInPlayground('${c.id}')">
-          <div class="gijinka-frame"><img src="${c.img}" alt="${c.name}" loading="lazy" /></div>
-          <div class="gijinka-meta"><b>${c.name}</b><span>${c.proto}</span></div>
-          <div class="gijinka-sub">${c.id} · ${c.price} / 1M</div>
-          <div style="font-size:12px;color:var(--ink-body)">${c.sub}</div>
-        </div>
-      `).join('');
+      const cards = [...ROSTER, ...ROSTER].map(c => {
+        const nm = STATE.lang === 'zh' ? c.zhName : c.enName;
+        const sb = STATE.lang === 'zh' ? c.zhSub : c.enSub;
+        return `
+          <div class="gijinka-card" onclick="launchInPlayground('${c.id}')">
+            <div class="gijinka-frame"><img src="${c.img}" alt="${nm}" loading="lazy" /></div>
+            <div class="gijinka-meta"><b>${nm}</b><span>${c.proto}</span></div>
+            <div class="gijinka-sub">${c.id} · ${c.price} / 1M</div>
+            <div style="font-size:12px;color:var(--ink-body)">${sb}</div>
+          </div>`;
+      }).join('');
       document.getElementById('gijinka-marquee').innerHTML = cards;
+    }
+
+    function renderPricing() {
+      const tiers = PRICING_I18N[STATE.lang] || PRICING_I18N.en;
+      document.getElementById('pricing-grid').innerHTML = tiers.map(tier => {
+        const lightCls = tier.cls === 'tier-white' ? '' : 'light';
+        const ctaHtml = tier.href
+          ? `<a class="btn-paper ${tier.arrowCls}" href="${tier.href}" target="_blank" rel="noopener"><span>${tier.cta}</span><span class="arrow-box">→</span></a>`
+          : `<button class="btn-paper ${tier.arrowCls}" onclick="switchView('workspace')"><span>${tier.cta}</span><span class="arrow-box">→</span></button>`;
+        return `
+          <div class="tier-card ${tier.cls}">
+            <div>
+              <div class="tier-tag">${tier.tag}</div>
+              <div class="tier-name">${tier.name}</div>
+              <div class="tier-price">${tier.price} <small>${tier.unit}</small></div>
+              <ul class="tick-list ${lightCls}">${tier.items.map(it => `<li><b>✓</b><span>${it}</span></li>`).join('')}</ul>
+            </div>
+            ${ctaHtml}
+          </div>`;
+      }).join('');
+    }
+
+    function renderFaqs() {
+      const list = FAQS_I18N[STATE.lang] || FAQS_I18N.en;
+      document.getElementById('faq-list').innerHTML = list.map(([q, a], idx) => `
+        <div class="faq-item ${idx === 0 ? 'open' : ''}">
+          <button class="faq-q" onclick="this.parentElement.classList.toggle('open')"><span>${q}</span><span class="faq-chevron">⌄</span></button>
+          <div class="faq-a">${a}</div>
+        </div>`).join('');
     }
 
     function filterModels(f, btn) {
@@ -1985,23 +2052,14 @@ const res = await client.chat.completions.create({
       });
       document.getElementById('model-table-body').innerHTML = rows.map(m => `
         <tr>
-          <td>
-            <div class="model-cell">
-              <img src="${m.avatar}" alt="${m.model}" loading="lazy" />
-              <div>
-                <div style="font-weight:600;color:var(--ink-strong)">${m.model}</div>
-                <div class="mono" style="font-size:11px;color:var(--ink-muted)">${m.provider}</div>
-              </div>
-            </div>
-          </td>
-          <td><span class="ws-pill">${m.protocol}</span></td>
+          <td><div class="model-cell"><img src="${m.avatar}" alt="${m.model}" loading="lazy" /><div><div style="font-weight:600;color:var(--ink-strong)">${m.model}</div><div class="mono" style="font-size:11px;color:var(--ink-muted)">${m.provider}</div></div></div></td>
+          <td><span class="ws-pill" style="height:24px;font-size:11px">${m.protocol}</span></td>
           <td class="mono">${Math.round((m.context_length || 128000) / 1000)}K</td>
           <td class="mono">$${m.input_per_1m.toFixed(2)}</td>
           <td class="mono">$${m.output_per_1m.toFixed(2)}</td>
           <td class="mono" style="color:var(--primary)">$${m.cache_read_per_1m.toFixed(3)}</td>
-          <td><button class="filter-chip" onclick="launchInPlayground('${m.model}')">Test →</button></td>
-        </tr>
-      `).join('') || '<tr><td colspan="7" class="empty-window">No matching models</td></tr>';
+          <td><button class="filter-chip" onclick="launchInPlayground('${m.model}')">${t('btnTest')}</button></td>
+        </tr>`).join('') || `<tr><td colspan="7" class="empty-window">${t('noDataWin')}</td></tr>`;
     }
 
     function launchInPlayground(modelId) {
@@ -2034,18 +2092,111 @@ const res = await client.chat.completions.create({
       }
     }
 
-    /* ======================== AUTH & WORKSPACE DATA ======================== */
+    function applyLang(lang) {
+      STATE.lang = lang === 'zh' ? 'zh' : 'en';
+      localStorage.setItem('moli_lang', STATE.lang);
+      document.documentElement.lang = STATE.lang === 'zh' ? 'zh-CN' : 'en';
+      document.getElementById('lang-toggle-btn').textContent = STATE.lang === 'zh' ? 'EN' : '中文';
+
+      const setTxt = (id, key) => { const el = document.getElementById(id); if (el) el.textContent = t(key); };
+      const setHtml = (id, key) => { const el = document.getElementById(id); if (el) el.innerHTML = t(key); };
+
+      setTxt('nav-models', 'navModels'); setTxt('nav-pricing', 'navPricing'); setTxt('nav-faqs', 'navFaqs');
+      setTxt('nav-workspace', 'navWorkspace'); setTxt('nav-shop', 'navShop'); setTxt('nav-cta-label', 'navDashboard');
+      setTxt('hero-eyebrow', 'heroEyebrow'); setTxt('hero-title', 'heroTitle'); setTxt('hero-sub', 'heroSub');
+      setTxt('hero-cta-primary', 'heroCta1'); setTxt('hero-cta-secondary', 'heroCta2');
+      setTxt('stat-lbl-1', 'st1'); setTxt('stat-lbl-2', 'st2'); setTxt('stat-lbl-3', 'st3'); setTxt('stat-lbl-4', 'st4');
+      setTxt('stage-domain-txt', 'stageDomain'); setTxt('orbital-caption', 'orbCap'); setTxt('sdk-cfg-label', 'sdkCfg');
+
+      setTxt('tab-feat', 'tabFeat'); setTxt('feat-h2', 'featH2'); setTxt('feat-p', 'featP');
+      setTxt('f1-h', 'f1H'); setTxt('f1-p', 'f1P'); setTxt('f2-h', 'f2H'); setTxt('f2-p', 'f2P');
+      setTxt('f3-h', 'f3H'); setTxt('f3-p', 'f3P'); setTxt('f4-h', 'f4H'); setTxt('f4-p', 'f4P');
+
+      setTxt('tab-lib', 'tabLib'); setTxt('lib-eyebrow', 'libEye'); setTxt('lib-h2', 'libH2'); setTxt('lib-p', 'libP');
+      setTxt('flt-all', 'fltAll'); setTxt('flt-openai', 'fltOpenAI');
+      setTxt('th-model', 'thModel'); setTxt('th-proto', 'thProto'); setTxt('th-ctx', 'thCtx'); setTxt('th-in', 'thIn'); setTxt('th-out', 'thOut'); setTxt('th-cache', 'thCache'); setTxt('th-act', 'thAct');
+      document.getElementById('model-search').placeholder = t('srchPh');
+
+      setTxt('tab-price', 'tabPrice'); setHtml('price-h2', 'priceH2'); setTxt('price-p', 'priceP'); setTxt('price-foot', 'priceFoot');
+      setTxt('tab-faq', 'tabFaq'); setTxt('faq-help', 'faqHelp'); setTxt('faq-h2', 'faqH2'); setTxt('faq-p', 'faqP'); setTxt('faq-cta', 'faqCta');
+      setTxt('tab-join', 'tabJoin'); setHtml('join-h2', 'joinH2'); setTxt('join-p', 'joinP'); setTxt('join-cta', 'joinCta');
+
+      setTxt('ft-tagline', 'ftTag'); setTxt('ft-h-quick', 'ftQuick'); setTxt('ft-h-eco', 'ftEco');
+      setTxt('ft-l-feat', 'ftFeat'); setTxt('ft-l-lib', 'ftLib'); setTxt('ft-l-price', 'ftPrice'); setTxt('ft-l-faq', 'ftFaq');
+      setTxt('ft-l-ws', 'ftWs'); setTxt('ft-l-shop', 'ftShop'); setTxt('ft-l-api', 'ftApi'); setTxt('ft-l-hz', 'ftHz');
+      setTxt('ft-copy', 'ftCopy'); setTxt('ft-art', 'ftArt');
+
+      setTxt('ws-back-lbl', 'wsBack'); setTxt('ws-grp-1', 'wsGrp1'); setTxt('ws-grp-2', 'wsGrp2');
+      setTxt('ws-n-activity', 'wsAct'); setTxt('ws-n-logs', 'wsLogs'); setTxt('ws-n-keys', 'wsKeys'); setTxt('ws-n-guardrails', 'wsGr');
+      setTxt('ws-n-byok', 'wsByok'); setTxt('ws-n-routing', 'wsRt'); setTxt('ws-n-presets', 'wsPr'); setTxt('ws-n-observability', 'wsOb');
+      setTxt('ws-n-playground', 'wsPg'); setTxt('ws-n-settings', 'wsSet');
+
+      setTxt('ws-act-h1', 'wsActH1'); setTxt('ws-act-sub', 'wsActSub');
+      setTxt('opt-30d', 'opt30d'); setTxt('opt-7d', 'opt7d'); setTxt('opt-24h', 'opt24h');
+      setTxt('ws-btn-create', 'btnCreateKey'); setTxt('ws-first-btn-key', 'btnCreateKey'); setTxt('ws-first-btn-buy', 'btnBuyCredits'); setTxt('ws-first-btn-pg', 'btnOpenPg');
+      setTxt('sub-ov', 'subOv'); setTxt('sub-tr', 'subTr'); setTxt('sub-ex', 'subEx'); setTxt('sub-gr', 'subGr');
+      setTxt('kl-spend', 'klSpend'); setTxt('kl-req', 'klReq'); setTxt('kl-tok', 'klTok'); setTxt('kl-cache', 'klCache'); setTxt('kl-blend', 'klBlend');
+      setTxt('ks-req', 'ksReq'); setTxt('ks-tok', 'ksTok'); setTxt('ks-cache', 'ksCache'); setTxt('ks-blend', 'ksBlend');
+      setTxt('ph-top-keys', 'phTopKeys'); setTxt('ph-top-proto', 'phTopProto'); setTxt('ph-usage-mod', 'phUsageMod'); setTxt('ph-trend', 'phTrend');
+      document.querySelectorAll('.explore-btn').forEach(b => b.textContent = t('exploreBtn'));
+
+      setTxt('ws-logs-h1', 'wsLogsH1'); setTxt('ws-logs-sub', 'wsLogsSub'); setTxt('ws-logs-ref', 'wsLogsRef');
+      setTxt('lth-1', 'lth1'); setTxt('lth-2', 'lth2'); setTxt('lth-3', 'lth3'); setTxt('lth-4', 'lth4'); setTxt('lth-5', 'lth5'); setTxt('lth-6', 'lth6'); setTxt('lth-7', 'lth7');
+
+      setTxt('ws-keys-h1', 'wsKeysH1'); setTxt('ws-keys-sub', 'wsKeysSub'); setTxt('ws-keys-btn-new', 'btnCreateKey'); setTxt('ws-keys-btn-buy', 'btnBuyCredits');
+      setTxt('ws-gr-h1', 'wsGrH1'); setTxt('ws-gr-sub', 'wsGrSub'); setTxt('gr-c1-h', 'grC1H'); setTxt('gr-c1-p', 'grC1P'); setTxt('gr-c2-h', 'grC2H'); setTxt('gr-c2-p', 'grC2P');
+      setTxt('ws-byok-h1', 'wsByokH1'); setTxt('ws-byok-sub', 'wsByokSub'); setTxt('byok-c1-h', 'byokC1H'); setTxt('byok-c1-p', 'byokC1P');
+      setTxt('ws-rt-h1', 'wsRtH1'); setTxt('ws-rt-sub', 'wsRtSub'); setTxt('rt-c1-h', 'rtC1H');
+      document.getElementById('rt-list').innerHTML = (TEXT[STATE.lang].rtItems).map(it => `<li><b>✓</b><span>${it}</span></li>`).join('');
+
+      setTxt('ws-pr-h1', 'wsPrH1'); setTxt('ws-pr-sub', 'wsPrSub'); setTxt('pr-new-h', 'prNewH'); setTxt('pr-saved-h', 'prSavedH');
+      setTxt('pr-l-name', 'prLName'); setTxt('pr-l-mod', 'prLMod'); setTxt('pr-l-sys', 'prLSys'); setTxt('pr-btn-save', 'prBtnSave');
+      setTxt('ws-ob-h1', 'wsObH1'); setTxt('ws-ob-sub', 'wsObSub'); setTxt('ob-c1-h', 'obC1H'); setTxt('ob-btn-ref', 'obBtnRef');
+
+      setTxt('ws-pg-h1', 'wsPgH1'); setTxt('ws-pg-sub', 'wsPgSub'); setTxt('pg-l-key', 'pgLKey'); setTxt('pg-l-mod', 'pgLMod'); setTxt('pg-btn-send', 'pgSend');
+      document.getElementById('pg-key').placeholder = t('pgKeyPh');
+      document.getElementById('pg-input').placeholder = t('pgInPh');
+      document.getElementById('pg-quick-chips').innerHTML = TEXT[STATE.lang].pgPrompts.map(p => `<button class="filter-chip" onclick="useQuickPrompt('${p.replace(/'/g, "\\'")}')">${p}</button>`).join('');
+      const chat = document.getElementById('pg-chat');
+      if (!chat.dataset.hasMsgs) chat.innerHTML = `<div class="empty-window">${t('pgEmpty')}</div>`;
+
+      setTxt('ws-set-h1', 'wsSetH1'); setTxt('ws-set-sub', 'wsSetSub');
+      setTxt('km-title', 'kmTitle'); setTxt('km-l-label', 'kmLLabel'); setTxt('km-l-rpm', 'kmLRpm'); setTxt('km-btn-gen', 'kmBtnGen');
+      setTxt('cmd-title', 'cmdTitle'); document.getElementById('cmd-input').placeholder = t('cmdPh');
+
+      setHeroSnippet(STATE.heroProto);
+      renderMarquee();
+      renderPricing();
+      renderFaqs();
+      renderModelTable();
+      updateAuthUI();
+      loadWorkspaceData();
+    }
+
+    function toggleLang() {
+      applyLang(STATE.lang === 'zh' ? 'en' : 'zh');
+      showToast(STATE.lang === 'zh' ? '已切换为简体中文' : 'Switched to English');
+    }
+
     function updateAuthUI() {
       const signedIn = Boolean(STATE.token);
-      document.getElementById('nav-auth-btn').textContent = signedIn ? STATE.email.split('@')[0] : 'Sign in';
-      document.getElementById('ws-user-label').textContent = signedIn ? STATE.email : 'Default Workspace (Guest)';
+      document.getElementById('nav-auth-btn').textContent = signedIn ? STATE.email.split('@')[0] : t('navSignIn');
+      document.getElementById('ws-user-label').textContent = signedIn ? STATE.email : t('wsGuest');
     }
 
     function openAuthModal(mode) {
       STATE.authMode = mode || 'login';
-      document.getElementById('auth-modal-title').textContent = STATE.authMode === 'login' ? 'Sign in to MOLIPLY' : 'Create MOLIPLY Account';
-      document.getElementById('auth-submit-txt').textContent = STATE.authMode === 'login' ? 'Sign in' : 'Create account';
-      document.getElementById('auth-toggle-txt').textContent = STATE.authMode === 'login' ? 'Register' : 'Sign in';
+      const isLogin = STATE.authMode === 'login';
+      document.getElementById('auth-modal-title').textContent = STATE.lang === 'zh'
+        ? (isLogin ? '登录 MOLIPLY 工作台' : '注册 MOLIPLY 账户')
+        : (isLogin ? 'Sign in to MOLIPLY' : 'Create MOLIPLY Account');
+      document.getElementById('auth-modal-sub').textContent = STATE.lang === 'zh'
+        ? '管理您的 API 密钥、实时消费概览与在线演练场。'
+        : 'Access your Workspace Activity, API Keys, and Playground.';
+      document.getElementById('auth-l-email').textContent = STATE.lang === 'zh' ? '邮箱地址' : 'Email';
+      document.getElementById('auth-l-pass').textContent = STATE.lang === 'zh' ? '密码（至少 8 位）' : 'Password (min 8 chars)';
+      document.getElementById('auth-submit-txt').textContent = STATE.lang === 'zh' ? (isLogin ? '立即登录' : '注册并进入') : (isLogin ? 'Sign in' : 'Create account');
+      document.getElementById('auth-toggle-txt').textContent = STATE.lang === 'zh' ? (isLogin ? '去注册' : '去登录') : (isLogin ? 'Register' : 'Sign in');
       document.getElementById('auth-modal').classList.remove('hidden');
     }
     function closeAuthModal() { document.getElementById('auth-modal').classList.add('hidden'); }
@@ -2071,7 +2222,7 @@ const res = await client.chat.completions.create({
         localStorage.setItem('moli_email', data.email);
         closeAuthModal();
         updateAuthUI();
-        showToast('Signed in as ' + data.email);
+        showToast((STATE.lang === 'zh' ? '已登录：' : 'Signed in as ') + data.email);
         switchView('workspace');
       } catch (e) { showToast(e.message); }
     }
@@ -2080,14 +2231,21 @@ const res = await client.chat.completions.create({
       STATE.token = ''; STATE.email = '';
       localStorage.removeItem('moli_jwt'); localStorage.removeItem('moli_email');
       updateAuthUI();
-      showToast('Signed out');
+      showToast(STATE.lang === 'zh' ? '已退出登录' : 'Signed out');
       loadWorkspaceData();
     }
 
     async function loadWorkspaceData() {
       if (!STATE.token) {
-        document.getElementById('ws-first-title').textContent = 'Sign in to activate your Workspace';
-        document.getElementById('ws-first-desc').textContent = 'Register or sign in to generate API keys, inspect live Activity metrics, and test models.';
+        document.getElementById('ws-first-title').textContent = t('firstGuestTitle');
+        document.getElementById('ws-first-desc').textContent = t('firstGuestDesc');
+        document.getElementById('kpi-balance').textContent = (STATE.lang === 'zh' ? '余额：' : 'Balance: ') + '$0.00';
+        document.getElementById('ws-top-keys').innerHTML = `<div class="empty-window">${t('noDataWin')}</div>`;
+        document.getElementById('ws-top-protocols').innerHTML = `<div class="empty-window">${t('noDataWin')}</div>`;
+        document.getElementById('ws-usage-models').innerHTML = `<div class="empty-window">${t('noModelWin')}</div>`;
+        document.getElementById('ws-trend-chart').innerHTML = `<div class="empty-window">${t('noDataWin')}</div>`;
+        document.getElementById('ws-logs-body').innerHTML = `<tr><td colspan="7" class="empty-window">${t('logsGuest')}</td></tr>`;
+        document.getElementById('ws-keys-list').innerHTML = `<div class="empty-window">${t('keysGuest')}</div>`;
         renderSettings();
         return;
       }
@@ -2101,45 +2259,43 @@ const res = await client.chat.completions.create({
         if (actRes.status === 401) { signOut(); return; }
         const act = await actRes.json();
         const kd = await keysRes.json();
-        STATE.activity = act;
-        STATE.keysData = kd;
 
         document.getElementById('ws-keys-count').textContent = act.active_keys_count;
         document.getElementById('kpi-spend').textContent = '$' + Number(act.total_spend_usd || 0).toFixed(2);
-        document.getElementById('kpi-balance').textContent = 'Balance: $' + Number(act.balance_usd || 0).toFixed(2);
+        document.getElementById('kpi-balance').textContent = (STATE.lang === 'zh' ? '余额：$' : 'Balance: $') + Number(act.balance_usd || 0).toFixed(2);
         document.getElementById('kpi-requests').textContent = String(act.requests || 0);
         document.getElementById('kpi-tokens').textContent = Number(act.token_volume || 0).toLocaleString();
         document.getElementById('kpi-cache').textContent = act.cache_hit_rate != null ? act.cache_hit_rate + '%' : '—';
         document.getElementById('kpi-blended').textContent = act.blended_per_1m != null ? '$' + act.blended_per_1m : '—';
 
         if (act.requests > 0) {
-          document.getElementById('ws-first-title').textContent = 'Workspace Active · ' + act.active_keys_count + ' Keys Online';
-          document.getElementById('ws-first-desc').textContent = 'Your requests are streaming cleanly through api.moliply.com. Create additional isolated keys or top up credits anytime.';
+          document.getElementById('ws-first-title').textContent = STATE.lang === 'zh' ? `工作台运行中 · ${act.active_keys_count} 把活跃密钥` : `Workspace Active · ${act.active_keys_count} Keys Online`;
+          document.getElementById('ws-first-desc').textContent = STATE.lang === 'zh' ? '您的请求正通过 api.moliply.com 稳定透传，可随时新建子密钥或前往商城充值。' : 'Your requests are streaming cleanly through api.moliply.com. Create additional keys or top up anytime.';
         } else {
-          document.getElementById('ws-first-title').textContent = 'Make your first request';
-          document.getElementById('ws-first-desc').textContent = 'Create an API key and add credits to start calling any model. Your usage shows up here after the first request.';
+          document.getElementById('ws-first-title').textContent = t('firstZeroTitle');
+          document.getElementById('ws-first-desc').textContent = t('firstZeroDesc');
         }
 
         document.getElementById('ws-top-keys').innerHTML = act.top_keys.length
           ? act.top_keys.map(k => `<div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px dashed rgba(66,66,66,.2);font-size:13px"><span><strong>${k.label}</strong> <code class="mono" style="font-size:11px">${k.key_prefix}…</code></span><span class="mono">${k.requests} req · $${k.spend_usd.toFixed(4)}</span></div>`).join('')
-          : '<div class="empty-window">No data in this window</div>';
+          : `<div class="empty-window">${t('noDataWin')}</div>`;
 
         document.getElementById('ws-top-protocols').innerHTML = act.top_protocols.length
           ? act.top_protocols.map(p => `<div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px dashed rgba(66,66,66,.2);font-size:13px"><strong class="mono">${p.protocol}</strong><span class="mono">${p.requests} req · ${p.tokens.toLocaleString()} tok</span></div>`).join('')
-          : '<div class="empty-window">No data in this window</div>';
+          : `<div class="empty-window">${t('noDataWin')}</div>`;
 
         document.getElementById('ws-usage-models').innerHTML = act.usage_by_model.length
-          ? `<table class="model-table"><thead><tr><th>Model</th><th>Requests</th><th>Tokens</th><th>Avg TTFT</th><th>Spend</th></tr></thead><tbody>` +
+          ? `<table class="model-table"><thead><tr><th>${t('thModel')}</th><th>${t('klReq')}</th><th>${t('klTok')}</th><th>TTFT</th><th>${t('klSpend')}</th></tr></thead><tbody>` +
             act.usage_by_model.map(m => {
               const meta = STATE.models.find(x => m.model.startsWith(x.model));
               const av = meta ? meta.avatar : '/static/characters/claude.webp';
-              return `<tr><td><div class="model-cell"><img src="${av}" alt=""/><strong>${m.model}</strong></div></td><td class="mono">${m.requests}</td><td class="mono">${m.tokens.toLocaleString()}</td><td class="mono">${m.avg_ttft_ms}ms</td><td class="mono">$${m.spend_usd.toFixed(4)}</td></tr>`;
+              return `<tr><td><div class="model-cell"><img src="${av}" alt="${m.model}"/><strong>${m.model}</strong></div></td><td class="mono">${m.requests}</td><td class="mono">${m.tokens.toLocaleString()}</td><td class="mono">${m.avg_ttft_ms}ms</td><td class="mono">$${m.spend_usd.toFixed(4)}</td></tr>`;
             }).join('') + `</tbody></table>`
-          : '<div class="empty-window">No model usage in this window</div>';
+          : `<div class="empty-window">${t('noModelWin')}</div>`;
 
         document.getElementById('ws-trend-chart').innerHTML = act.daily_trend.length
           ? act.daily_trend.map(d => `<div style="display:flex;align-items:center;gap:12px;padding:6px 0;font-family:var(--font-mono);font-size:12px"><span style="width:90px">${d.date}</span><div style="flex:1;height:14px;background:var(--canvas)"><div style="height:100%;background:var(--primary);width:${Math.min(100, Math.max(6, d.requests * 8))}%"></div></div><span>${d.requests} req · $${d.spend_usd.toFixed(4)}</span></div>`).join('')
-          : '<div class="empty-window">No trend data in this window</div>';
+          : `<div class="empty-window">${t('noDataWin')}</div>`;
 
         renderKeysList(kd.keys || []);
         renderLogsTable(kd.recent_logs || []);
@@ -2149,16 +2305,16 @@ const res = await client.chat.completions.create({
 
     function renderKeysList(keys) {
       document.getElementById('ws-keys-list').innerHTML = keys.length
-        ? `<table class="model-table"><thead><tr><th>Label</th><th>Prefix</th><th>Remaining / Limit</th><th>RPM</th><th>Status</th><th>Action</th></tr></thead><tbody>` +
+        ? `<table class="model-table"><thead><tr><th>${t('kmLLabel')}</th><th>Prefix</th><th>${STATE.lang==='zh'?'剩余 / 总额':'Remaining / Limit'}</th><th>RPM</th><th>${t('lth7')}</th><th>${t('thAct')}</th></tr></thead><tbody>` +
           keys.map(k => `<tr>
             <td><strong>${k.label}</strong></td>
             <td class="mono">${k.key_prefix}…</td>
             <td class="mono">$${k.remaining_usd.toFixed(2)} / $${k.credit_limit_usd.toFixed(2)}</td>
             <td class="mono">${k.rpm_limit}</td>
-            <td><span class="ws-pill">${k.status}</span></td>
-            <td>${k.status === 'ACTIVE' ? `<button class="filter-chip" onclick="revokeKey(${k.id})">Revoke</button>` : '—'}</td>
+            <td><span class="ws-pill" style="height:24px;font-size:11px">${k.status}</span></td>
+            <td>${k.status === 'ACTIVE' ? `<button class="filter-chip" onclick="revokeKey(${k.id})">${STATE.lang==='zh'?'吊销':'Revoke'}</button>` : '—'}</td>
           </tr>`).join('') + `</tbody></table>`
-        : '<div class="empty-window">No API keys yet. Click "+ Create API key" above to mint one instantly.</div>';
+        : `<div class="empty-window">${t('keysEmpty')}</div>`;
     }
 
     function renderLogsTable(logs) {
@@ -2172,7 +2328,7 @@ const res = await client.chat.completions.create({
             <td class="mono">$${r.cost_usd.toFixed(5)}</td>
             <td class="mono">${r.status_code}</td>
           </tr>`).join('')
-        : '<tr><td colspan="7" class="empty-window">No requests logged yet</td></tr>';
+        : `<tr><td colspan="7" class="empty-window">${t('logsEmpty')}</td></tr>`;
     }
 
     function openCreateKeyModal() {
@@ -2194,60 +2350,63 @@ const res = await client.chat.completions.create({
         const d = await res.json();
         if (!res.ok) throw new Error(d.detail || 'Failed to create key');
         const rev = document.getElementById('created-key-reveal');
-        rev.textContent = 'Copy now (shown once): ' + d.plaintext_key;
+        rev.textContent = (STATE.lang === 'zh' ? '请立即复制（仅显示一次）：' : 'Copy now (shown once): ') + d.plaintext_key;
         rev.classList.remove('hidden');
         document.getElementById('pg-key').value = d.plaintext_key;
-        showToast('API key created!');
+        showToast(STATE.lang === 'zh' ? 'API 密钥已创建' : 'API key created!');
         loadWorkspaceData();
       } catch (e) { showToast(e.message); }
     }
 
     async function revokeKey(id) {
-      if (!confirm('Revoke this API key immediately?')) return;
+      if (!confirm(STATE.lang === 'zh' ? '确定立即吊销该密钥？' : 'Revoke this API key immediately?')) return;
       await fetch(`/api/v1/auth/my-relay-keys/${id}/revoke`, { method: 'POST', headers: { Authorization: 'Bearer ' + STATE.token } });
-      showToast('Key revoked');
+      showToast(STATE.lang === 'zh' ? '密钥已吊销' : 'Key revoked');
       loadWorkspaceData();
     }
 
     async function loadMetrics() {
-      try {
-        const txt = await (await fetch('/metrics')).text();
-        document.getElementById('ws-metrics-pre').textContent = txt;
-      } catch { document.getElementById('ws-metrics-pre').textContent = 'Failed to fetch /metrics'; }
+      try { document.getElementById('ws-metrics-pre').textContent = await (await fetch('/metrics')).text(); }
+      catch { document.getElementById('ws-metrics-pre').textContent = 'Failed to fetch /metrics'; }
     }
 
     function savePreset() {
       const name = document.getElementById('preset-name').value.trim();
       const model = document.getElementById('preset-model').value;
       const sys = document.getElementById('preset-sys').value.trim();
-      if (!name) return showToast('Enter a preset name');
+      if (!name) return showToast(STATE.lang === 'zh' ? '请输入预设名称' : 'Enter a preset name');
       STATE.presets.unshift({ name, model, sys });
       localStorage.setItem('moli_presets', JSON.stringify(STATE.presets.slice(0, 20)));
       document.getElementById('preset-name').value = '';
       renderPresets();
-      showToast('Preset saved');
+      showToast(STATE.lang === 'zh' ? '预设已保存' : 'Preset saved');
     }
 
     function renderPresets() {
       document.getElementById('ws-presets-list').innerHTML = STATE.presets.length
-        ? STATE.presets.map((p, i) => `<div style="padding:10px 0;border-bottom:1px dashed rgba(66,66,66,.22);display:flex;justify-content:space-between;align-items:center"><div><strong>${p.name}</strong><div class="mono" style="font-size:11px;color:var(--ink-muted)">${p.model}</div></div><button class="filter-chip" onclick="launchInPlayground('${p.model}')">Run →</button></div>`).join('')
-        : '<div class="empty-window">No saved presets yet</div>';
+        ? STATE.presets.map(p => `<div style="padding:10px 0;border-bottom:1px dashed rgba(66,66,66,.22);display:flex;justify-content:space-between;align-items:center"><div><strong>${p.name}</strong><div class="mono" style="font-size:11px;color:var(--ink-muted)">${p.model}</div></div><button class="filter-chip" onclick="launchInPlayground('${p.model}')">${t('btnTest')}</button></div>`).join('')
+        : `<div class="empty-window">${t('prEmpty')}</div>`;
     }
 
     function renderSettings() {
       const el = document.getElementById('ws-settings-body');
       if (!STATE.token) {
-        el.innerHTML = `<p style="margin-bottom:14px">You are currently browsing as a guest.</p><button class="btn-illoca" onclick="openAuthModal('login')"><span class="btn-tile">→</span><span>Sign in / Register</span></button>`;
+        el.innerHTML = `<p style="margin-bottom:14px">${STATE.lang === 'zh' ? '当前为访客预览状态。' : 'You are currently browsing as a guest.'}</p><button class="btn-illoca" style="height:40px" onclick="openAuthModal('login')"><span class="btn-tile" style="width:30px;height:30px">→</span><span>${STATE.lang === 'zh' ? '登录 / 注册账户' : 'Sign in / Register'}</span></button>`;
         return;
       }
       el.innerHTML = `
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px">
-          <div><div class="mono" style="font-size:11px;color:var(--ink-muted)">SIGNED IN ACCOUNT</div><strong style="font-size:18px">${STATE.email}</strong></div>
+          <div><div class="mono" style="font-size:11px;color:var(--ink-muted)">${STATE.lang === 'zh' ? '当前登录账户' : 'SIGNED IN ACCOUNT'}</div><strong style="font-size:18px">${STATE.email}</strong></div>
           <div style="display:flex;gap:10px">
-            <a class="btn-paper" href="https://moliply.shop" target="_blank" rel="noopener"><span>Top Up at moliply.shop</span><span class="arrow-box">↗</span></a>
-            <button class="filter-chip" onclick="signOut()">Sign out</button>
+            <a class="btn-paper" style="height:40px" href="https://moliply.shop" target="_blank" rel="noopener"><span>${STATE.lang === 'zh' ? '前往 moliply.shop 充值' : 'Top Up at moliply.shop'}</span><span class="arrow-box" style="width:30px;height:30px">↗</span></a>
+            <button class="filter-chip" onclick="signOut()">${STATE.lang === 'zh' ? '退出登录' : 'Sign out'}</button>
           </div>
         </div>`;
+    }
+
+    function useQuickPrompt(txt) {
+      document.getElementById('pg-input').value = txt;
+      document.getElementById('pg-input').focus();
     }
 
     async function sendPgMessage() {
@@ -2256,13 +2415,14 @@ const res = await client.chat.completions.create({
       const inp = document.getElementById('pg-input');
       const text = inp.value.trim();
       if (!text) return;
-      if (!key) { showToast('Paste an sk-moli-... API key first'); return; }
+      if (!key) { showToast(STATE.lang === 'zh' ? '请先在左侧填入 sk-moli-... 密钥' : 'Paste an sk-moli-... API key first'); return; }
       inp.value = '';
       const box = document.getElementById('pg-chat');
+      if (!box.dataset.hasMsgs) { box.innerHTML = ''; box.dataset.hasMsgs = '1'; }
       const av = document.getElementById('pg-avatar').src;
       box.innerHTML += `<div class="chat-msg user"><div class="chat-bubble">${text.replace(/</g,'&lt;')}</div></div>`;
       const id = 'msg-' + Date.now();
-      box.innerHTML += `<div class="chat-msg"><img src="${av}" alt=""/><div class="chat-bubble" id="${id}">Routing via api.moliply.com...</div></div>`;
+      box.innerHTML += `<div class="chat-msg"><img src="${av}" alt="${model}"/><div class="chat-bubble" id="${id}">Routing via api.moliply.com...</div></div>`;
       box.scrollTop = box.scrollHeight;
       try {
         const isAnthropic = model.startsWith('claude');
@@ -2283,35 +2443,71 @@ const res = await client.chat.completions.create({
       box.scrollTop = box.scrollHeight;
     }
 
-    /* ======================== CANVASES (ORBITAL ROUTER + WIREFRAME CUBES) ======================== */
+    /* ======================== CMD+K QUICK PALETTE ======================== */
+    function openCmdModal() {
+      document.getElementById('cmd-modal').classList.remove('hidden');
+      const inp = document.getElementById('cmd-input');
+      inp.value = '';
+      renderCmdResults();
+      setTimeout(() => inp.focus(), 20);
+    }
+    function closeCmdModal() { document.getElementById('cmd-modal').classList.add('hidden'); }
+    function renderCmdResults() {
+      const q = (document.getElementById('cmd-input').value || '').toLowerCase();
+      const items = [
+        ...['activity','logs','keys','guardrails','byok','routing','presets','observability','playground','settings'].map(tab => ({
+          label: `Workspace → ${tab}`, sub: 'Jump to tab', fn: () => { closeCmdModal(); switchView('workspace'); setWsTab(tab); }
+        })),
+        ...STATE.models.map(m => ({
+          label: m.model, sub: `${m.provider} · $${m.input_per_1m}/$${m.output_per_1m}`, fn: () => { closeCmdModal(); launchInPlayground(m.model); }
+        }))
+      ].filter(x => !q || x.label.toLowerCase().includes(q) || x.sub.toLowerCase().includes(q)).slice(0, 10);
+      const wrap = document.getElementById('cmd-results');
+      wrap.innerHTML = '';
+      items.forEach(it => {
+        const b = document.createElement('button');
+        b.className = 'ws-nav-item';
+        b.innerHTML = `<span><strong>${it.label}</strong></span><span class="mono" style="font-size:11px;color:var(--ink-muted)">${it.sub}</span>`;
+        b.onclick = it.fn;
+        wrap.appendChild(b);
+      });
+    }
+    document.addEventListener('keydown', e => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openCmdModal(); }
+      if (e.key === 'Escape') { closeCmdModal(); closeAuthModal(); closeCreateKeyModal(); }
+    });
+
+    /* ======================== COLLISION-FREE ORBITAL & WIREFRAME CANVASES ======================== */
     function initOrbitalCanvas() {
       const c = document.getElementById('orbital-canvas');
       if (!c) return;
       const ctx = c.getContext('2d');
+      // 3 distinct orbits, locked 180-degree opposite pairs => mathematically impossible for labels to collide!
       const nodes = [
-        { label: 'Claude 4', r: 84, a: 0.4, sp: 0.005, col: '#EC633D' },
-        { label: 'GPT-4.1', r: 122, a: 2.1, sp: -0.004, col: '#EADFC9' },
-        { label: 'Gemini 2.5', r: 156, a: 3.9, sp: 0.0032, col: '#60A5FA' },
-        { label: 'DeepSeek R1', r: 122, a: 5.0, sp: -0.004, col: '#38BDF8' },
-        { label: 'Grok 3', r: 156, a: 1.1, sp: 0.0032, col: '#FBBF24' },
-        { label: 'Qwen / Kimi', r: 84, a: 3.5, sp: 0.005, col: '#A78BFA' },
+        { label: 'Claude 4', r: 74, a: 0.2, sp: 0.0042, col: '#EC633D' },
+        { label: 'Qwen / Kimi', r: 74, a: 0.2 + Math.PI, sp: 0.0042, col: '#A78BFA' },
+        { label: 'GPT-4.1', r: 118, a: 1.25, sp: -0.0032, col: '#EADFC9' },
+        { label: 'DeepSeek R1', r: 118, a: 1.25 + Math.PI, sp: -0.0032, col: '#38BDF8' },
+        { label: 'Gemini 2.5', r: 160, a: 2.35, sp: 0.0024, col: '#60A5FA' },
+        { label: 'Grok 3', r: 160, a: 2.35 + Math.PI, sp: 0.0024, col: '#FBBF24' },
       ];
       function draw() {
         const w = c.width = c.clientWidth || 560;
         const h = c.height = c.clientHeight || 380;
-        const cx = w / 2, cy = h / 2;
+        const cx = w / 2, cy = h / 2 - 8;
+        const sx = Math.min(1.22, (w - 90) / 360);
+        const sy = Math.min(0.68, (h - 90) / 340);
         ctx.clearRect(0, 0, w, h);
-        [84, 122, 156].forEach(rad => {
+        [74, 118, 160].forEach(rad => {
           ctx.beginPath();
-          ctx.ellipse(cx, cy, rad * 1.25, rad * 0.68, -0.15, 0, Math.PI * 2);
+          ctx.ellipse(cx, cy, rad * sx, rad * sy, 0, 0, Math.PI * 2);
           ctx.strokeStyle = 'rgba(234,223,201,0.16)';
           ctx.setLineDash([4, 6]);
           ctx.stroke();
           ctx.setLineDash([]);
         });
-        // Center MOLIPLY hub
         ctx.beginPath();
-        ctx.arc(cx, cy, 26, 0, Math.PI * 2);
+        ctx.arc(cx, cy, 25, 0, Math.PI * 2);
         ctx.fillStyle = '#283F7D';
         ctx.fill();
         ctx.strokeStyle = '#EADFC9';
@@ -2324,21 +2520,20 @@ const res = await client.chat.completions.create({
 
         nodes.forEach(n => {
           n.a += n.sp;
-          const x = cx + Math.cos(n.a) * n.r * 1.25;
-          const y = cy + Math.sin(n.a) * n.r * 0.68;
+          const x = cx + Math.cos(n.a) * n.r * sx;
+          const y = cy + Math.sin(n.a) * n.r * sy;
           ctx.beginPath();
           ctx.moveTo(cx, cy);
           ctx.lineTo(x, y);
           ctx.strokeStyle = 'rgba(234,223,201,0.09)';
           ctx.stroke();
-
           ctx.beginPath();
-          ctx.arc(x, y, 6, 0, Math.PI * 2);
+          ctx.arc(x, y, 5.5, 0, Math.PI * 2);
           ctx.fillStyle = n.col;
           ctx.fill();
           ctx.fillStyle = '#EADFC9';
           ctx.font = '500 11px "Geist Mono", monospace';
-          ctx.fillText(n.label, x, y - 11);
+          ctx.fillText(n.label, x, y - 10);
         });
         requestAnimationFrame(draw);
       }
@@ -2349,16 +2544,16 @@ const res = await client.chat.completions.create({
       const c = document.getElementById('join-canvas');
       if (!c) return;
       const ctx = c.getContext('2d');
-      let t = 0;
+      let tick = 0;
       function draw() {
         const w = c.width = c.clientWidth || 1000;
         const h = c.height = c.clientHeight || 420;
         ctx.clearRect(0, 0, w, h);
-        ctx.strokeStyle = 'rgba(234,223,201,0.45)';
+        ctx.strokeStyle = 'rgba(234,223,201,0.42)';
         ctx.lineWidth = 1;
         for (let i = 0; i < 9; i++) {
-          const x = ((i * 173 + t * 14) % (w + 120)) - 60;
-          const y = 70 + (i % 3) * 115 + Math.sin(t + i) * 16;
+          const x = ((i * 173 + tick * 14) % (w + 120)) - 60;
+          const y = 70 + (i % 3) * 115 + Math.sin(tick + i) * 14;
           const s = 26 + (i % 3) * 10;
           ctx.strokeRect(x, y, s, s);
           ctx.strokeRect(x + 10, y - 10, s, s);
@@ -2369,186 +2564,17 @@ const res = await client.chat.completions.create({
           ctx.moveTo(x + s, y + s); ctx.lineTo(x + s + 10, y + s - 10);
           ctx.stroke();
         }
-        t += 0.012;
+        tick += 0.012;
         requestAnimationFrame(draw);
       }
       draw();
     }
 
-    /* ======================== INIT ======================== */
     document.addEventListener('mousemove', e => {
       const el = document.getElementById('nav-coords');
       if (el) el.textContent = `X: ${String(e.clientX).padStart(4,'0')} / Y: ${String(e.clientY).padStart(4,'0')}`;
     });
 
-    document.getElementById('faq-list').innerHTML = FAQS.map(([q, a], idx) => `
-      <div class="faq-item ${idx === 0 ? 'open' : ''}">
-        <button class="faq-q" onclick="this.parentElement.classList.toggle('open')">
-          <span>${q}</span><span class="faq-chevron">⌄</span>
-        </button>
-        <div class="faq-a">${a}</div>
-      </div>`).join('');
-
-    /* ======================== FULL ZH / EN BILINGUAL ENGINE ======================== */
-    STATE.lang = localStorage.getItem('moli_lang') || ((navigator.language || '').toLowerCase().startsWith('zh') ? 'zh' : 'en');
-
-    const FAQS_I18N = {
-      en: FAQS,
-      zh: [
-        ['MOLIPLY 与普通反代中转站有什么本质区别？', 'MOLIPLY 采用零畸变原生协议透传：Anthropic /v1/messages、OpenAI /v1/chat/completions 与 /v1/responses、Gemini /v1beta 请求体原封不动直达上游，完整保留 Extended Thinking、工具调用与 cache_control 缓存头。'],
-        ['支持 Prompt Caching 提示词缓存吗？如何计费？', '完全支持。缓存写入按 1.25× 输入计费，缓存命中读取仅按 0.1× 输入计费（立省 90%）。配合黏性会话亲和路由，多轮长对话稳定命中同一上游通道。'],
-        ['如何充值额度或接入自己的上游 Key（BYOK）？', '可在 moliply.shop 即时购买按量额度包，下单秒发 sk-moli-... 密钥并自动同步至 moliply.com 控制台；Team 方案同时支持混合路由您自有的 BYOK 密钥。'],
-        ['可以把一个主额度拆分成多个子 Key 给不同项目使用吗？', '可以。在控制台 → 密钥管理中，支持一键创建新 Key 或按指定美元额度拆分独立子 Key，每个子 Key 可独立设置 RPM 限流并随时 O(1) 吊销。'],
-        ['是否 100% 兼容 Claude Code、Cursor 与 Cline？', '完全开箱即用。只需将 Base URL 设为 https://api.moliply.com（OpenAI 协议工具填 https://api.moliply.com/v1），填入您的 sk-moli-... 密钥即可直接工作。']
-      ]
-    };
-
-    const SELECTOR_I18N = [
-      ['#nav-models', '模型目录', 'Models'],
-      ['#nav-pricing', '价格方案', 'Pricing'],
-      ['#nav-faqs', '文档与问答', 'Docs & FAQ'],
-      ['#nav-workspace', '控制台', 'Workspace'],
-      ['.nav-links a[href="https://moliply.shop"]', '额度商城 ↗', 'Credits Shop ↗'],
-      ['#nav-cta-label', '进入控制台', 'Dashboard'],
-      ['.hero .eyebrow-hand', '多模型统一中转网关 · 在线运行', 'Multi-Model Gateway · Live'],
-      ['.hero h1', '未来属于多模型协作', 'The future is multi-model'],
-      ['.hero-sub', '在一个中立、建筑级精度的统一网关上运行全部 AI 负载 — 原生透传 OpenAI、Anthropic、Gemini 协议，内置 Prompt Caching、BYOK 与多池自动容灾。', 'Run all your AI workloads on one neutral architectural gateway — native OpenAI, Anthropic, and Gemini pass-through with Prompt Caching, BYOK, and automatic multi-pool failover.'],
-      ['.hero-cta-row .btn-illoca span:last-child', '获取 API Key', 'Get API key'],
-      ['.hero-cta-row .btn-paper span:first-child', '打开控制台', 'Open Workspace'],
-      ['.hero-stats .hero-stat:nth-child(1) span', '前沿模型覆盖', 'Frontier Models'],
-      ['.hero-stats .hero-stat:nth-child(2) span', '协议零畸变', 'Schema Mutation'],
-      ['.hero-stats .hero-stat:nth-child(3) span', '多池可用率', 'Multi-Pool Uptime'],
-      ['.hero-stats .hero-stat:nth-child(4) span', '缓存读取折扣', 'Prompt Cache Read'],
-      ['.orbital-caption', '多模型轨道路由拓扑 · 零畸变透传 · 黏性会话亲和', 'ORBITAL ROUTING TOPOLOGY · ZERO-MUTATION PASS-THROUGH · STICKY AFFINITY'],
-      ['#features .folder-tab', '01 // 核心特性', '01 // FEATURES'],
-      ['#features .sec-head h2', '一把密钥，贯通全部前沿模型', 'Turn one key into every model'],
-      ['#features .sec-head p', '如精密制图仪般打造：原生协议零损耗、毫秒级多池容灾、开箱即用的 OpenRouter 级可观测控制台。', 'Engineered like a precision drafting instrument: raw protocol fidelity, sub-second failover, and workspace-grade observability out of the box.'],
-      ['#features .feature-card:nth-child(1) h3', '零畸变原生协议透传', 'Zero-Mutation Pass-Through'],
-      ['#features .feature-card:nth-child(1) p', '原生支持 Anthropic /v1/messages、OpenAI /v1/chat/completions 与 /v1/responses、Gemini /v1beta。深度思考、工具调用与缓存头原样直达。', 'Native Anthropic /v1/messages, OpenAI /v1/chat/completions & /v1/responses, and Gemini /v1beta endpoints. Extended thinking, tool calls, and cache_control headers arrive untouched.'],
-      ['#features .feature-card:nth-child(2) h3', '双池混部 + BYOK 自动容灾', 'Dual Pool + BYOK Failover'],
-      ['#features .feature-card:nth-child(2) p', '融合官方 API Key、CCE 订阅号池与您的 BYOK 自有密钥，内置熔断重试、黏性会话亲和与 429/529 自动无缝切换。', 'Combine official API keys, CCE OAuth subscription pools, and your own BYOK credentials with circuit-breaking retries, sticky session affinity, and automatic 429/529 rerouting.'],
-      ['#features .feature-card:nth-child(3) h3', 'OpenRouter 级控制台', 'OpenRouter-Grade Workspace'],
-      ['#features .feature-card:nth-child(3) p', '实时洞察累计消费、请求量、Token 吞吐、缓存命中率与综合 $/1M 单价，支持子 Key 拆分与 Prometheus /metrics 导出。', 'Track total spend, request volume, token throughput, cache hit rate, and blended $/1M across keys and models in real time — plus instant sub-key splitting and Prometheus /metrics.'],
-      ['#features .feature-card:nth-child(4) h3', 'Prompt Caching 与预算风控', 'Prompt Caching & Guardrails'],
-      ['#features .feature-card:nth-child(4) p', '完整透传 1.25× 缓存写与 0.1× 缓存读账单，配合单 Key RPM 限流与美元硬上限，杜绝 Agent 失控扣费。', 'Full 1.25× cache-write and 0.1× cache-read billing transparency, per-key RPM rate limits, and hard USD credit caps so runaway agents never burn your budget.'],
-      ['#library .folder-tab', '02 // 模型图鉴', '02 // MODEL LIBRARY'],
-      ['#library .eyebrow-hand', '官方 AI 娘化立绘图鉴', 'Official AI-Gijinka Roster'],
-      ['#library .sec-head h2', '为每一种场景而生', 'Built for every workload'],
-      ['#library .sec-head p', '点击任意模型卡片，即可查看明细费率或直达 MOLIPLY 在线演练场实测。', 'Click any model card to inspect pricing or test it live inside the MOLIPLY Workspace Playground.'],
-      ['#library .filter-chip:nth-child(1)', '全部模型', 'All Models'],
-      ['#library .filter-chip:nth-child(3)', 'OpenAI 及兼容', 'OpenAI & Compat'],
-      ['#pricing .folder-tab', '03 // 透明定价', '03 // PRICING'],
-      ['#pricing .sec-head p', '在 moliply.shop 即时充值额度包，或接入自有 BYOK 密钥。额度永不过期，全系 19+ 模型通用。', 'Top up credits instantly at moliply.shop or bring your own keys. Credits never expire and work across all 19+ models.'],
-      ['#pricing .tier-white .tier-tag', '入门体验', 'Explore'],
-      ['#pricing .tier-white .tier-name', '轻量额度包', 'Starter Pack'],
-      ['#pricing .tier-white .btn-paper span:first-child', '购买轻量额度', 'Buy Starter Credits'],
-      ['#pricing .tier-red .tier-tag', '最受欢迎 · 开发者首选', 'Most Popular · Developer'],
-      ['#pricing .tier-red .tier-name', '开发者主力包', 'Pro Builder'],
-      ['#pricing .tier-red .btn-paper span:first-child', '充值主力额度', 'Top Up Pro Credits'],
-      ['#pricing .tier-blue .tier-tag', '规模化 · 团队与企业', 'Scale · Organization'],
-      ['#pricing .tier-blue .tier-name', '团队与 BYOK', 'Team & BYOK'],
-      ['#pricing .tier-blue .btn-paper span:first-child', '进入团队控制台', 'Open Team Workspace'],
-      ['.pricing-footnote', '每个注册账户均支持一键签发 API Key 与在线 Playground 实时调试。', 'Every registered workspace includes instant API key generation and live Playground access.'],
-      ['#faqs .folder-tab', '04 // 常见问题', '04 // FAQS'],
-      ['#faqs .faq-help-tag', '需要帮助？', 'need help?'],
-      ['#faqs .faq-left h2', '常见问题解答', 'Frequently Asked Questions'],
-      ['#faqs .faq-left p', '关于将 Claude Code、Cursor、OpenAI SDK 或自定义 Agent 接入 api.moliply.com 的一切说明。', 'Everything you need to connect Claude Code, Cursor, OpenAI SDK, or custom agents to api.moliply.com.'],
-      ['#faqs .faq-left .btn-paper span:first-child', '打开控制台', 'Launch Workspace'],
-      ['#signup .folder-tab', '05 // 立即接入', '05 // JOIN NOW'],
-      ['#signup .join-inner p', '30 秒内完成接入 — 零厂商锁定、完整协议保真、全模型统一结算。', 'Start building in under 30 seconds — zero lock-in, full protocol fidelity, and unified billing across every provider.'],
-      ['#signup .btn-paper span:first-child', '免费创建 API Key', 'Create free API key'],
-      ['.footer-cols > div:first-child p', '建筑级精度的 AI API 中转站与多模型工作台。为追求原生协议保真与零宕机的工程师而建。', 'Architectural-grade AI API relay and multi-model workspace. Built for engineers who demand raw protocol fidelity and zero downtime.'],
-      ['.footer-col:nth-child(2) h4', '快速导航', 'Quick Links'],
-      ['.footer-col:nth-child(3) h4', '生态服务', 'Ecosystem'],
-      ['.ws-sidebar > .ws-nav-item:nth-of-type(1) span', '← 返回首页', '← Back to Landing'],
-      ['.ws-nav-item[data-ws="activity"] span:first-child', '活跃概览 Activity', 'Activity'],
-      ['.ws-nav-item[data-ws="logs"] span:first-child', '请求日志 Logs', 'Logs'],
-      ['.ws-nav-item[data-ws="keys"] span:first-child', '密钥管理 Keys', 'Keys'],
-      ['.ws-nav-item[data-ws="guardrails"] span:first-child', '预算风控 Guardrails', 'Guardrails'],
-      ['.ws-nav-item[data-ws="byok"] span:first-child', '自有密钥 BYOK', 'BYOK'],
-      ['.ws-nav-item[data-ws="routing"] span:first-child', '智能路由 Routing', 'Routing'],
-      ['.ws-nav-item[data-ws="presets"] span:first-child', '预设模板 Presets', 'Presets'],
-      ['.ws-nav-item[data-ws="observability"] span:first-child', '可观测性 Metrics', 'Observability'],
-      ['.ws-nav-item[data-ws="playground"] span:first-child', '演练场 Playground', 'Playground'],
-      ['.ws-nav-item[data-ws="settings"] span:first-child', '账户设置 Settings', 'Settings'],
-      ['#ws-pane-activity .ws-header h1', '活跃概览 Activity', 'Activity'],
-      ['#ws-pane-activity .ws-header p', '您在 MOLIPLY 全模型网关上的实时调用与消费概览', 'Your usage across models on MOLIPLY'],
-      ['#ws-pane-activity .ws-subtab:nth-child(1)', '概览 Overview', 'Overview'],
-      ['#ws-pane-activity .ws-subtab:nth-child(2)', '趋势 Trends', 'Trends'],
-      ['#ws-pane-activity .ws-subtab:nth-child(3)', '明细 Explore', 'Explore'],
-      ['#ws-pane-activity .ws-subtab:nth-child(4)', '风控 Guardrails', 'Guardrails'],
-      ['#ws-pane-activity .kpi-card:nth-child(1) label', '累计消费 Total spend', 'Total spend'],
-      ['#ws-pane-activity .kpi-card:nth-child(2) label', '请求次数 Requests', 'Requests'],
-      ['#ws-pane-activity .kpi-card:nth-child(3) label', 'Token 总量 Volume', 'Token volume'],
-      ['#ws-pane-activity .kpi-card:nth-child(4) label', '缓存命中率 Cache hit', 'Cache hit rate'],
-      ['#ws-pane-activity .kpi-card:nth-child(5) label', '综合单价 $/1M', 'Blended $/1M'],
-      ['#ws-pane-activity .ws-two-col .ws-panel:nth-child(1) h3', '高频 API Keys', 'Top API Keys'],
-      ['#ws-pane-activity .ws-two-col .ws-panel:nth-child(2) h3', '协议与调用分布', 'Top Protocols / Apps'],
-      ['#ws-pane-activity > #activity-overview-block > .ws-panel h3', '各模型用量统计', 'Usage by model'],
-      ['#ws-pane-logs .ws-header h1', '请求日志 Logs', 'Logs'],
-      ['#ws-pane-keys .ws-header h1', '密钥管理 API Keys', 'API Keys'],
-      ['#ws-pane-guardrails .ws-header h1', '预算风控 Guardrails', 'Guardrails'],
-      ['#ws-pane-byok .ws-header h1', '自有密钥 BYOK', 'BYOK (Bring Your Own Key)'],
-      ['#ws-pane-routing .ws-header h1', '智能路由 Routing', 'Routing'],
-      ['#ws-pane-presets .ws-header h1', '预设模板 Presets', 'Presets'],
-      ['#ws-pane-observability .ws-header h1', '可观测性 Observability', 'Observability'],
-      ['#ws-pane-playground .ws-header h1', '多模型在线演练场', 'Multi-Model Playground'],
-      ['#ws-pane-settings .ws-header h1', '账户与工作台设置', 'Workspace Settings'],
-    ];
-
-    function renderFaqs() {
-      const list = FAQS_I18N[STATE.lang] || FAQS_I18N.en;
-      document.getElementById('faq-list').innerHTML = list.map(([q, a], idx) => `
-        <div class="faq-item ${idx === 0 ? 'open' : ''}">
-          <button class="faq-q" onclick="this.parentElement.classList.toggle('open')">
-            <span>${q}</span><span class="faq-chevron">⌄</span>
-          </button>
-          <div class="faq-a">${a}</div>
-        </div>`).join('');
-    }
-
-    function applyLang(lang) {
-      STATE.lang = lang === 'zh' ? 'zh' : 'en';
-      localStorage.setItem('moli_lang', STATE.lang);
-      document.documentElement.lang = STATE.lang === 'zh' ? 'zh-CN' : 'en';
-      const btn = document.getElementById('lang-toggle-btn');
-      if (btn) btn.textContent = STATE.lang === 'zh' ? 'EN' : '中文';
-
-      SELECTOR_I18N.forEach(([sel, zh, en]) => {
-        const el = document.querySelector(sel);
-        if (el) el.textContent = STATE.lang === 'zh' ? zh : en;
-      });
-
-      const pricingH2 = document.querySelector('#pricing .sec-head h2');
-      if (pricingH2) {
-        pricingH2.innerHTML = STATE.lang === 'zh'
-          ? '透明按量计费 — <span class="emph">零隐藏加价。</span>'
-          : 'Transparent pay-as-you-go — <span class="emph">zero hidden markup.</span>';
-      }
-      const joinH2 = document.querySelector('#signup .join-inner h2');
-      if (joinH2) {
-        joinH2.innerHTML = STATE.lang === 'zh'
-          ? '一个端点。<br/>汇聚全部前沿模型。'
-          : 'One endpoint.<br/>Every frontier model.';
-      }
-      const srch = document.getElementById('model-search');
-      if (srch) srch.placeholder = STATE.lang === 'zh' ? '搜索模型 ID 或厂商...' : 'Filter model id, provider...';
-      const pgIn = document.getElementById('pg-input');
-      if (pgIn) pgIn.placeholder = STATE.lang === 'zh' ? '输入提示词，实时测试路由响应...' : 'Send a prompt to test live routing...';
-
-      if (!STATE.token) {
-        document.getElementById('nav-auth-btn').textContent = STATE.lang === 'zh' ? '登录' : 'Sign in';
-        document.getElementById('ws-user-label').textContent = STATE.lang === 'zh' ? '默认工作台（访客）' : 'Default Workspace (Guest)';
-      }
-      renderFaqs();
-    }
-
-    function toggleLang() {
-      applyLang(STATE.lang === 'zh' ? 'en' : 'zh');
-      showToast(STATE.lang === 'zh' ? '已切换为简体中文' : 'Switched to English');
-    }
-
-    // Parse OAuth callback hash if present
     if (location.hash.includes('oauth_token=')) {
       const p = new URLSearchParams(location.hash.slice(1));
       if (p.get('oauth_token')) {
@@ -2560,9 +2586,6 @@ const res = await client.chat.completions.create({
       }
     }
 
-    setHeroSnippet('anthropic');
-    renderMarquee();
-    updateAuthUI();
     applyLang(STATE.lang);
     loadPricing();
     initOrbitalCanvas();
