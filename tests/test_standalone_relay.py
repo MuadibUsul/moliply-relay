@@ -50,6 +50,30 @@ def test_standalone_portal_pricing_auth_and_internal_bridge() -> None:
         assert act_j["requests"] == 0
         assert "total_spend_usd" in act_j
 
+        # 3b. In-site Multi-Rail Billing (WeChat / Alipay / Bank Card USD / USDT)
+        bm = client.get("/api/v1/billing/methods")
+        assert bm.status_code == 200
+        m_ids = {m["id"] for m in bm.json()["methods"]}
+        assert {"wechat", "alipay", "stripe_card", "usdt"}.issubset(m_ids)
+
+        ord_r = client.post("/api/v1/billing/orders", headers=auth_h, json={"amount_usd": 20.0, "payment_method": "wechat"})
+        assert ord_r.status_code == 201, ord_r.text
+        order_no = ord_r.json()["order_no"]
+        assert ord_r.json()["currency"] == "CNY"
+        assert ord_r.json()["status"] == "PENDING"
+
+        adm = client.post("/api/v1/admin/login", json={"username": settings.admin_username, "password": settings.admin_password})
+        assert adm.status_code == 200
+        paid = client.post(
+            f"/api/v1/admin/billing/orders/{order_no}/mark-paid",
+            headers={"Authorization": f"Bearer {adm.json()['token']}"},
+        )
+        assert paid.status_code == 200
+        assert paid.json()["status"] == "PAID"
+
+        act_after = client.get("/api/v1/workspace/activity?range=30d", headers=auth_h).json()
+        assert act_after["balance_usd"] == 20.0
+
         # 4. Storefront Internal Bridge (moliply.shop -> moliply.com) mint + revoke
         mint = client.post(
             "/internal/keys/mint",

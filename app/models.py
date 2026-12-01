@@ -116,3 +116,25 @@ class RelaySetting(Base):
     key: Mapped[str] = mapped_column(String(64), primary_key=True)
     value_enc: Mapped[str] = mapped_column(Text, nullable=False, default="")
     updated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow, onupdate=utcnow)
+
+
+class RelayTopupOrder(Base):
+    __tablename__ = "relay_topup_orders"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    order_no: Mapped[str] = mapped_column(String(64), nullable=False, unique=True, index=True)
+    user_email: Mapped[str] = mapped_column(String(160), nullable=False, index=True)
+    target_key_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("relay_api_keys.id"), nullable=True)
+    amount_usd: Mapped[Decimal] = mapped_column(Numeric(14, 6), nullable=False)
+    amount_cny: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False, default=Decimal("0.00"))
+    currency: Mapped[str] = mapped_column(String(12), nullable=False, default="USD")
+    payment_method: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    gateway_mode: Mapped[str] = mapped_column(String(24), nullable=False, default="manual")
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="PENDING", index=True)
+    provider_ref: Mapped[str] = mapped_column(String(128), nullable=False, default="")
+    checkout_url: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    qr_data: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    issued_key_prefix: Mapped[str] = mapped_column(String(32), nullable=False, default="")
+    issued_key_plaintext_once: Mapped[str] = mapped_column(String(128), nullable=False, default="")
+    paid_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow, index=True)

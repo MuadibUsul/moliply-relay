@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 
 from app.admin_routes import admin_router, bridge_router
 from app.auth_routes import router as auth_router
+from app.billing_routes import billing_router
 from app.database import SessionLocal, get_db, init_db
 from app.engine import accounting, adapters, credentials, pricing, router as ch_router
 from app.models import RelayApiKey, RelayChannel, RelayUsageLog, utcnow
@@ -66,6 +67,7 @@ if STATIC_DIR.is_dir():
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 app.include_router(auth_router)
+app.include_router(billing_router)
 app.include_router(admin_router)
 app.include_router(bridge_router)
 

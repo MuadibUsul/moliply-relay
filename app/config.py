@@ -30,5 +30,15 @@ class Settings(BaseSettings):
     alert_telegram_chat_id: str = ""
     alert_webhook_url: str = ""
 
+    # In-site Billing & Payment Rails (WeChat / Alipay / Stripe Card USD / USDT)
+    usd_to_cny_rate: float = 7.25
+    stripe_secret_key: str = ""
+    stripe_webhook_secret: str = ""
+    epay_url: str = ""
+    epay_pid: str = ""
+    epay_key: str = ""
+    usdt_trc20_address: str = ""
+    usdt_erc20_address: str = ""
+
 
 settings = Settings()
