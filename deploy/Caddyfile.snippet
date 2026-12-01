@@ -1,0 +1,21 @@
+# Caddy vhost for standalone MOLIPLY.COM AI Relay Platform
+# Save to /opt/caddy/sites-enabled/40-moliply-relay.caddy and reload Caddy.
+# Requires DNS A records:
+#   moliply.com     -> 192.255.140.230
+#   www.moliply.com -> 192.255.140.230
+#   api.moliply.com -> 192.255.140.230
+
+moliply.com, api.moliply.com {
+    encode zstd gzip
+    reverse_proxy 172.19.0.1:18090 {
+        flush_interval -1
+        transport http {
+            read_timeout 300s
+            write_timeout 300s
+        }
+    }
+}
+
+www.moliply.com {
+    redir https://moliply.com{uri} permanent
+}

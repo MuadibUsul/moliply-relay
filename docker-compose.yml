@@ -1,0 +1,23 @@
+name: moliply-relay
+
+services:
+  relay:
+    image: moliply-relay:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    mem_limit: 384m
+    pids_limit: 256
+    security_opt:
+      - no-new-privileges:true
+    env_file: ./.env
+    ports:
+      - "${RELAY_BIND_IP:-172.19.0.1}:18090:8090"
+    volumes:
+      - moliply_relay_data:/data
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+volumes:
+  moliply_relay_data:

@@ -1,0 +1,118 @@
+"""SQLAlchemy models for MOLIPLY.COM standalone AI Relay."""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from decimal import Decimal
+
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Index, Integer, Numeric, String, Text
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.database import Base
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+class RelayUser(Base):
+    __tablename__ = "relay_users"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    email: Mapped[str] = mapped_column(String(160), nullable=False, unique=True, index=True)
+    password_hash: Mapped[str] = mapped_column(String(256), nullable=False)
+    oauth_provider: Mapped[str] = mapped_column(String(24), nullable=False, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class RelayChannel(Base):
+    __tablename__ = "relay_channels"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    name: Mapped[str] = mapped_column(String(96), nullable=False, unique=True)
+    protocol: Mapped[str] = mapped_column(String(24), nullable=False, index=True)
+    auth_type: Mapped[str] = mapped_column(String(24), nullable=False, default="api_key")
+    base_url: Mapped[str] = mapped_column(String(256), nullable=False)
+    api_key_enc: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    credentials_enc: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    proxy_url_enc: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    models_json: Mapped[list] = mapped_column(JSON, nullable=False, default=lambda: ["*"])
+    model_map_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    weight: Mapped[int] = mapped_column(Integer, nullable=False, default=10)
+    priority: Mapped[int] = mapped_column(Integer, nullable=False, default=10)
+    max_concurrency: Mapped[int] = mapped_column(Integer, nullable=False, default=10)
+    rpm_limit: Mapped[int] = mapped_column(Integer, nullable=False, default=120)
+    sticky_ttl_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=300)
+    cost_multiplier: Mapped[Decimal] = mapped_column(Numeric(8, 4), nullable=False, default=Decimal("1.0000"))
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="ACTIVE", index=True)
+    consecutive_failures: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    cooldown_until: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    token_expires_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    last_error: Mapped[str] = mapped_column(String(256), nullable=False, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow, onupdate=utcnow)
+
+
+class RelayApiKey(Base):
+    __tablename__ = "relay_api_keys"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    key_prefix: Mapped[str] = mapped_column(String(32), nullable=False)
+    key_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True, index=True)
+    label: Mapped[str] = mapped_column(String(120), nullable=False, default="")
+    owner_email: Mapped[str] = mapped_column(String(160), nullable=False, default="", index=True)
+    order_no: Mapped[str] = mapped_column(String(64), nullable=False, default="", index=True)
+    credit_limit_usd: Mapped[Decimal] = mapped_column(Numeric(14, 6), nullable=False, default=Decimal("0"))
+    used_usd: Mapped[Decimal] = mapped_column(Numeric(14, 6), nullable=False, default=Decimal("0"))
+    reserved_usd: Mapped[Decimal] = mapped_column(Numeric(14, 6), nullable=False, default=Decimal("0"))
+    rpm_limit: Mapped[int] = mapped_column(Integer, nullable=False, default=60)
+    allowed_protocols: Mapped[list] = mapped_column(JSON, nullable=False, default=lambda: ["anthropic", "openai", "gemini"])
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="ACTIVE", index=True)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
+
+
+class RelayModelPrice(Base):
+    __tablename__ = "relay_model_prices"
+
+    model_pattern: Mapped[str] = mapped_column(String(96), primary_key=True)
+    protocol: Mapped[str] = mapped_column(String(24), nullable=False, default="anthropic")
+    input_per_1m: Mapped[Decimal] = mapped_column(Numeric(10, 4), nullable=False, default=Decimal("3.0000"))
+    output_per_1m: Mapped[Decimal] = mapped_column(Numeric(10, 4), nullable=False, default=Decimal("15.0000"))
+    cache_write_per_1m: Mapped[Decimal] = mapped_column(Numeric(10, 4), nullable=False, default=Decimal("3.7500"))
+    cache_read_per_1m: Mapped[Decimal] = mapped_column(Numeric(10, 4), nullable=False, default=Decimal("0.3000"))
+    retail_multiplier: Mapped[Decimal] = mapped_column(Numeric(8, 4), nullable=False, default=Decimal("1.0000"))
+    active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+
+
+class RelayUsageLog(Base):
+    __tablename__ = "relay_usage_logs"
+    __table_args__ = (Index("ix_relay_usage_logs_key_created", "api_key_id", "created_at"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    api_key_id: Mapped[int] = mapped_column(Integer, ForeignKey("relay_api_keys.id"), nullable=False, index=True)
+    channel_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("relay_channels.id"), nullable=True, index=True)
+    protocol: Mapped[str] = mapped_column(String(24), nullable=False)
+    model: Mapped[str] = mapped_column(String(96), nullable=False, index=True)
+    is_stream: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    status_code: Mapped[int] = mapped_column(Integer, nullable=False, default=200)
+    input_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    output_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    cache_creation_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    cache_read_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    cost_usd: Mapped[Decimal] = mapped_column(Numeric(14, 6), nullable=False, default=Decimal("0"))
+    upstream_cost_usd: Mapped[Decimal] = mapped_column(Numeric(14, 6), nullable=False, default=Decimal("0"))
+    ttft_ms: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    total_ms: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    error_code: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow, index=True)
+
+
+class RelaySetting(Base):
+    __tablename__ = "relay_settings"
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value_enc: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow, onupdate=utcnow)
