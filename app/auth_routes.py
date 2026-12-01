@@ -8,6 +8,8 @@ import hmac
 import json
 import secrets
 import time
+from collections import defaultdict
+from datetime import timedelta
 from decimal import Decimal
 from typing import Any
 from urllib.parse import quote, urlencode
@@ -271,3 +273,126 @@ def revoke_my_key(key_id: int, user: RelayUser = Depends(require_user), db: Sess
         raise HTTPException(status_code=404, detail="未找到该 Key")
     accounting.revoke_key(db, row.id)
     return {"revoked": row.id}
+
+
+@router.post("/auth/my-relay-keys/create", status_code=201)
+def create_my_key(payload: dict[str, Any], user: RelayUser = Depends(require_user), db: Session = Depends(get_db)) -> dict[str, Any]:
+    label = str(payload.get("label") or "Default API Key").strip()[:120] or "Default API Key"
+    rpm_limit = max(1, min(600, int(payload.get("rpm_limit") or 60)))
+    row, plaintext = accounting.issue_relay_key(
+        db,
+        credit_limit_usd=Decimal("0.000000"),
+        label=label,
+        owner_email=user.email,
+        rpm_limit=rpm_limit,
+    )
+    db.commit()
+    return {
+        "key_id": row.id,
+        "key_prefix": row.key_prefix,
+        "label": row.label,
+        "plaintext_key": plaintext,
+        "credit_limit_usd": float(row.credit_limit_usd),
+        "rpm_limit": row.rpm_limit,
+    }
+
+
+@router.get("/workspace/activity")
+def workspace_activity(
+    range: str = Query(default="30d"),
+    user: RelayUser = Depends(require_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    days = 1 if range == "24h" else (7 if range == "7d" else 30)
+    since = utcnow() - timedelta(days=days)
+    keys = db.query(RelayApiKey).filter(RelayApiKey.owner_email == user.email).order_by(RelayApiKey.id.desc()).all()
+    key_map = {k.id: k for k in keys}
+    key_ids = list(key_map.keys())
+
+    logs = (
+        db.query(RelayUsageLog)
+        .filter(RelayUsageLog.api_key_id.in_(key_ids), RelayUsageLog.created_at >= since)
+        .order_by(RelayUsageLog.id.desc())
+        .limit(2000)
+        .all()
+        if key_ids
+        else []
+    )
+
+    total_spend = Decimal("0")
+    total_input = 0
+    total_output = 0
+    total_cache_read = 0
+    by_key: dict[int, dict[str, Any]] = {}
+    by_proto: dict[str, dict[str, Any]] = {}
+    by_model: dict[str, dict[str, Any]] = {}
+    daily: dict[str, dict[str, Any]] = defaultdict(lambda: {"requests": 0, "spend_usd": 0.0, "tokens": 0})
+
+    for r in logs:
+        cost = Decimal(r.cost_usd or 0)
+        toks = int(r.input_tokens or 0) + int(r.output_tokens or 0)
+        total_spend += cost
+        total_input += int(r.input_tokens or 0)
+        total_output += int(r.output_tokens or 0)
+        total_cache_read += int(r.cache_read_tokens or 0)
+
+        k = key_map.get(r.api_key_id)
+        kb = by_key.setdefault(
+            r.api_key_id,
+            {"key_id": r.api_key_id, "label": (k.label if k else f"Key #{r.api_key_id}"), "key_prefix": (k.key_prefix if k else ""), "requests": 0, "spend_usd": 0.0, "tokens": 0},
+        )
+        kb["requests"] += 1
+        kb["spend_usd"] += float(cost)
+        kb["tokens"] += toks
+
+        pb = by_proto.setdefault(r.protocol, {"protocol": r.protocol, "requests": 0, "spend_usd": 0.0, "tokens": 0})
+        pb["requests"] += 1
+        pb["spend_usd"] += float(cost)
+        pb["tokens"] += toks
+
+        mb = by_model.setdefault(r.model, {"model": r.model, "protocol": r.protocol, "requests": 0, "spend_usd": 0.0, "tokens": 0, "ttft_sum": 0})
+        mb["requests"] += 1
+        mb["spend_usd"] += float(cost)
+        mb["tokens"] += toks
+        mb["ttft_sum"] += int(r.ttft_ms or 0)
+
+        day_key = r.created_at.strftime("%Y-%m-%d")
+        daily[day_key]["requests"] += 1
+        daily[day_key]["spend_usd"] += float(cost)
+        daily[day_key]["tokens"] += toks
+
+    token_volume = total_input + total_output
+    cache_denom = total_input + total_cache_read
+    cache_hit_rate = round((total_cache_read / cache_denom) * 100.0, 2) if cache_denom > 0 else None
+    blended_per_1m = round((float(total_spend) / (token_volume / 1_000_000)), 4) if token_volume > 0 else None
+
+    total_balance_usd = sum(float(max(Decimal("0"), Decimal(k.credit_limit_usd) - Decimal(k.used_usd))) for k in keys if k.status == "ACTIVE")
+
+    usage_models = [
+        {
+            "model": m["model"],
+            "protocol": m["protocol"],
+            "requests": m["requests"],
+            "tokens": m["tokens"],
+            "spend_usd": round(m["spend_usd"], 6),
+            "avg_ttft_ms": int(m["ttft_sum"] / max(1, m["requests"])),
+        }
+        for m in sorted(by_model.values(), key=lambda x: x["spend_usd"], reverse=True)
+    ]
+
+    return {
+        "range": range,
+        "workspace": "Default Workspace",
+        "email": user.email,
+        "balance_usd": round(total_balance_usd, 4),
+        "active_keys_count": sum(1 for k in keys if k.status == "ACTIVE"),
+        "total_spend_usd": round(float(total_spend), 6),
+        "requests": len(logs),
+        "token_volume": token_volume,
+        "cache_hit_rate": cache_hit_rate,
+        "blended_per_1m": blended_per_1m,
+        "top_keys": sorted(by_key.values(), key=lambda x: x["spend_usd"], reverse=True)[:5],
+        "top_protocols": sorted(by_proto.values(), key=lambda x: x["requests"], reverse=True)[:5],
+        "usage_by_model": usage_models[:12],
+        "daily_trend": [{"date": d, **v} for d, v in sorted(daily.items())],
+    }

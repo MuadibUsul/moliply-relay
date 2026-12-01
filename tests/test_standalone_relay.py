@@ -1,6 +1,8 @@
-"""End-to-end verification tests for standalone MOLIPLY.COM AI Relay (`e:\Codes\moliply-relay`)."""
+"""End-to-end verification tests for standalone MOLIPLY.COM AI Relay (moliply-relay)."""
 
 from __future__ import annotations
+
+import uuid
 
 from fastapi.testclient import TestClient
 
@@ -10,12 +12,13 @@ from app.main import app
 
 def test_standalone_portal_pricing_auth_and_internal_bridge() -> None:
     with TestClient(app) as client:
-        # 1. Illoca + Gijinka Portal HTML + Static Character Assets
+        # 1. 1:1 Illoca + OpenRouter Portal HTML + Deep-link /workspace + Static Character Assets
         home = client.get("/")
         assert home.status_code == 200
-        assert "MOLIPLY" in home.text
-        assert "#FDF2DE" in home.text
-        assert "/static/characters/hero-banner.webp" in home.text
+        assert "The future is multi-model" in home.text
+        assert "#EADFC9" in home.text
+        assert "/static/characters/claude.webp" in home.text
+        assert client.get("/workspace").status_code == 200
 
         for fname in ["claude.webp", "gpt.webp", "gemini.webp", "deepseek.webp", "grok.webp", "hero-banner.webp"]:
             img = client.get(f"/static/characters/{fname}")
@@ -26,10 +29,28 @@ def test_standalone_portal_pricing_auth_and_internal_bridge() -> None:
         assert client.get("/healthz").json()["ok"] is True
         assert "moliply_relay_channels_active" in client.get("/metrics").text
         pr = client.get("/v1/pricing").json()
-        assert len(pr["models"]) >= 10
+        assert len(pr["models"]) >= 18
         assert any(m["avatar"].endswith("claude.webp") for m in pr["models"])
 
-        # 3. Storefront Internal Bridge (moliply.shop -> moliply.com) mint + revoke
+        # 3. User Registration -> Workspace Create Key -> Activity Analytics
+        email = f"builder-{uuid.uuid4().hex[:8]}@example.com"
+        reg = client.post("/api/v1/auth/register", json={"email": email, "password": "strongpassword123"})
+        assert reg.status_code == 201, reg.text
+        jwt_tok = reg.json()["token"]
+        auth_h = {"Authorization": f"Bearer {jwt_tok}"}
+
+        ck = client.post("/api/v1/auth/my-relay-keys/create", headers=auth_h, json={"label": "CI Workspace Key", "rpm_limit": 90})
+        assert ck.status_code == 201, ck.text
+        assert ck.json()["plaintext_key"].startswith("sk-moliply-")
+
+        act = client.get("/api/v1/workspace/activity?range=30d", headers=auth_h)
+        assert act.status_code == 200, act.text
+        act_j = act.json()
+        assert act_j["active_keys_count"] == 1
+        assert act_j["requests"] == 0
+        assert "total_spend_usd" in act_j
+
+        # 4. Storefront Internal Bridge (moliply.shop -> moliply.com) mint + revoke
         mint = client.post(
             "/internal/keys/mint",
             headers={"X-Relay-Internal-Secret": settings.relay_internal_secret},

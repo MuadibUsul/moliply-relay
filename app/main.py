@@ -219,6 +219,10 @@ async def _proxy(request: Request, db: Session, *, protocol: str, path: str, mod
 
 
 @app.get("/", response_class=HTMLResponse)
+@app.get("/workspace", response_class=HTMLResponse)
+@app.get("/models", response_class=HTMLResponse)
+@app.get("/pricing", response_class=HTMLResponse)
+@app.get("/docs", response_class=HTMLResponse)
 async def home() -> HTMLResponse:
     return HTMLResponse(PORTAL_HTML.read_text(encoding="utf-8"))
 
@@ -248,7 +252,7 @@ def public_pricing(db: Session = Depends(get_db)) -> dict[str, Any]:
                 "model": s.model_pattern,
                 "protocol": s.protocol,
                 "provider": _MODEL_META.get(s.model_pattern, {}).get("provider", s.protocol.title()),
-                "avatar": _MODEL_META.get(s.model_pattern, {}).get("avatar", "/static/characters/moliply-architect.jpg"),
+                "avatar": _MODEL_META.get(s.model_pattern, {}).get("avatar", "/static/characters/claude.webp"),
                 "context_length": _MODEL_META.get(s.model_pattern, {}).get("context", 128000),
                 "tags": _MODEL_META.get(s.model_pattern, {}).get("tags", []),
                 "description": _MODEL_META.get(s.model_pattern, {}).get("desc", "原生零畸变透传模型"),
