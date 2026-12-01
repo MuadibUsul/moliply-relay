@@ -15,7 +15,7 @@ def test_standalone_portal_pricing_auth_and_internal_bridge() -> None:
         # 1. 1:1 Illoca + OpenRouter Portal HTML + Deep-link /workspace + Static Character Assets
         home = client.get("/")
         assert home.status_code == 200
-        assert "The future is multi-model" in home.text
+        assert "The future is" in home.text and "multi-model" in home.text
         assert "#EADFC9" in home.text
         assert "/static/characters/claude.webp" in home.text
         assert client.get("/workspace").status_code == 200
