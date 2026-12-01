@@ -1,4 +1,4 @@
-"""Model pricing & Prompt Caching discount math for api.moliply.shop.
+"""Model pricing & Prompt Caching discount math for api.moliply.com.
 
 All prices are USD per 1,000,000 tokens. Supports exact match and longest-prefix
 match (e.g. ``claude-sonnet-4-20250514`` -> ``claude-sonnet-4``), with a 60s
@@ -52,6 +52,12 @@ DEFAULT_PRICES: tuple[PriceSpec, ...] = (
     # Google Gemini family
     PriceSpec("gemini-2.5-pro", "gemini", Decimal("1.25"), Decimal("10.0"), Decimal("1.25"), Decimal("0.31")),
     PriceSpec("gemini-2.5-flash", "gemini", Decimal("0.15"), Decimal("0.60"), Decimal("0.15"), Decimal("0.0375")),
+    # DeepSeek / xAI / Qwen / Moonshot / Zhipu (OpenAI-compatible endpoints)
+    PriceSpec("deepseek-r1", "openai", Decimal("0.55"), Decimal("2.19"), Decimal("0.55"), Decimal("0.14")),
+    PriceSpec("grok-3", "openai", Decimal("3.00"), Decimal("15.0"), Decimal("3.00"), Decimal("0.75")),
+    PriceSpec("qwen-max", "openai", Decimal("1.60"), Decimal("6.40"), Decimal("1.60"), Decimal("0.40")),
+    PriceSpec("kimi-k2", "openai", Decimal("0.60"), Decimal("2.50"), Decimal("0.60"), Decimal("0.15")),
+    PriceSpec("glm-4-plus", "openai", Decimal("0.70"), Decimal("2.80"), Decimal("0.70"), Decimal("0.175")),
 )
 
 _FALLBACK_PRICE = PriceSpec("default", "openai", Decimal("3.0"), Decimal("15.0"), Decimal("3.75"), Decimal("0.30"))

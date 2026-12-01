@@ -15,9 +15,9 @@ def test_standalone_portal_pricing_auth_and_internal_bridge() -> None:
         assert home.status_code == 200
         assert "MOLIPLY" in home.text
         assert "#FDF2DE" in home.text
-        assert "/static/characters/moliply-architect.jpg" in home.text
+        assert "/static/characters/hero-banner.webp" in home.text
 
-        for fname in ["claude-gijinka.jpg", "chatgpt-gijinka.jpg", "gemini-gijinka.jpg", "moliply-architect.jpg"]:
+        for fname in ["claude.webp", "gpt.webp", "gemini.webp", "deepseek.webp", "grok.webp", "hero-banner.webp"]:
             img = client.get(f"/static/characters/{fname}")
             assert img.status_code == 200, fname
             assert len(img.content) > 10_000
@@ -27,7 +27,7 @@ def test_standalone_portal_pricing_auth_and_internal_bridge() -> None:
         assert "moliply_relay_channels_active" in client.get("/metrics").text
         pr = client.get("/v1/pricing").json()
         assert len(pr["models"]) >= 10
-        assert any(m["avatar"].endswith("claude-gijinka.jpg") for m in pr["models"])
+        assert any(m["avatar"].endswith("claude.webp") for m in pr["models"])
 
         # 3. Storefront Internal Bridge (moliply.shop -> moliply.com) mint + revoke
         mint = client.post(

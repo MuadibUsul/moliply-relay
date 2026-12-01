@@ -103,7 +103,7 @@
   .gcard { background: var(--sheet); border: 1.5px solid var(--blue-line); border-radius: 8px; overflow: hidden; display: flex; flex-direction: column; transition: .18s; box-shadow: 4px 4px 0 rgba(59,96,197,.12); }
   .gcard:hover { border-color: var(--blue); transform: translate(-2px,-2px); box-shadow: 6px 6px 0 var(--blue); }
   .gcard-top { display: flex; gap: 14px; padding: 14px; border-bottom: 1px dashed var(--blue-line); background: linear-gradient(180deg, rgba(253,242,222,.5), var(--sheet)); }
-  .avatar { width: 78px; height: 78px; border-radius: 8px; object-fit: cover; border: 1.5px solid var(--blue); flex: none; background: var(--paper); }
+  .avatar { width: 82px; height: 96px; border-radius: 8px; object-fit: contain; border: 1.5px solid var(--blue); flex: none; background: #fff; padding: 3px; }
   .gcard-body { padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 10px; flex: 1; }
   .prov-badge { font-family: var(--mono); font-size: 10.5px; font-weight: 700; padding: 2px 7px; border-radius: 4px; border: 1px solid var(--blue-line); color: var(--blue); background: var(--blue-soft); }
   .tag { font-family: var(--mono); font-size: 10px; padding: 2px 6px; border-radius: 4px; background: var(--paper-soft); color: var(--ink); border: 1px solid rgba(59,96,197,.15); }
@@ -195,9 +195,9 @@
 
       <div class="grid" style="gap:14px">
         <div class="hero-plate">
-          <img src="/static/characters/moliply-architect.jpg" alt="MOLIPLY AI Routing Architect">
+          <img src="/static/characters/hero-banner.webp" alt="AI 娘化角色大合照">
           <div class="hero-plate-bar">
-            <span>FIG. 00 // MOLIPLY ROUTING ARCHITECT</span>
+            <span>FIG. 00 // AI GIJINKA MODEL ROSTER</span>
             <span>STATUS: OPERATIONAL ●</span>
           </div>
         </div>
@@ -280,7 +280,7 @@
       <aside class="sheet grid" style="gap:12px;align-content:start">
         <span class="spec-tag">LAB // PLAYGROUND PARAMS</span>
         <div class="row" style="padding:10px;background:var(--paper);border:1px solid var(--blue-line);border-radius:6px">
-          <img id="pgAvatar" class="avatar" style="width:56px;height:56px" src="/static/characters/claude-gijinka.jpg" alt="Model Gijinka">
+          <img id="pgAvatar" class="avatar" style="width:56px;height:66px" src="/static/characters/claude.webp" alt="Model Gijinka">
           <div>
             <strong id="pgCardName" class="mono" style="font-size:13px">claude-sonnet-4</strong>
             <div id="pgCardProv" class="faint">Anthropic · 200K ctx</div>
@@ -321,7 +321,7 @@
         </div>
         <div id="chatMsgs" class="chat-msgs">
           <div class="msg-row">
-            <img class="msg-ava" src="/static/characters/claude-gijinka.jpg" alt="AI">
+            <img class="msg-ava" style="object-fit:contain;background:#fff" src="/static/characters/claude.webp" alt="AI">
             <div class="bubble ai">欢迎来到 MOLIPLY.COM 流式调试台！在左侧填入你的 <code>sk-moliply-...</code> Key，即可实时实测首字延迟（TTFT）与原生 SSE 输出。</div>
           </div>
         </div>
