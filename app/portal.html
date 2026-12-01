@@ -1176,6 +1176,20 @@
     .chat-bubble { background: var(--canvas); padding: 10px 14px; border-radius: 3px; font-size: 14px; white-space: pre-wrap; max-width: 85%; }
     .chat-msg.user { flex-direction: row-reverse; }
     .chat-msg.user .chat-bubble { background: var(--primary); color: var(--ink-light); }
+    .lang-toggle {
+      height: 36px;
+      padding: 0 11px;
+      border: 1px solid var(--border-nav);
+      background: var(--canvas);
+      color: var(--ink-strong);
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 600;
+      border-radius: 3px;
+      box-shadow: 2px 2px rgba(0,0,0,0.08);
+      transition: background 0.15s, color 0.15s;
+    }
+    .lang-toggle:hover { background: var(--primary); color: var(--ink-light); border-color: var(--primary); }
   </style>
 </head>
 <body>
@@ -1199,6 +1213,7 @@
         </div>
 
         <div class="nav-actions">
+          <button class="lang-toggle" id="lang-toggle-btn" onclick="toggleLang()" title="切换中/英文">EN</button>
           <button class="nav-link" id="nav-auth-btn" onclick="openAuthModal('login')">Sign in</button>
           <button class="btn-illoca" onclick="switchView('workspace')">
             <span class="btn-tile">⌘</span>
@@ -2374,6 +2389,165 @@ const res = await client.chat.completions.create({
         <div class="faq-a">${a}</div>
       </div>`).join('');
 
+    /* ======================== FULL ZH / EN BILINGUAL ENGINE ======================== */
+    STATE.lang = localStorage.getItem('moli_lang') || ((navigator.language || '').toLowerCase().startsWith('zh') ? 'zh' : 'en');
+
+    const FAQS_I18N = {
+      en: FAQS,
+      zh: [
+        ['MOLIPLY 与普通反代中转站有什么本质区别？', 'MOLIPLY 采用零畸变原生协议透传：Anthropic /v1/messages、OpenAI /v1/chat/completions 与 /v1/responses、Gemini /v1beta 请求体原封不动直达上游，完整保留 Extended Thinking、工具调用与 cache_control 缓存头。'],
+        ['支持 Prompt Caching 提示词缓存吗？如何计费？', '完全支持。缓存写入按 1.25× 输入计费，缓存命中读取仅按 0.1× 输入计费（立省 90%）。配合黏性会话亲和路由，多轮长对话稳定命中同一上游通道。'],
+        ['如何充值额度或接入自己的上游 Key（BYOK）？', '可在 moliply.shop 即时购买按量额度包，下单秒发 sk-moli-... 密钥并自动同步至 moliply.com 控制台；Team 方案同时支持混合路由您自有的 BYOK 密钥。'],
+        ['可以把一个主额度拆分成多个子 Key 给不同项目使用吗？', '可以。在控制台 → 密钥管理中，支持一键创建新 Key 或按指定美元额度拆分独立子 Key，每个子 Key 可独立设置 RPM 限流并随时 O(1) 吊销。'],
+        ['是否 100% 兼容 Claude Code、Cursor 与 Cline？', '完全开箱即用。只需将 Base URL 设为 https://api.moliply.com（OpenAI 协议工具填 https://api.moliply.com/v1），填入您的 sk-moli-... 密钥即可直接工作。']
+      ]
+    };
+
+    const SELECTOR_I18N = [
+      ['#nav-models', '模型目录', 'Models'],
+      ['#nav-pricing', '价格方案', 'Pricing'],
+      ['#nav-faqs', '文档与问答', 'Docs & FAQ'],
+      ['#nav-workspace', '控制台', 'Workspace'],
+      ['.nav-links a[href="https://moliply.shop"]', '额度商城 ↗', 'Credits Shop ↗'],
+      ['#nav-cta-label', '进入控制台', 'Dashboard'],
+      ['.hero .eyebrow-hand', '多模型统一中转网关 · 在线运行', 'Multi-Model Gateway · Live'],
+      ['.hero h1', '未来属于多模型协作', 'The future is multi-model'],
+      ['.hero-sub', '在一个中立、建筑级精度的统一网关上运行全部 AI 负载 — 原生透传 OpenAI、Anthropic、Gemini 协议，内置 Prompt Caching、BYOK 与多池自动容灾。', 'Run all your AI workloads on one neutral architectural gateway — native OpenAI, Anthropic, and Gemini pass-through with Prompt Caching, BYOK, and automatic multi-pool failover.'],
+      ['.hero-cta-row .btn-illoca span:last-child', '获取 API Key', 'Get API key'],
+      ['.hero-cta-row .btn-paper span:first-child', '打开控制台', 'Open Workspace'],
+      ['.hero-stats .hero-stat:nth-child(1) span', '前沿模型覆盖', 'Frontier Models'],
+      ['.hero-stats .hero-stat:nth-child(2) span', '协议零畸变', 'Schema Mutation'],
+      ['.hero-stats .hero-stat:nth-child(3) span', '多池可用率', 'Multi-Pool Uptime'],
+      ['.hero-stats .hero-stat:nth-child(4) span', '缓存读取折扣', 'Prompt Cache Read'],
+      ['.orbital-caption', '多模型轨道路由拓扑 · 零畸变透传 · 黏性会话亲和', 'ORBITAL ROUTING TOPOLOGY · ZERO-MUTATION PASS-THROUGH · STICKY AFFINITY'],
+      ['#features .folder-tab', '01 // 核心特性', '01 // FEATURES'],
+      ['#features .sec-head h2', '一把密钥，贯通全部前沿模型', 'Turn one key into every model'],
+      ['#features .sec-head p', '如精密制图仪般打造：原生协议零损耗、毫秒级多池容灾、开箱即用的 OpenRouter 级可观测控制台。', 'Engineered like a precision drafting instrument: raw protocol fidelity, sub-second failover, and workspace-grade observability out of the box.'],
+      ['#features .feature-card:nth-child(1) h3', '零畸变原生协议透传', 'Zero-Mutation Pass-Through'],
+      ['#features .feature-card:nth-child(1) p', '原生支持 Anthropic /v1/messages、OpenAI /v1/chat/completions 与 /v1/responses、Gemini /v1beta。深度思考、工具调用与缓存头原样直达。', 'Native Anthropic /v1/messages, OpenAI /v1/chat/completions & /v1/responses, and Gemini /v1beta endpoints. Extended thinking, tool calls, and cache_control headers arrive untouched.'],
+      ['#features .feature-card:nth-child(2) h3', '双池混部 + BYOK 自动容灾', 'Dual Pool + BYOK Failover'],
+      ['#features .feature-card:nth-child(2) p', '融合官方 API Key、CCE 订阅号池与您的 BYOK 自有密钥，内置熔断重试、黏性会话亲和与 429/529 自动无缝切换。', 'Combine official API keys, CCE OAuth subscription pools, and your own BYOK credentials with circuit-breaking retries, sticky session affinity, and automatic 429/529 rerouting.'],
+      ['#features .feature-card:nth-child(3) h3', 'OpenRouter 级控制台', 'OpenRouter-Grade Workspace'],
+      ['#features .feature-card:nth-child(3) p', '实时洞察累计消费、请求量、Token 吞吐、缓存命中率与综合 $/1M 单价，支持子 Key 拆分与 Prometheus /metrics 导出。', 'Track total spend, request volume, token throughput, cache hit rate, and blended $/1M across keys and models in real time — plus instant sub-key splitting and Prometheus /metrics.'],
+      ['#features .feature-card:nth-child(4) h3', 'Prompt Caching 与预算风控', 'Prompt Caching & Guardrails'],
+      ['#features .feature-card:nth-child(4) p', '完整透传 1.25× 缓存写与 0.1× 缓存读账单，配合单 Key RPM 限流与美元硬上限，杜绝 Agent 失控扣费。', 'Full 1.25× cache-write and 0.1× cache-read billing transparency, per-key RPM rate limits, and hard USD credit caps so runaway agents never burn your budget.'],
+      ['#library .folder-tab', '02 // 模型图鉴', '02 // MODEL LIBRARY'],
+      ['#library .eyebrow-hand', '官方 AI 娘化立绘图鉴', 'Official AI-Gijinka Roster'],
+      ['#library .sec-head h2', '为每一种场景而生', 'Built for every workload'],
+      ['#library .sec-head p', '点击任意模型卡片，即可查看明细费率或直达 MOLIPLY 在线演练场实测。', 'Click any model card to inspect pricing or test it live inside the MOLIPLY Workspace Playground.'],
+      ['#library .filter-chip:nth-child(1)', '全部模型', 'All Models'],
+      ['#library .filter-chip:nth-child(3)', 'OpenAI 及兼容', 'OpenAI & Compat'],
+      ['#pricing .folder-tab', '03 // 透明定价', '03 // PRICING'],
+      ['#pricing .sec-head p', '在 moliply.shop 即时充值额度包，或接入自有 BYOK 密钥。额度永不过期，全系 19+ 模型通用。', 'Top up credits instantly at moliply.shop or bring your own keys. Credits never expire and work across all 19+ models.'],
+      ['#pricing .tier-white .tier-tag', '入门体验', 'Explore'],
+      ['#pricing .tier-white .tier-name', '轻量额度包', 'Starter Pack'],
+      ['#pricing .tier-white .btn-paper span:first-child', '购买轻量额度', 'Buy Starter Credits'],
+      ['#pricing .tier-red .tier-tag', '最受欢迎 · 开发者首选', 'Most Popular · Developer'],
+      ['#pricing .tier-red .tier-name', '开发者主力包', 'Pro Builder'],
+      ['#pricing .tier-red .btn-paper span:first-child', '充值主力额度', 'Top Up Pro Credits'],
+      ['#pricing .tier-blue .tier-tag', '规模化 · 团队与企业', 'Scale · Organization'],
+      ['#pricing .tier-blue .tier-name', '团队与 BYOK', 'Team & BYOK'],
+      ['#pricing .tier-blue .btn-paper span:first-child', '进入团队控制台', 'Open Team Workspace'],
+      ['.pricing-footnote', '每个注册账户均支持一键签发 API Key 与在线 Playground 实时调试。', 'Every registered workspace includes instant API key generation and live Playground access.'],
+      ['#faqs .folder-tab', '04 // 常见问题', '04 // FAQS'],
+      ['#faqs .faq-help-tag', '需要帮助？', 'need help?'],
+      ['#faqs .faq-left h2', '常见问题解答', 'Frequently Asked Questions'],
+      ['#faqs .faq-left p', '关于将 Claude Code、Cursor、OpenAI SDK 或自定义 Agent 接入 api.moliply.com 的一切说明。', 'Everything you need to connect Claude Code, Cursor, OpenAI SDK, or custom agents to api.moliply.com.'],
+      ['#faqs .faq-left .btn-paper span:first-child', '打开控制台', 'Launch Workspace'],
+      ['#signup .folder-tab', '05 // 立即接入', '05 // JOIN NOW'],
+      ['#signup .join-inner p', '30 秒内完成接入 — 零厂商锁定、完整协议保真、全模型统一结算。', 'Start building in under 30 seconds — zero lock-in, full protocol fidelity, and unified billing across every provider.'],
+      ['#signup .btn-paper span:first-child', '免费创建 API Key', 'Create free API key'],
+      ['.footer-cols > div:first-child p', '建筑级精度的 AI API 中转站与多模型工作台。为追求原生协议保真与零宕机的工程师而建。', 'Architectural-grade AI API relay and multi-model workspace. Built for engineers who demand raw protocol fidelity and zero downtime.'],
+      ['.footer-col:nth-child(2) h4', '快速导航', 'Quick Links'],
+      ['.footer-col:nth-child(3) h4', '生态服务', 'Ecosystem'],
+      ['.ws-sidebar > .ws-nav-item:nth-of-type(1) span', '← 返回首页', '← Back to Landing'],
+      ['.ws-nav-item[data-ws="activity"] span:first-child', '活跃概览 Activity', 'Activity'],
+      ['.ws-nav-item[data-ws="logs"] span:first-child', '请求日志 Logs', 'Logs'],
+      ['.ws-nav-item[data-ws="keys"] span:first-child', '密钥管理 Keys', 'Keys'],
+      ['.ws-nav-item[data-ws="guardrails"] span:first-child', '预算风控 Guardrails', 'Guardrails'],
+      ['.ws-nav-item[data-ws="byok"] span:first-child', '自有密钥 BYOK', 'BYOK'],
+      ['.ws-nav-item[data-ws="routing"] span:first-child', '智能路由 Routing', 'Routing'],
+      ['.ws-nav-item[data-ws="presets"] span:first-child', '预设模板 Presets', 'Presets'],
+      ['.ws-nav-item[data-ws="observability"] span:first-child', '可观测性 Metrics', 'Observability'],
+      ['.ws-nav-item[data-ws="playground"] span:first-child', '演练场 Playground', 'Playground'],
+      ['.ws-nav-item[data-ws="settings"] span:first-child', '账户设置 Settings', 'Settings'],
+      ['#ws-pane-activity .ws-header h1', '活跃概览 Activity', 'Activity'],
+      ['#ws-pane-activity .ws-header p', '您在 MOLIPLY 全模型网关上的实时调用与消费概览', 'Your usage across models on MOLIPLY'],
+      ['#ws-pane-activity .ws-subtab:nth-child(1)', '概览 Overview', 'Overview'],
+      ['#ws-pane-activity .ws-subtab:nth-child(2)', '趋势 Trends', 'Trends'],
+      ['#ws-pane-activity .ws-subtab:nth-child(3)', '明细 Explore', 'Explore'],
+      ['#ws-pane-activity .ws-subtab:nth-child(4)', '风控 Guardrails', 'Guardrails'],
+      ['#ws-pane-activity .kpi-card:nth-child(1) label', '累计消费 Total spend', 'Total spend'],
+      ['#ws-pane-activity .kpi-card:nth-child(2) label', '请求次数 Requests', 'Requests'],
+      ['#ws-pane-activity .kpi-card:nth-child(3) label', 'Token 总量 Volume', 'Token volume'],
+      ['#ws-pane-activity .kpi-card:nth-child(4) label', '缓存命中率 Cache hit', 'Cache hit rate'],
+      ['#ws-pane-activity .kpi-card:nth-child(5) label', '综合单价 $/1M', 'Blended $/1M'],
+      ['#ws-pane-activity .ws-two-col .ws-panel:nth-child(1) h3', '高频 API Keys', 'Top API Keys'],
+      ['#ws-pane-activity .ws-two-col .ws-panel:nth-child(2) h3', '协议与调用分布', 'Top Protocols / Apps'],
+      ['#ws-pane-activity > #activity-overview-block > .ws-panel h3', '各模型用量统计', 'Usage by model'],
+      ['#ws-pane-logs .ws-header h1', '请求日志 Logs', 'Logs'],
+      ['#ws-pane-keys .ws-header h1', '密钥管理 API Keys', 'API Keys'],
+      ['#ws-pane-guardrails .ws-header h1', '预算风控 Guardrails', 'Guardrails'],
+      ['#ws-pane-byok .ws-header h1', '自有密钥 BYOK', 'BYOK (Bring Your Own Key)'],
+      ['#ws-pane-routing .ws-header h1', '智能路由 Routing', 'Routing'],
+      ['#ws-pane-presets .ws-header h1', '预设模板 Presets', 'Presets'],
+      ['#ws-pane-observability .ws-header h1', '可观测性 Observability', 'Observability'],
+      ['#ws-pane-playground .ws-header h1', '多模型在线演练场', 'Multi-Model Playground'],
+      ['#ws-pane-settings .ws-header h1', '账户与工作台设置', 'Workspace Settings'],
+    ];
+
+    function renderFaqs() {
+      const list = FAQS_I18N[STATE.lang] || FAQS_I18N.en;
+      document.getElementById('faq-list').innerHTML = list.map(([q, a], idx) => `
+        <div class="faq-item ${idx === 0 ? 'open' : ''}">
+          <button class="faq-q" onclick="this.parentElement.classList.toggle('open')">
+            <span>${q}</span><span class="faq-chevron">⌄</span>
+          </button>
+          <div class="faq-a">${a}</div>
+        </div>`).join('');
+    }
+
+    function applyLang(lang) {
+      STATE.lang = lang === 'zh' ? 'zh' : 'en';
+      localStorage.setItem('moli_lang', STATE.lang);
+      document.documentElement.lang = STATE.lang === 'zh' ? 'zh-CN' : 'en';
+      const btn = document.getElementById('lang-toggle-btn');
+      if (btn) btn.textContent = STATE.lang === 'zh' ? 'EN' : '中文';
+
+      SELECTOR_I18N.forEach(([sel, zh, en]) => {
+        const el = document.querySelector(sel);
+        if (el) el.textContent = STATE.lang === 'zh' ? zh : en;
+      });
+
+      const pricingH2 = document.querySelector('#pricing .sec-head h2');
+      if (pricingH2) {
+        pricingH2.innerHTML = STATE.lang === 'zh'
+          ? '透明按量计费 — <span class="emph">零隐藏加价。</span>'
+          : 'Transparent pay-as-you-go — <span class="emph">zero hidden markup.</span>';
+      }
+      const joinH2 = document.querySelector('#signup .join-inner h2');
+      if (joinH2) {
+        joinH2.innerHTML = STATE.lang === 'zh'
+          ? '一个端点。<br/>汇聚全部前沿模型。'
+          : 'One endpoint.<br/>Every frontier model.';
+      }
+      const srch = document.getElementById('model-search');
+      if (srch) srch.placeholder = STATE.lang === 'zh' ? '搜索模型 ID 或厂商...' : 'Filter model id, provider...';
+      const pgIn = document.getElementById('pg-input');
+      if (pgIn) pgIn.placeholder = STATE.lang === 'zh' ? '输入提示词，实时测试路由响应...' : 'Send a prompt to test live routing...';
+
+      if (!STATE.token) {
+        document.getElementById('nav-auth-btn').textContent = STATE.lang === 'zh' ? '登录' : 'Sign in';
+        document.getElementById('ws-user-label').textContent = STATE.lang === 'zh' ? '默认工作台（访客）' : 'Default Workspace (Guest)';
+      }
+      renderFaqs();
+    }
+
+    function toggleLang() {
+      applyLang(STATE.lang === 'zh' ? 'en' : 'zh');
+      showToast(STATE.lang === 'zh' ? '已切换为简体中文' : 'Switched to English');
+    }
+
     // Parse OAuth callback hash if present
     if (location.hash.includes('oauth_token=')) {
       const p = new URLSearchParams(location.hash.slice(1));
@@ -2389,6 +2563,7 @@ const res = await client.chat.completions.create({
     setHeroSnippet('anthropic');
     renderMarquee();
     updateAuthUI();
+    applyLang(STATE.lang);
     loadPricing();
     initOrbitalCanvas();
     initJoinCanvas();
