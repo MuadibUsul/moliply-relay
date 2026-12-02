@@ -22,6 +22,7 @@ from app.auth_routes import get_new_user_trial_usd, require_admin, set_new_user_
 from app.config import settings
 from app.crypto import create_jwt, encrypt_text, hash_password
 from app.database import SessionLocal, get_db
+from app import email_service
 from app.engine import accounting, adapters, credentials, patrol, pricing, reconcile, risk, router as ch_router
 from app.engine.state_store import state_store
 from app.models import (
@@ -221,6 +222,8 @@ def system_diagnostics(db: Session = Depends(get_db)) -> dict[str, Any]:
     stripe_ok = bool(settings.stripe_secret_key.strip() and settings.stripe_webhook_secret.strip())
     usdt_ok = bool(settings.usdt_trc20_address.strip() or settings.usdt_erc20_address.strip())
     active_redeem = int(db.query(func.count(RelayRedeemCode.id)).filter(RelayRedeemCode.status == "ACTIVE").scalar() or 0)
+    smtp_cfg = email_service.get_effective_smtp_config(db)
+    oauth_cfg = email_service.get_effective_oauth_config(db)
     return {
         "app_env": settings.app_env,
         "public_base_url": settings.public_base_url,
@@ -237,8 +240,10 @@ def system_diagnostics(db: Session = Depends(get_db)) -> dict[str, Any]:
             "active_redeem_codes": active_redeem,
         },
         "auth": {
-            "google_oauth": bool(settings.google_oauth_client_id and settings.google_oauth_client_secret),
-            "github_oauth": bool(settings.github_oauth_client_id and settings.github_oauth_client_secret),
+            "gmail_smtp_configured": bool(smtp_cfg["configured"]),
+            "email_verify_required": bool(smtp_cfg["configured"] and smtp_cfg["email_verify_required"]),
+            "google_oauth": bool(oauth_cfg["google_client_id"] and oauth_cfg["google_client_secret"]),
+            "github_oauth": bool(oauth_cfg["github_client_id"] and oauth_cfg["github_client_secret"]),
             "cloudflare_turnstile": bool(settings.turnstile_site_key.strip() and settings.turnstile_secret_key.strip()),
         },
         "alerts": {
@@ -250,6 +255,53 @@ def system_diagnostics(db: Session = Depends(get_db)) -> dict[str, Any]:
         },
         "backup_s3": bool(settings.backup_s3_endpoint.strip() and settings.backup_s3_bucket.strip()),
     }
+
+
+@admin_router.get("/auth-settings")
+def get_admin_auth_settings(db: Session = Depends(get_db)) -> dict[str, Any]:
+    smtp_cfg = email_service.get_effective_smtp_config(db)
+    oauth_cfg = email_service.get_effective_oauth_config(db)
+    base = settings.public_base_url.rstrip("/")
+    return {
+        "smtp": {
+            "smtp_host": smtp_cfg["smtp_host"],
+            "smtp_port": smtp_cfg["smtp_port"],
+            "smtp_user": smtp_cfg["smtp_user"],
+            "has_password": bool(smtp_cfg["smtp_password"]),
+            "smtp_from_email": smtp_cfg["smtp_from_email"],
+            "smtp_from_name": smtp_cfg["smtp_from_name"],
+            "email_verify_required": smtp_cfg["email_verify_required"],
+            "configured": smtp_cfg["configured"],
+        },
+        "oauth": {
+            "google_client_id": oauth_cfg["google_client_id"],
+            "has_google_secret": bool(oauth_cfg["google_client_secret"]),
+            "github_client_id": oauth_cfg["github_client_id"],
+            "has_github_secret": bool(oauth_cfg["github_client_secret"]),
+            "google_callback_url": f"{base}/api/v1/auth/oauth/google/callback",
+            "github_callback_url": f"{base}/api/v1/auth/oauth/github/callback",
+        },
+    }
+
+
+@admin_router.post("/auth-settings")
+def update_admin_auth_settings(payload: dict[str, Any], db: Session = Depends(get_db)) -> dict[str, Any]:
+    if "smtp" in payload and isinstance(payload["smtp"], dict):
+        email_service.save_smtp_config(db, payload["smtp"])
+    if "oauth" in payload and isinstance(payload["oauth"], dict):
+        email_service.save_oauth_config(db, payload["oauth"])
+    return get_admin_auth_settings(db)
+
+
+@admin_router.post("/auth-settings/test-email")
+def send_admin_test_email(payload: dict[str, Any], db: Session = Depends(get_db)) -> dict[str, Any]:
+    to_email = str(payload.get("to_email") or "").strip().lower()
+    if not to_email or "@" not in to_email:
+        raise HTTPException(status_code=400, detail="请输入接收测试验证码的邮箱地址")
+    try:
+        return email_service.issue_and_send_otp(db, email=to_email, purpose="test", cooldown_sec=5)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=502, detail=f"发信失败: {exc}") from exc
 
 
 @admin_router.post("/alerts/test")

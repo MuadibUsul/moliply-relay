@@ -27,6 +27,15 @@ class Settings(BaseSettings):
     github_oauth_client_id: str = ""
     github_oauth_client_secret: str = ""
 
+    # Email Verification & Password Reset (Gmail SMTP `smtp.gmail.com:587` default)
+    smtp_host: str = "smtp.gmail.com"
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_from_email: str = ""
+    smtp_from_name: str = "MOLIPLY AI Gateway"
+    email_verify_required: bool = False
+
     # Multi-channel Ops Alerts (Telegram / Feishu / WeCom / Slack / Generic Webhook)
     alert_telegram_bot_token: str = ""
     alert_telegram_chat_id: str = ""

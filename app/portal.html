@@ -1425,17 +1425,24 @@
       </div>
       <div id="auth-error-box" class="auth-alert hidden"></div>
       <form id="auth-form" onsubmit="submitAuth(event)">
-        <input class="field" id="auth-email" type="email" autocomplete="email" placeholder="name@example.com" style="margin-bottom:10px" required />
+        <input class="field" id="auth-email" type="email" autocomplete="email" placeholder="name@gmail.com" style="margin-bottom:10px" required />
+        <div id="auth-code-wrap" class="hidden" style="display:grid;grid-template-columns:1fr auto;gap:8px;margin-bottom:10px">
+          <input class="field" id="auth-code" inputmode="numeric" maxlength="6" placeholder="6 位邮箱验证码" style="font-family:var(--mono);letter-spacing:2px" />
+          <button type="button" class="menu-pill" id="btn-send-code" onclick="sendAuthEmailCode()" style="padding:0 14px">获取验证码</button>
+        </div>
         <div class="pass-wrap">
           <input class="field" id="auth-pass" type="password" autocomplete="current-password" placeholder="密码（至少 6 位）" style="padding-right:64px" required />
           <button type="button" class="pass-toggle" id="auth-pass-toggle" onclick="togglePassVisibility()">显示</button>
+        </div>
+        <div id="auth-forgot-row" class="hidden" style="display:flex;justify-content:flex-end;margin:-6px 0 12px">
+          <button type="button" style="font-size:12.5px;color:var(--status-good)" onclick="openAuthModal('reset')" id="auth-forgot-btn">忘记密码？通过邮箱验证码重置</button>
         </div>
         <div id="turnstile-container" class="hidden" style="margin-bottom:12px;display:flex;justify-content:center"></div>
         <button type="submit" class="btn-main" id="auth-submit-btn" style="width:100%">
           <span id="auth-submit-txt">立即登录</span><span class="go">→</span>
         </button>
       </form>
-      <div id="auth-oauth-box" class="hidden" style="margin-top:14px;padding-top:14px;border-top:1px solid var(--line);display:flex;gap:8px"></div>
+      <div id="auth-oauth-box" class="hidden" style="margin-top:14px;padding-top:14px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:8px"></div>
     </div>
   </div>
 
@@ -3024,16 +3031,38 @@
 
     function openAuthModal(mode) {
       STATE.authMode = mode || 'login';
-      const isLogin = STATE.authMode === 'login', zh = STATE.lang === 'zh';
-      document.getElementById('auth-modal-title').textContent = zh ? (isLogin ? '登录 MOLIPLY' : '注册 MOLIPLY 账户') : (isLogin ? 'Sign in to MOLIPLY' : 'Create account');
-      document.getElementById('auth-submit-txt').textContent = zh ? (isLogin ? '立即登录' : '注册并进入控制台') : (isLogin ? 'Sign in' : 'Create account');
+      const m = STATE.authMode, isLogin = m === 'login', isReg = m === 'register', isReset = m === 'reset';
+      const zh = STATE.lang === 'zh';
+      const titles = zh
+        ? { login: '登录 MOLIPLY', register: '注册 MOLIPLY 账户', reset: '通过邮箱验证码重置密码' }
+        : { login: 'Sign in to MOLIPLY', register: 'Create account', reset: 'Reset password via email' };
+      const submits = zh
+        ? { login: '立即登录', register: '注册并进入控制台', reset: '验证并更新密码' }
+        : { login: 'Sign in', register: 'Create account', reset: 'Verify & reset password' };
+
+      document.getElementById('auth-modal-title').textContent = titles[m] || titles.login;
+      document.getElementById('auth-submit-txt').textContent = submits[m] || submits.login;
       document.getElementById('auth-tab-login').classList.toggle('active', isLogin);
-      document.getElementById('auth-tab-register').classList.toggle('active', !isLogin);
+      document.getElementById('auth-tab-register').classList.toggle('active', isReg);
       document.getElementById('auth-pass').autocomplete = isLogin ? 'current-password' : 'new-password';
+      document.getElementById('auth-pass').placeholder = isReset
+        ? (zh ? '设置新密码（至少 6 位）' : 'New password (min 6 chars)')
+        : (zh ? '密码（至少 6 位）' : 'Password (min 6 chars)');
+
+      const needCode = isReset || (isReg && Boolean(STATE.authProviders.email_verify_required));
+      document.getElementById('auth-code-wrap').classList.toggle('hidden', !needCode);
+      document.getElementById('auth-code').placeholder = zh ? '6 位邮箱验证码' : '6-digit email code';
+      if (!STATE._codeTimer) {
+        document.getElementById('btn-send-code').textContent = zh ? '获取验证码' : 'Send code';
+      }
+
+      const forgotRow = document.getElementById('auth-forgot-row');
+      forgotRow.classList.toggle('hidden', !(isLogin && STATE.authProviders.password_reset_enabled));
+      document.getElementById('auth-forgot-btn').textContent = zh ? '忘记密码？通过邮箱验证码重置' : 'Forgot password? Reset via email code';
 
       const tb = document.getElementById('auth-trial-banner');
       const trial = Number(STATE.authProviders.new_user_trial_usd || 0);
-      if (!isLogin && trial > 0) {
+      if (isReg && trial > 0) {
         tb.textContent = zh ? `🎁 限时福利：新用户完成注册自动获赠 $${trial.toFixed(2)} 免费 API 调用体验金！` : `🎁 New accounts automatically receive $${trial.toFixed(2)} free starter API credits!`;
         tb.classList.remove('hidden');
       } else {
@@ -3047,6 +3076,50 @@
     }
     function closeAuthModal() { document.getElementById('auth-modal').classList.add('hidden'); showAuthError(''); }
 
+    async function sendAuthEmailCode() {
+      const zh = STATE.lang === 'zh';
+      const email = document.getElementById('auth-email').value.trim();
+      showAuthError('');
+      if (!email || !email.includes('@')) {
+        showAuthError(zh ? '请先在上方输入有效的邮箱地址（如 Gmail / 企业邮箱）' : 'Please enter a valid email address above first');
+        document.getElementById('auth-email').focus();
+        return;
+      }
+      const btn = document.getElementById('btn-send-code');
+      if (btn.disabled) return;
+      btn.disabled = true;
+      btn.textContent = zh ? '发送中...' : 'Sending...';
+      try {
+        const purpose = STATE.authMode === 'reset' ? 'reset_password' : 'register';
+        const res = await fetch('/api/v1/auth/send-code', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, purpose, turnstile_token: STATE.turnstileToken || '' }),
+        });
+        const d = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(formatApiError(d, zh ? '验证码发送失败' : 'Failed to send code'));
+        showToast(zh ? `验证码已发送至 ${email}，请查收收件箱` : `Verification code sent to ${email}`);
+        document.getElementById('auth-code').focus();
+        let left = Number(d.cooldown_sec || 60);
+        clearInterval(STATE._codeTimer);
+        STATE._codeTimer = setInterval(() => {
+          left -= 1;
+          if (left <= 0) {
+            clearInterval(STATE._codeTimer);
+            STATE._codeTimer = null;
+            btn.disabled = false;
+            btn.textContent = zh ? '重新获取' : 'Resend';
+          } else {
+            btn.textContent = `${left}s`;
+          }
+        }, 1000);
+      } catch (e) {
+        btn.disabled = false;
+        btn.textContent = zh ? '获取验证码' : 'Send code';
+        showAuthError(e.message);
+      }
+    }
+
     function openQuickKeyFlow() {
       if (!STATE.token) { STATE.afterAuthAction = { type: 'key' }; openAuthModal('register'); return; }
       switchView('workspace'); setWsTab('keys'); openCreateKeyModal();
@@ -3057,9 +3130,11 @@
         const p = await (await fetch('/api/v1/auth/providers')).json();
         STATE.authProviders = p;
         const box = document.getElementById('auth-oauth-box');
+        const zh = STATE.lang === 'zh';
+        const googleSvg = `<svg width="16" height="16" viewBox="0 0 24 24"><path fill="#EA4335" d="M12 5c1.6 0 3 .6 4.1 1.7l3.1-3.1C17.3 1.8 14.8 1 12 1 7.4 1 3.5 3.6 1.6 7.4l3.7 2.8C6.2 7.2 8.9 5 12 5z"/><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.6l3.7 2.9c2.2-2 3.7-5 3.7-8.7z"/><path fill="#FBBC05" d="M5.3 14.8c-.2-.8-.4-1.8-.4-2.8s.2-2 .4-2.8L1.6 6.4C.6 8.3 0 10.6 0 12s.6 3.7 1.6 5.6l3.7-2.8z"/><path fill="#34A853" d="M12 23c3 0 5.5-1 7.3-2.7l-3.7-2.9c-1 .7-2.2 1.1-3.6 1.1-3.1 0-5.8-2.1-6.7-5L1.6 16.3C3.5 20.3 7.4 23 12 23z"/></svg>`;
         const btns = [];
-        if (p.google) btns.push(`<a class="btn-line" style="flex:1;font-size:13.5px" href="/api/v1/auth/oauth/google/start?next=/workspace">Google 登录</a>`);
-        if (p.github) btns.push(`<a class="btn-line" style="flex:1;font-size:13.5px" href="/api/v1/auth/oauth/github/start?next=/workspace">GitHub 登录</a>`);
+        if (p.google) btns.push(`<a class="btn-line" style="width:100%;font-size:13.5px;justify-content:center" href="/api/v1/auth/oauth/google/start?next=/workspace">${googleSvg}<span>${zh ? '使用 Google 谷歌邮箱一键验证登录' : 'Continue with Google'}</span></a>`);
+        if (p.github) btns.push(`<a class="btn-line" style="width:100%;font-size:13.5px;justify-content:center" href="/api/v1/auth/oauth/github/start?next=/workspace"><span>${zh ? '使用 GitHub 账号登录' : 'Continue with GitHub'}</span></a>`);
         if (btns.length && box) { box.innerHTML = btns.join(''); box.classList.remove('hidden'); }
       } catch {}
     }
@@ -3069,33 +3144,52 @@
       const zh = STATE.lang === 'zh';
       const email = document.getElementById('auth-email').value.trim();
       const password = document.getElementById('auth-pass').value;
+      const emailCode = (document.getElementById('auth-code').value || '').trim();
       showAuthError('');
       if (!email || !email.includes('@')) {
-        showAuthError(zh ? '请输入有效的邮箱地址（例如 name@example.com）' : 'Please enter a valid email address');
+        showAuthError(zh ? '请输入有效的邮箱地址（例如 name@gmail.com）' : 'Please enter a valid email address');
         return;
       }
       if (!password || password.length < 6) {
         showAuthError(zh ? '密码长度至少需要 6 位字符' : 'Password must be at least 6 characters');
         return;
       }
+      const needCode = STATE.authMode === 'reset' || (STATE.authMode === 'register' && Boolean(STATE.authProviders.email_verify_required));
+      if (needCode && (!emailCode || emailCode.length !== 6)) {
+        showAuthError(zh ? '请先点击「获取验证码」并输入收到的 6 位邮箱验证码' : 'Please enter the 6-digit email verification code');
+        return;
+      }
+
       const btn = document.getElementById('auth-submit-btn');
       const txtEl = document.getElementById('auth-submit-txt');
       const prevTxt = txtEl.textContent;
       btn.disabled = true;
-      txtEl.textContent = zh ? '安全认证中...' : 'Signing in...';
+      txtEl.textContent = zh ? '安全验证中...' : 'Verifying...';
       try {
-        const res = await fetch(STATE.authMode === 'login' ? '/api/v1/auth/login' : '/api/v1/auth/register', {
+        let endpoint = '/api/v1/auth/login';
+        let payload = { email, password, turnstile_token: STATE.turnstileToken || '' };
+        if (STATE.authMode === 'register') {
+          endpoint = '/api/v1/auth/register';
+          payload.email_code = emailCode;
+        } else if (STATE.authMode === 'reset') {
+          endpoint = '/api/v1/auth/reset-password';
+          payload = { email, email_code: emailCode, new_password: password };
+        }
+        const res = await fetch(endpoint, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email, password, turnstile_token: STATE.turnstileToken || '' }),
+          body: JSON.stringify(payload),
         });
         const d = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(formatApiError(d, zh ? '认证失败，请重试' : 'Authentication failed'));
         STATE.token = d.token; STATE.email = d.email;
         localStorage.setItem('moli_jwt', d.token); localStorage.setItem('moli_email', d.email);
         if (d.trial_plaintext_key) rememberPlaintextKey(d.trial_plaintext_key);
+        document.getElementById('auth-code').value = '';
         closeAuthModal(); updateAuthUI();
-        if (d.trial_granted_usd && Number(d.trial_granted_usd) > 0) {
+        if (STATE.authMode === 'reset') {
+          showToast(zh ? '✓ 密码已重置并自动登录' : 'Password reset & signed in');
+        } else if (d.trial_granted_usd && Number(d.trial_granted_usd) > 0) {
           showToast(zh ? `🎉 注册成功！已为您自动签发含 $${Number(d.trial_granted_usd).toFixed(2)} 体验金的密钥` : `Welcome! $${Number(d.trial_granted_usd).toFixed(2)} starter key issued`);
         } else {
           showToast(zh ? `欢迎，${d.email}` : `Signed in as ${d.email}`);

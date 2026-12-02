@@ -327,3 +327,96 @@ def test_admin_model_prices_diagnostics_and_gemini_models_list() -> None:
         # Delete custom price override
         assert client.delete("/api/v1/admin/relay/model-prices/custom-enterprise-llm", headers=ah).status_code == 200
         pricing.invalidate_price_cache()
+
+
+def test_gmail_smtp_otp_verification_password_reset_and_dynamic_google_oauth() -> None:
+    from app import email_service
+
+    accounting.reset_runtime_state()
+    email_service.reset_otp_state()
+    sent_messages: list[tuple[str, str, str]] = []
+
+    def mock_send_smtp(cfg, *, to_email: str, subject: str, text_body: str, html_body: str) -> None:
+        # Verify Gmail 16-char App Password with spaces is supported cleanly
+        assert cfg["smtp_host"] == "smtp.gmail.com"
+        sent_messages.append((to_email, subject, text_body))
+
+    with TestClient(app) as client:
+        ah = _admin_headers(client)
+
+        # 1. Configure Gmail SMTP + mandatory registration OTP + Google OAuth via Admin API
+        save_r = client.post(
+            "/api/v1/admin/relay/auth-settings",
+            headers=ah,
+            json={
+                "smtp": {
+                    "smtp_host": "smtp.gmail.com",
+                    "smtp_port": 587,
+                    "smtp_user": "verify@gmail.com",
+                    "smtp_password": "abcd efgh ijkl mnop",
+                    "email_verify_required": True,
+                },
+                "oauth": {
+                    "google_client_id": "12345.apps.googleusercontent.com",
+                    "google_client_secret": "GOCSPX-test-secret",
+                },
+            },
+        )
+        assert save_r.status_code == 200, save_r.text
+
+        try:
+            prov = client.get("/api/v1/auth/providers").json()
+            assert prov["email_verify_required"] is True
+            assert prov["password_reset_enabled"] is True
+            assert prov["google"] is True
+
+            # Verify Google OAuth redirect works dynamically without .env restart
+            oa_redir = client.get("/api/v1/auth/oauth/google/start?next=/workspace", follow_redirects=False)
+            assert oa_redir.status_code == 302
+            assert "accounts.google.com" in oa_redir.headers["location"]
+
+            email = f"gmailuser-{uuid.uuid4().hex[:6]}@gmail.com"
+
+            # Register WITHOUT code -> 400 rejected!
+            r_no_code = client.post("/api/v1/auth/register", json={"email": email, "password": "password123"})
+            assert r_no_code.status_code == 400
+
+            with patch("app.email_service._send_smtp_message", side_effect=mock_send_smtp):
+                sc = client.post("/api/v1/auth/send-code", json={"email": email, "purpose": "register"})
+                assert sc.status_code == 200, sc.text
+                assert len(sent_messages) == 1
+                # Extract 6-digit code from subject `[MOLIPLY] 您的验证码：123456`
+                import re
+
+                m = re.search(r"(\d{6})", sent_messages[-1][1])
+                assert m is not None
+                otp_code = m.group(1)
+
+                # Wrong code rejected
+                assert client.post("/api/v1/auth/register", json={"email": email, "password": "password123", "email_code": "000000"}).status_code == 400
+
+                # Valid 6-digit Gmail OTP succeeds!
+                r_ok = client.post("/api/v1/auth/register", json={"email": email, "password": "password123", "email_code": otp_code})
+                assert r_ok.status_code == 201, r_ok.text
+
+                # Self-service Forgot Password flow via Gmail OTP
+                sc_pw = client.post("/api/v1/auth/send-code", json={"email": email, "purpose": "reset_password"})
+                assert sc_pw.status_code == 200
+                reset_code = re.search(r"(\d{6})", sent_messages[-1][1]).group(1)
+
+                rst = client.post(
+                    "/api/v1/auth/reset-password",
+                    json={"email": email, "email_code": reset_code, "new_password": "brandnewpassword99"},
+                )
+                assert rst.status_code == 200, rst.text
+                assert "token" in rst.json()
+
+                # Login with new password succeeds
+                assert client.post("/api/v1/auth/login", json={"email": email, "password": "brandnewpassword99"}).status_code == 200
+        finally:
+            # Reset email_verify_required=False in test DB so subsequent tests can register without OTP
+            client.post(
+                "/api/v1/admin/relay/auth-settings",
+                headers=ah,
+                json={"smtp": {"email_verify_required": False}},
+            )

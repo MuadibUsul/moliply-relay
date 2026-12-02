@@ -26,6 +26,7 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.crypto import create_jwt, decode_jwt, decrypt_text, encrypt_text, hash_password, verify_password
 from app.database import get_db
+from app import email_service
 from app.engine import accounting, pricing
 from app.engine.state_store import state_store
 from app.models import (
@@ -91,7 +92,20 @@ _BYOK_PRESETS: dict[str, tuple[str, str]] = {
 class AuthBody(BaseModel):
     email: str = Field(default="", max_length=160)
     password: str = Field(default="", max_length=128)
+    email_code: str = Field(default="", max_length=16)
     turnstile_token: str = Field(default="", max_length=2048)
+
+
+class SendCodeBody(BaseModel):
+    email: str = Field(default="", max_length=160)
+    purpose: str = Field(default="register", pattern=r"^(register|reset_password)$")
+    turnstile_token: str = Field(default="", max_length=2048)
+
+
+class ResetPasswordBody(BaseModel):
+    email: str = Field(default="", max_length=160)
+    email_code: str = Field(default="", max_length=16)
+    new_password: str = Field(min_length=6, max_length=128)
 
 
 class ChangePasswordBody(BaseModel):
@@ -206,10 +220,14 @@ def admin_login(body: AdminLoginBody, request: Request) -> dict[str, Any]:
 
 @router.get("/auth/providers")
 def auth_providers(db: Session = Depends(get_db)) -> dict[str, Any]:
+    oauth_cfg = email_service.get_effective_oauth_config(db)
+    smtp_cfg = email_service.get_effective_smtp_config(db)
     return {
-        "google": bool(settings.google_oauth_client_id and settings.google_oauth_client_secret),
-        "github": bool(settings.github_oauth_client_id and settings.github_oauth_client_secret),
+        "google": bool(oauth_cfg["google_client_id"] and oauth_cfg["google_client_secret"]),
+        "github": bool(oauth_cfg["github_client_id"] and oauth_cfg["github_client_secret"]),
         "email_register": True,
+        "email_verify_required": bool(smtp_cfg["configured"] and smtp_cfg["email_verify_required"]),
+        "password_reset_enabled": bool(smtp_cfg["configured"]),
         "turnstile_enabled": bool(settings.turnstile_secret_key.strip()),
         "turnstile_site_key": settings.turnstile_site_key.strip(),
         "new_user_trial_usd": float(get_new_user_trial_usd(db)),
@@ -280,6 +298,39 @@ def _validate_credentials(
     return email, password
 
 
+@router.post("/auth/send-code")
+def send_email_code(body: SendCodeBody, request: Request, db: Session = Depends(get_db)) -> dict[str, Any]:
+    _check_auth_ip_rate(request, "send_code", limit_override=10)
+    _verify_turnstile_if_enabled(body.turnstile_token, _client_ip(request))
+    email = (body.email or "").strip().lower()
+    if not email or "@" not in email:
+        raise HTTPException(status_code=400, detail="请输入有效的邮箱地址（例如 name@gmail.com）")
+    local, _, domain = email.partition("@")
+    if not local or "." not in domain or domain.startswith(".") or domain.endswith("."):
+        raise HTTPException(status_code=400, detail="邮箱格式不正确，请检查后重试")
+
+    if body.purpose == "register":
+        if _is_disposable_domain(domain, db=db):
+            raise HTTPException(status_code=400, detail="请使用非临时邮箱地址（推荐使用 Gmail / 企业邮箱）")
+        if db.query(RelayUser).filter(RelayUser.email == email).first() is not None:
+            raise HTTPException(status_code=409, detail="该邮箱已注册，请直接登录或使用「找回密码」")
+    else:
+        user = db.query(RelayUser).filter(RelayUser.email == email).first()
+        if user is None:
+            raise HTTPException(status_code=404, detail="该邮箱尚未注册账户")
+        if user.status != "ACTIVE":
+            raise HTTPException(status_code=403, detail="该账户已被风控限制")
+
+    try:
+        return email_service.issue_and_send_otp(db, email=email, purpose=body.purpose)
+    except ValueError as exc:
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=502, detail=f"验证码邮件发送失败，请检查邮箱地址或稍后重试 ({type(exc).__name__})") from exc
+
+
 @router.post("/auth/register", status_code=201)
 def register(body: AuthBody, request: Request, db: Session = Depends(get_db)) -> dict[str, Any]:
     _check_auth_ip_rate(request, "register")
@@ -296,6 +347,12 @@ def register(body: AuthBody, request: Request, db: Session = Depends(get_db)) ->
             token, ttl = create_jwt(existing.email, role="user")
             return {"token": token, "expires_in": ttl, "email": existing.email}
         raise HTTPException(status_code=409, detail="该邮箱已注册，请点击上方「登录」输入原密码")
+
+    smtp_cfg = email_service.get_effective_smtp_config(db)
+    if smtp_cfg["configured"] and smtp_cfg["email_verify_required"]:
+        ok_otp, otp_err = email_service.verify_and_consume_otp(email=email, purpose="register", code=body.email_code)
+        if not ok_otp:
+            raise HTTPException(status_code=400, detail=otp_err)
 
     user = RelayUser(email=email, password_hash=hash_password(password), last_login_at=utcnow())
     db.add(user)
@@ -322,6 +379,28 @@ def register(body: AuthBody, request: Request, db: Session = Depends(get_db)) ->
         "trial_granted_usd": float(trial_usd),
         "trial_plaintext_key": trial_key_plain,
     }
+
+
+@router.post("/auth/reset-password")
+def reset_password_by_code(body: ResetPasswordBody, request: Request, db: Session = Depends(get_db)) -> dict[str, Any]:
+    _check_auth_ip_rate(request, "reset_pw", limit_override=10)
+    email, new_pw = _validate_credentials(body.email, body.new_password, check_disposable=False, db=db)
+    user = db.query(RelayUser).filter(RelayUser.email == email).first()
+    if user is None:
+        raise HTTPException(status_code=404, detail="该邮箱尚未注册账户")
+    if user.status != "ACTIVE":
+        raise HTTPException(status_code=403, detail="该账户已被风控限制登录")
+
+    ok_otp, otp_err = email_service.verify_and_consume_otp(email=email, purpose="reset_password", code=body.email_code)
+    if not ok_otp:
+        raise HTTPException(status_code=400, detail=otp_err)
+
+    user.password_hash = hash_password(new_pw)
+    user.last_login_at = utcnow()
+    db.add(user)
+    db.commit()
+    token, ttl = create_jwt(user.email, role="user")
+    return {"ok": True, "token": token, "expires_in": ttl, "email": user.email}
 
 
 @router.post("/auth/login")
@@ -403,16 +482,17 @@ def _verify_state(state: str, provider: str) -> str:
 
 
 @router.get("/auth/oauth/{provider}/start")
-def oauth_start(provider: str, next: str = Query(default="/")) -> RedirectResponse:
+def oauth_start(provider: str, next: str = Query(default="/"), db: Session = Depends(get_db)) -> RedirectResponse:
     p = provider.strip().lower()
     base = settings.public_base_url.rstrip("/")
     redir = f"{base}/api/v1/auth/oauth/{p}/callback"
     st = _sign_state(p, next)
-    if p == "google" and settings.google_oauth_client_id and settings.google_oauth_client_secret:
-        qs = urlencode({"client_id": settings.google_oauth_client_id, "redirect_uri": redir, "response_type": "code", "scope": "openid email profile", "state": st})
+    oauth_cfg = email_service.get_effective_oauth_config(db)
+    if p == "google" and oauth_cfg["google_client_id"] and oauth_cfg["google_client_secret"]:
+        qs = urlencode({"client_id": oauth_cfg["google_client_id"], "redirect_uri": redir, "response_type": "code", "scope": "openid email profile", "state": st, "prompt": "select_account"})
         return RedirectResponse(f"https://accounts.google.com/o/oauth2/v2/auth?{qs}", status_code=302)
-    if p == "github" and settings.github_oauth_client_id and settings.github_oauth_client_secret:
-        qs = urlencode({"client_id": settings.github_oauth_client_id, "redirect_uri": redir, "scope": "read:user user:email", "state": st})
+    if p == "github" and oauth_cfg["github_client_id"] and oauth_cfg["github_client_secret"]:
+        qs = urlencode({"client_id": oauth_cfg["github_client_id"], "redirect_uri": redir, "scope": "read:user user:email", "state": st})
         return RedirectResponse(f"https://github.com/login/oauth/authorize?{qs}", status_code=302)
     raise HTTPException(status_code=503, detail=f"{p} OAuth 未配置")
 
@@ -422,17 +502,18 @@ def oauth_callback(provider: str, code: str = "", state: str = "", db: Session =
     p = provider.strip().lower()
     base = settings.public_base_url.rstrip("/")
     redir = f"{base}/api/v1/auth/oauth/{p}/callback"
+    oauth_cfg = email_service.get_effective_oauth_config(db)
     try:
         next_path = _verify_state(state, p)
         with httpx.Client(timeout=12.0) as client:
             if p == "google":
-                tok = client.post("https://oauth2.googleapis.com/token", data={"client_id": settings.google_oauth_client_id, "client_secret": settings.google_oauth_client_secret, "code": code, "grant_type": "authorization_code", "redirect_uri": redir}).json().get("access_token")
+                tok = client.post("https://oauth2.googleapis.com/token", data={"client_id": oauth_cfg["google_client_id"], "client_secret": oauth_cfg["google_client_secret"], "code": code, "grant_type": "authorization_code", "redirect_uri": redir}).json().get("access_token")
                 info = client.get("https://openidconnect.googleapis.com/v1/userinfo", headers={"Authorization": f"Bearer {tok}"}).json()
                 if not info.get("email") or not info.get("email_verified"):
                     raise ValueError("Google 邮箱未验证")
                 email = str(info["email"]).strip().lower()
             else:
-                tok = client.post("https://github.com/login/oauth/access_token", headers={"Accept": "application/json"}, data={"client_id": settings.github_oauth_client_id, "client_secret": settings.github_oauth_client_secret, "code": code, "redirect_uri": redir}).json().get("access_token")
+                tok = client.post("https://github.com/login/oauth/access_token", headers={"Accept": "application/json"}, data={"client_id": oauth_cfg["github_client_id"], "client_secret": oauth_cfg["github_client_secret"], "code": code, "redirect_uri": redir}).json().get("access_token")
                 emails = client.get("https://api.github.com/user/emails", headers={"Authorization": f"Bearer {tok}", "Accept": "application/vnd.github+json"}).json()
                 verified = [e for e in (emails if isinstance(emails, list) else []) if e.get("verified") and e.get("email")]
                 primary = [e for e in verified if e.get("primary")]

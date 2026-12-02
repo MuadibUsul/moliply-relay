@@ -421,20 +421,61 @@
       </div>
     </section>
 
-    <!-- TAB 7: PRODUCTION DIAGNOSTICS -->
+    <!-- TAB 7: PRODUCTION DIAGNOSTICS & GOOGLE EMAIL / OAUTH CONFIG -->
     <section id="pane-diag" class="hidden">
       <div class="card" style="margin-bottom:18px">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px">
           <div>
             <h2 style="font-size:16px">生产环境就绪度体检清单 (Production Readiness Checklist)</h2>
-            <p style="font-size:12px;color:var(--ink-3)">实时核查密钥安全、分布式状态存储、收款通道、人机防护与异地灾备状态</p>
+            <p style="font-size:12px;color:var(--ink-3)">实时核查密钥安全、企业微信告警、谷歌邮箱验证、收款通道与异地灾备状态</p>
           </div>
           <div style="display:flex;gap:8px">
-            <button class="btn btn-primary" onclick="testAlertWebhook()">📨 发送测试告警通知</button>
+            <button class="btn btn-primary" onclick="testAlertWebhook()">📨 发送企业微信/IM测试告警</button>
             <button class="btn" onclick="loadAll()">↻ 重新体检</button>
           </div>
         </div>
         <div id="diag-grid" class="kpi-grid"></div>
+      </div>
+
+      <div class="grid-2" style="grid-template-columns:1fr 1fr">
+        <form class="card" onsubmit="saveSmtpSettings(event)">
+          <h2 style="font-size:15px;margin-bottom:4px">谷歌邮箱验证码发信配置 (Gmail SMTP)</h2>
+          <p style="font-size:12px;color:var(--ink-3);margin-bottom:10px">支持注册 6 位验证码校验与客户自助找回密码。使用 Gmail 时请在 Google 账号安全中心创建 <b>16 位应用专用密码</b>填入下方（自动加密存储）。</p>
+          <div style="display:grid;grid-template-columns:2fr 1fr;gap:8px">
+            <div><label class="lbl">SMTP 服务器</label><input class="field" id="sm-host" value="smtp.gmail.com" required /></div>
+            <div><label class="lbl">端口 (587 TLS / 465 SSL)</label><input class="field" id="sm-port" type="number" value="587" required /></div>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+            <div><label class="lbl">发信 Gmail / 邮箱账号</label><input class="field" id="sm-user" placeholder="yourname@gmail.com" /></div>
+            <div><label class="lbl">16 位应用专用密码 <span id="sm-pass-state" style="color:var(--good)"></span></label><input class="field" id="sm-pass" type="password" placeholder="留空保持已存密码不变" /></div>
+          </div>
+          <label class="lbl">发件人显示名称</label>
+          <input class="field" id="sm-name" value="MOLIPLY AI Gateway" />
+          <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;margin-top:12px;cursor:pointer">
+            <input type="checkbox" id="sm-require-verify" />
+            <span><b>强制新用户注册校验 6 位邮箱验证码</b>（建议测试发信成功后再勾选开启）</span>
+          </label>
+          <div style="display:flex;gap:8px;margin-top:14px">
+            <button class="btn btn-primary" type="submit" style="flex:1">加密保存邮箱验证配置</button>
+            <button class="btn" type="button" onclick="sendTestEmail()">✉️ 发送测试验证码</button>
+          </div>
+        </form>
+
+        <form class="card" onsubmit="saveOAuthSettings(event)">
+          <h2 style="font-size:15px;margin-bottom:4px">Google 谷歌账号一键登录验证 (OAuth 2.0)</h2>
+          <p style="font-size:12px;color:var(--ink-3);margin-bottom:10px">配置后前台登录弹窗自动展示「使用 Google 谷歌邮箱一键验证登录」按钮，免输验证码直接验证真实 Gmail 身份。</p>
+          <label class="lbl">Google Cloud 授权回调地址（复制填入 Google Console）</label>
+          <input class="field" id="oa-google-cb" readonly style="font-family:var(--mono);font-size:11.5px;cursor:pointer" onclick="navigator.clipboard.writeText(this.value);toast('已复制 Google 回调地址')" />
+          <label class="lbl">Google OAuth Client ID</label>
+          <input class="field" id="oa-google-id" placeholder="xxxx.apps.googleusercontent.com" />
+          <label class="lbl">Google OAuth Client Secret <span id="oa-google-sec-state" style="color:var(--good)"></span></label>
+          <input class="field" id="oa-google-sec" type="password" placeholder="留空保持已存密钥不变" />
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:4px">
+            <div><label class="lbl">GitHub Client ID (选填)</label><input class="field" id="oa-gh-id" /></div>
+            <div><label class="lbl">GitHub Secret <span id="oa-gh-sec-state" style="color:var(--good)"></span></label><input class="field" id="oa-gh-sec" type="password" placeholder="选填" /></div>
+          </div>
+          <button class="btn btn-primary" type="submit" style="width:100%;margin-top:14px">加密保存 Google / GitHub 登录配置</button>
+        </form>
       </div>
     </section>
   </main>
@@ -589,7 +630,7 @@
       document.getElementById('login-view').classList.add('hidden');
       document.getElementById('app-view').classList.remove('hidden');
       try {
-        const [ov, chs, grps, ks, logs, rk, recs, ords, rcodes, users, mprices, diag] = await Promise.all([
+        const [ov, chs, grps, ks, logs, rk, recs, ords, rcodes, users, mprices, diag, authCfg] = await Promise.all([
           api('/api/v1/admin/relay/overview'),
           api('/api/v1/admin/relay/channels'),
           api('/api/v1/admin/relay/groups'),
@@ -602,6 +643,7 @@
           api('/api/v1/admin/relay/users?limit=150'),
           api('/api/v1/admin/relay/model-prices'),
           api('/api/v1/admin/relay/diagnostics'),
+          api('/api/v1/admin/relay/auth-settings'),
         ]);
 
         CHANNELS_CACHE = chs.channels || [];
@@ -772,9 +814,30 @@
             </td>
           </tr>`).join('');
 
-        // Diagnostics
+        // Diagnostics & Auth Settings
         renderDiagnostics(diag);
+        fillAuthSettings(authCfg);
       } catch (err) { toast(err.message); }
+    }
+
+    function fillAuthSettings(cfg) {
+      if (!cfg) return;
+      const sm = cfg.smtp || {}, oa = cfg.oauth || {};
+      document.getElementById('sm-host').value = sm.smtp_host || 'smtp.gmail.com';
+      document.getElementById('sm-port').value = sm.smtp_port || 587;
+      document.getElementById('sm-user').value = sm.smtp_user || '';
+      document.getElementById('sm-pass').value = '';
+      document.getElementById('sm-pass-state').textContent = sm.has_password ? '(已加密保存 ✓)' : '';
+      document.getElementById('sm-name').value = sm.smtp_from_name || 'MOLIPLY AI Gateway';
+      document.getElementById('sm-require-verify').checked = Boolean(sm.email_verify_required);
+
+      document.getElementById('oa-google-cb').value = oa.google_callback_url || '';
+      document.getElementById('oa-google-id').value = oa.google_client_id || '';
+      document.getElementById('oa-google-sec').value = '';
+      document.getElementById('oa-google-sec-state').textContent = oa.has_google_secret ? '(已加密保存 ✓)' : '';
+      document.getElementById('oa-gh-id').value = oa.github_client_id || '';
+      document.getElementById('oa-gh-sec').value = '';
+      document.getElementById('oa-gh-sec-state').textContent = oa.has_github_secret ? '(已加密保存 ✓)' : '';
     }
 
     function renderDiagnostics(d) {
@@ -783,11 +846,11 @@
         { t: '运行环境 & 数据库', ok: true, v: `${d.app_env} · ${d.database_backend}`, s: d.public_base_url },
         { t: '分布式限流 / 黏性存储', ok: d.redis_connected || !d.redis_configured, v: d.redis_connected ? 'Redis 已连接' : '单机内存模式', s: d.redis_connected ? '支持多进程高并发协同' : '单实例可用，多 worker 建议配 Redis' },
         { t: '核心密钥安全强度', ok: (d.security_warnings || []).length === 0, v: (d.security_warnings || []).length === 0 ? '全部强密钥 ✓' : `待加固 ${d.security_warnings.length} 项`, s: (d.security_warnings || [])[0] || 'SECRET_KEY / ADMIN_PASSWORD 已加固' },
+        { t: '谷歌邮箱验证 & OAuth', ok: d.auth.gmail_smtp_configured || d.auth.google_oauth, v: d.auth.gmail_smtp_configured ? (d.auth.email_verify_required ? '邮箱验证码强制开启 ✓' : 'SMTP 已配 (找回密码可用)') : (d.auth.google_oauth ? 'Google 一键登录已开 ✓' : '待填下方 Gmail/OAuth'), s: `Google一键登录: ${d.auth.google_oauth ? '开 ✓' : '关'} · SMTP发信: ${d.auth.gmail_smtp_configured ? '开 ✓' : '关'}` },
         { t: '微信 / 支付宝 (易支付)', ok: d.payments.epay_wechat_alipay, v: d.payments.epay_wechat_alipay ? '已打通直连 ✓' : '未配置商户密钥', s: d.payments.epay_wechat_alipay ? '自动回调入账' : '配置 EPAY_URL/PID/KEY 开启自动收银' },
         { t: 'Stripe 国际卡 (USD)', ok: d.payments.stripe_card_usd, v: d.payments.stripe_card_usd ? '已打通直连 ✓' : '未配置 Stripe', s: '配置 STRIPE_SECRET_KEY + WEBHOOK_SECRET' },
         { t: 'USDT & 预付卡密系统', ok: true, v: `有效卡密 ${d.payments.active_redeem_codes} 批`, s: d.payments.usdt_wallet ? 'USDT 收款地址已配置 ✓' : '卡密系统立即可用于售卡与推广' },
-        { t: '防刷验证 & 第三方登录', ok: true, v: d.auth.cloudflare_turnstile ? 'Turnstile 已启用 ✓' : 'IP 限流 + 临时邮箱拦截已启用', s: `Google: ${d.auth.google_oauth ? '开' : '关'} · GitHub: ${d.auth.github_oauth ? '开' : '关'}` },
-        { t: '运维告警 & 异地灾备', ok: Object.values(d.alerts || {}).some(Boolean) || d.backup_s3, v: Object.values(d.alerts || {}).some(Boolean) ? 'IM 告警已接入 ✓' : '未配置 Webhook', s: `S3/R2 异地备份: ${d.backup_s3 ? '已配置 ✓' : '仅本地热备'}` },
+        { t: '企业微信告警 & 异地灾备', ok: Object.values(d.alerts || {}).some(Boolean), v: d.alerts.wecom ? '企业微信机器人在线 ✓' : (Object.values(d.alerts || {}).some(Boolean) ? 'IM 告警已接入 ✓' : '未配置 Webhook'), s: `S3/R2 异地备份: ${d.backup_s3 ? '已配置 ✓' : '本地 WAL 热备'}` },
       ];
       document.getElementById('diag-grid').innerHTML = items.map(x => `
         <div class="card" style="border-color:${x.ok ? 'rgba(52,211,153,0.3)' : 'rgba(251,191,36,0.35)'}">
@@ -1062,7 +1125,52 @@
 
     async function testAlertWebhook() {
       const r = await api('/api/v1/admin/relay/alerts/test', { method: 'POST' });
-      toast(r.sent ? '✓ 测试告警已推送至您配置的 IM 通道' : '未配置任何告警 Webhook URL，请在 .env 中配置飞书/企微/TG/Slack');
+      toast(r.sent ? '✓ 测试告警已推送至您配置的企业微信 / IM 通道' : '未配置任何告警 Webhook URL');
+    }
+
+    async function saveSmtpSettings(e) {
+      e.preventDefault();
+      try {
+        const smtp = {
+          smtp_host: document.getElementById('sm-host').value.trim(),
+          smtp_port: Number(document.getElementById('sm-port').value || 587),
+          smtp_user: document.getElementById('sm-user').value.trim(),
+          smtp_from_name: document.getElementById('sm-name').value.trim() || 'MOLIPLY AI Gateway',
+          email_verify_required: document.getElementById('sm-require-verify').checked,
+        };
+        const pass = document.getElementById('sm-pass').value.trim();
+        if (pass) smtp.smtp_password = pass;
+        await api('/api/v1/admin/relay/auth-settings', { method: 'POST', body: JSON.stringify({ smtp }) });
+        toast('Gmail / 邮箱验证配置已加密保存并生效');
+        loadAll();
+      } catch (err) { toast(err.message); }
+    }
+
+    async function sendTestEmail() {
+      const defEmail = document.getElementById('sm-user').value.trim();
+      const to = prompt('输入用于接收测试验证码的邮箱地址：', defEmail);
+      if (!to) return;
+      try {
+        await api('/api/v1/admin/relay/auth-settings/test-email', { method: 'POST', body: JSON.stringify({ to_email: to.trim() }) });
+        toast(`✓ 测试验证码已成功发送至 ${to.trim()}`);
+      } catch (err) { toast(err.message); }
+    }
+
+    async function saveOAuthSettings(e) {
+      e.preventDefault();
+      try {
+        const oauth = {
+          google_client_id: document.getElementById('oa-google-id').value.trim(),
+          github_client_id: document.getElementById('oa-gh-id').value.trim(),
+        };
+        const gSec = document.getElementById('oa-google-sec').value.trim();
+        const ghSec = document.getElementById('oa-gh-sec').value.trim();
+        if (gSec) oauth.google_client_secret = gSec;
+        if (ghSec) oauth.github_client_secret = ghSec;
+        await api('/api/v1/admin/relay/auth-settings', { method: 'POST', body: JSON.stringify({ oauth }) });
+        toast('Google / GitHub 登录配置已加密保存并生效');
+        loadAll();
+      } catch (err) { toast(err.message); }
     }
 
     if (TOKEN) loadAll(); else showAuth();
