@@ -279,7 +279,29 @@ def format_delivery_payload(plaintext_key: str, *, credit_usd: Decimal, api_base
     return (
         f"API_BASE={base}\n"
         f"API_KEY={plaintext_key}\n"
+        f"DELIVERY_MODE=NEW_KEY\n"
         f"CREDIT_USD={credit_usd:.2f}\n"
         f"CLAUDE_CODE_CMD=export ANTHROPIC_BASE_URL={base} ANTHROPIC_AUTH_TOKEN={plaintext_key}\n"
+        f"OPENAI_BASE_URL={base}/v1\n"
+    )
+
+
+def format_topup_delivery_payload(
+    key_prefix: str,
+    *,
+    added_usd: Decimal,
+    total_remaining_usd: Decimal,
+    api_base: str = "https://moliply.com",
+) -> str:
+    """Structured delivery text when topping up an existing same-email RelayApiKey."""
+    base = api_base.rstrip("/")
+    return (
+        f"API_BASE={base}\n"
+        f"API_KEY={key_prefix}... (已自动续充至同邮箱已有密钥)\n"
+        f"DELIVERY_MODE=AUTO_TOPUP\n"
+        f"KEY_PREFIX={key_prefix}\n"
+        f"ADDED_USD={added_usd:.2f}\n"
+        f"CREDIT_USD={total_remaining_usd:.2f}\n"
+        f"CLAUDE_CODE_CMD=# 免改环境变量：同邮箱主密钥 {key_prefix}... 已实时到账 +${added_usd:.2f}（当前可用 ${total_remaining_usd:.2f}）\n"
         f"OPENAI_BASE_URL={base}/v1\n"
     )
