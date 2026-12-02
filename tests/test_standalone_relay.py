@@ -38,12 +38,25 @@ def test_standalone_portal_pricing_auth_and_internal_bridge() -> None:
         assert len(featured) == 15
         assert any(m["avatar"].endswith("claude.webp") for m in pr["models"])
 
-        # 3. User Registration -> Workspace Create Key -> Activity Analytics
+        # 3. User Registration (6-char password + validation + login + re-register auto-login) -> Workspace Create Key -> Activity
+        bad_pw = client.post("/api/v1/auth/register", json={"email": "a@b.com", "password": "123"})
+        assert bad_pw.status_code == 400
+        assert isinstance(bad_pw.json()["detail"], str)
+
         email = f"builder-{uuid.uuid4().hex[:8]}@example.com"
-        reg = client.post("/api/v1/auth/register", json={"email": email, "password": "strongpassword123"})
+        reg = client.post("/api/v1/auth/register", json={"email": email, "password": "123456"})
         assert reg.status_code == 201, reg.text
         jwt_tok = reg.json()["token"]
         auth_h = {"Authorization": f"Bearer {jwt_tok}"}
+
+        # Re-submitting register with same email + matching password logs in seamlessly; wrong password -> 409 string detail
+        reg_same = client.post("/api/v1/auth/register", json={"email": email, "password": "123456"})
+        assert reg_same.status_code == 201 and "token" in reg_same.json()
+        reg_wrong = client.post("/api/v1/auth/register", json={"email": email, "password": "wrongpassword"})
+        assert reg_wrong.status_code == 409 and isinstance(reg_wrong.json()["detail"], str)
+
+        lg = client.post("/api/v1/auth/login", json={"email": email, "password": "123456"})
+        assert lg.status_code == 200 and lg.json()["email"] == email
 
         ck = client.post("/api/v1/auth/my-relay-keys/create", headers=auth_h, json={"label": "CI Workspace Key", "rpm_limit": 90})
         assert ck.status_code == 201, ck.text

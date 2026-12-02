@@ -32,8 +32,8 @@ _DISPOSABLE = {"mailinator.com", "guerrillamail.com", "10minutemail.com", "tempm
 
 
 class AuthBody(BaseModel):
-    email: str = Field(min_length=4, max_length=160)
-    password: str = Field(min_length=8, max_length=128)
+    email: str = Field(default="", max_length=160)
+    password: str = Field(default="", max_length=128)
 
 
 class AdminLoginBody(BaseModel):
@@ -89,14 +89,34 @@ def auth_providers() -> dict[str, bool]:
     }
 
 
+def _validate_credentials(raw_email: str, raw_password: str, *, check_disposable: bool = False) -> tuple[str, str]:
+    email = (raw_email or "").strip().lower()
+    password = raw_password or ""
+    if not email or "@" not in email:
+        raise HTTPException(status_code=400, detail="请输入有效的邮箱地址（例如 name@example.com）")
+    local, _, domain = email.partition("@")
+    if not local or "." not in domain or domain.startswith(".") or domain.endswith("."):
+        raise HTTPException(status_code=400, detail="邮箱格式不正确，请检查后重试")
+    if check_disposable and domain in _DISPOSABLE:
+        raise HTTPException(status_code=400, detail="请使用非临时邮箱地址注册")
+    if len(password) < 6:
+        raise HTTPException(status_code=400, detail="密码长度至少需要 6 位字符")
+    return email, password
+
+
 @router.post("/auth/register", status_code=201)
 def register(body: AuthBody, db: Session = Depends(get_db)) -> dict[str, Any]:
-    email = body.email.strip().lower()
-    if "@" not in email or email.rsplit("@", 1)[-1] in _DISPOSABLE:
-        raise HTTPException(status_code=400, detail="请使用有效的非临时邮箱注册")
-    if db.query(RelayUser).filter(RelayUser.email == email).first():
-        raise HTTPException(status_code=409, detail="该邮箱已注册，请直接登录")
-    user = RelayUser(email=email, password_hash=hash_password(body.password), last_login_at=utcnow())
+    email, password = _validate_credentials(body.email, body.password, check_disposable=True)
+    existing = db.query(RelayUser).filter(RelayUser.email == email).first()
+    if existing is not None:
+        if verify_password(password, existing.password_hash):
+            existing.last_login_at = utcnow()
+            db.add(existing)
+            db.commit()
+            token, ttl = create_jwt(existing.email, role="user")
+            return {"token": token, "expires_in": ttl, "email": existing.email}
+        raise HTTPException(status_code=409, detail="该邮箱已注册，请点击上方「登录」输入原密码")
+    user = RelayUser(email=email, password_hash=hash_password(password), last_login_at=utcnow())
     db.add(user)
     db.commit()
     token, ttl = create_jwt(user.email, role="user")
@@ -105,10 +125,17 @@ def register(body: AuthBody, db: Session = Depends(get_db)) -> dict[str, Any]:
 
 @router.post("/auth/login")
 def login(body: AuthBody, db: Session = Depends(get_db)) -> dict[str, Any]:
-    email = body.email.strip().lower()
+    email = (body.email or "").strip().lower()
+    password = body.password or ""
+    if not email or "@" not in email:
+        raise HTTPException(status_code=400, detail="请输入注册时使用的邮箱地址")
+    if not password:
+        raise HTTPException(status_code=400, detail="请输入登录密码")
     user = db.query(RelayUser).filter(RelayUser.email == email).first()
-    if user is None or not verify_password(body.password, user.password_hash):
-        raise HTTPException(status_code=401, detail="邮箱或密码错误")
+    if user is None:
+        raise HTTPException(status_code=401, detail="该邮箱尚未注册，请点击上方「注册账户」创建")
+    if not verify_password(password, user.password_hash):
+        raise HTTPException(status_code=401, detail="密码不正确，请检查后重试")
     user.last_login_at = utcnow()
     db.add(user)
     db.commit()

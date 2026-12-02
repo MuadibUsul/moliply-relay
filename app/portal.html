@@ -4,6 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <title>MOLIPLY — Multi-Model AI API Gateway &amp; Workspace</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23072D47'%3E%3Cpath d='M3 7.5 7.5 3h3.2L3 10.7V7.5zm0 6.2L13.7 3h3.2L3 16.9v-3.2zM4.8 21 21 4.8V8L8 21H4.8zm6.2 0L21 11v3.2L14.2 21H11zm6.3 0L21 17.3V21h-3.7z'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600&family=Outfit:wght@300;400;500;600&display=swap" rel="stylesheet" />
@@ -697,7 +698,14 @@
     .chat-item.user { flex-direction: row-reverse; }
     .chat-item.user .chat-bub { background: var(--accent); color: var(--accent-ink); border-bottom-right-radius: 5px; }
 
-    .toast { position: fixed; right: 24px; bottom: 24px; z-index: 9999; background: var(--accent); color: var(--accent-ink); padding: 12px 20px; border-radius: var(--r-pill); font-size: 13.5px; box-shadow: 0 18px 40px -12px rgba(4,24,40,0.45); }
+    .toast { position: fixed; right: 24px; bottom: 24px; z-index: 10020; background: var(--accent); color: var(--accent-ink); padding: 12px 20px; border-radius: var(--r-pill); font-size: 13.5px; box-shadow: 0 18px 40px -12px rgba(4,24,40,0.45); }
+    .auth-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; background: var(--panel-2); border-radius: var(--r-pill); margin-bottom: 18px; }
+    .auth-tab { padding: 9px 12px; border-radius: var(--r-pill); font-size: 14px; font-weight: 500; color: var(--ink-2); transition: all 0.18s; }
+    .auth-tab.active { background: var(--accent); color: var(--accent-ink); }
+    .auth-alert { padding: 11px 14px; border-radius: 12px; background: rgba(225, 29, 72, 0.10); border: 1px solid rgba(225, 29, 72, 0.35); color: var(--danger); font-size: 13.5px; line-height: 1.45; margin-bottom: 14px; }
+    .pass-wrap { position: relative; margin-bottom: 16px; }
+    .pass-toggle { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); font-size: 12px; color: var(--ink-3); padding: 4px 8px; border-radius: 8px; }
+    .pass-toggle:hover { background: var(--fold-hover); color: var(--ink); }
   </style>
 </head>
 <body>
@@ -739,7 +747,7 @@
         <button class="menu-pill mobile-menu-btn" onclick="toggleMegaMenu()"><span id="nav-mob-menu">Menu</span> ▾</button>
         <button class="round-btn" onclick="toggleTheme()" title="Switch Shallow-Day / Night-Dive Theme" aria-label="Theme">◐</button>
         <button class="round-btn label-mono" id="lang-toggle-btn" onclick="toggleLang()" style="font-size:11.5px;color:var(--ink)">EN</button>
-        <button class="menu-pill" id="nav-auth-btn" onclick="openAuthModal('login')">Sign in</button>
+        <button class="menu-pill" id="nav-auth-btn" onclick="handleNavAuthClick()">Sign in</button>
         <button class="btn-main" id="nav-cta-btn" onclick="switchView('workspace')">
           <span id="nav-cta-label">Open Workspace</span><span class="go">→</span>
         </button>
@@ -1171,17 +1179,27 @@
   <!-- MODALS -->
   <div id="auth-modal" class="modal-backdrop hidden" onclick="if(event.target===this)closeAuthModal()">
     <div class="modal-dialog">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
         <h3 class="card-title" id="auth-modal-title">Sign in</h3>
-        <button class="round-btn" style="width:32px;height:32px" onclick="closeAuthModal()">×</button>
+        <button type="button" class="round-btn" style="width:32px;height:32px" onclick="closeAuthModal()">×</button>
       </div>
-      <p style="font-size:14px;color:var(--ink-2);margin-bottom:18px" id="auth-modal-sub">Access your Workspace, API Keys, and in-site Billing.</p>
-      <input class="field" id="auth-email" type="email" placeholder="you@company.com" style="margin-bottom:10px" />
-      <input class="field" id="auth-pass" type="password" placeholder="Password (min 8 chars)" style="margin-bottom:16px" />
-      <div style="display:flex;gap:8px">
-        <button class="btn-main" style="flex:1" onclick="submitAuth()"><span id="auth-submit-txt">Sign in</span><span class="go">→</span></button>
-        <button class="btn-line" onclick="toggleAuthMode()" id="auth-toggle-txt">Register</button>
+      <p style="font-size:14px;color:var(--ink-2);margin-bottom:16px" id="auth-modal-sub">Access your Workspace, API Keys, and in-site Billing.</p>
+      <div class="auth-tabs">
+        <button type="button" class="auth-tab active" id="auth-tab-login" onclick="openAuthModal('login')">登录</button>
+        <button type="button" class="auth-tab" id="auth-tab-register" onclick="openAuthModal('register')">注册账户</button>
       </div>
+      <div id="auth-error-box" class="auth-alert hidden"></div>
+      <form id="auth-form" onsubmit="submitAuth(event)">
+        <input class="field" id="auth-email" type="email" autocomplete="email" placeholder="name@example.com" style="margin-bottom:10px" required />
+        <div class="pass-wrap">
+          <input class="field" id="auth-pass" type="password" autocomplete="current-password" placeholder="密码（至少 6 位）" style="padding-right:64px" required />
+          <button type="button" class="pass-toggle" id="auth-pass-toggle" onclick="togglePassVisibility()">显示</button>
+        </div>
+        <button type="submit" class="btn-main" id="auth-submit-btn" style="width:100%">
+          <span id="auth-submit-txt">Sign in</span><span class="go">→</span>
+        </button>
+      </form>
+      <div id="auth-oauth-box" class="hidden" style="margin-top:14px;padding-top:14px;border-top:1px solid var(--line);display:flex;gap:8px"></div>
     </div>
   </div>
 
@@ -1712,7 +1730,10 @@
       Object.entries(map).forEach(([id, [z, e]]) => { const el = document.getElementById(id); if (el) el.textContent = zh ? z : e; });
       document.getElementById('plaza-search').placeholder = zh ? '搜索模型 ID、标签或厂商...' : 'Search model id, tag, provider...';
       document.getElementById('pg-input').placeholder = zh ? '输入提示词实时测试...' : 'Ask anything...';
-      document.getElementById('auth-pass').placeholder = zh ? '密码（至少 8 位）' : 'Password (min 8 chars)';
+      document.getElementById('auth-pass').placeholder = zh ? '密码（至少 6 位）' : 'Password (min 6 chars)';
+      document.getElementById('auth-tab-login').textContent = zh ? '登录' : 'Sign in';
+      document.getElementById('auth-tab-register').textContent = zh ? '注册账户' : 'Create account';
+      document.getElementById('auth-pass-toggle').textContent = document.getElementById('auth-pass').type === 'password' ? (zh ? '显示' : 'Show') : (zh ? '隐藏' : 'Hide');
 
       const prompts = zh ? ['用 3 点说明 Prompt Caching 省钱机制', '写一个 Python 异步重试装饰器', '对比 Claude Opus 5.5 与 GPT-6.2 Astra'] : ['Explain Prompt Caching in 3 bullets', 'Write a Python async retry decorator', 'Compare Claude Opus 5.5 vs GPT-6.2 Astra'];
       document.getElementById('pg-quick-chips').innerHTML = prompts.map(p => `<button class="menu-pill" style="padding:5px 12px;font-size:12.5px" onclick="document.getElementById('pg-input').value='${p.replace(/'/g,"\\'")}';document.getElementById('pg-input').focus()">${p}</button>`).join('');
@@ -1859,30 +1880,126 @@
     }
 
     /* Auth, Keys & In-Site Billing */
+    function formatApiError(d, fallback) {
+      if (!d) return fallback;
+      if (typeof d.detail === 'string' && d.detail.trim()) return d.detail;
+      if (Array.isArray(d.detail) && d.detail.length) {
+        return d.detail.map(x => {
+          const f = Array.isArray(x.loc) ? x.loc[x.loc.length - 1] : '';
+          if (f === 'password') return STATE.lang === 'zh' ? '密码长度至少需要 6 位字符' : 'Password must be at least 6 characters';
+          if (f === 'email') return STATE.lang === 'zh' ? '请输入有效的邮箱地址' : 'Please enter a valid email address';
+          return x.msg || fallback;
+        }).join('；');
+      }
+      return d.message || fallback;
+    }
+
+    function showAuthError(msg) {
+      const box = document.getElementById('auth-error-box');
+      if (!box) return;
+      if (!msg) { box.textContent = ''; box.classList.add('hidden'); return; }
+      box.textContent = msg;
+      box.classList.remove('hidden');
+    }
+
+    function togglePassVisibility() {
+      const inp = document.getElementById('auth-pass');
+      const btn = document.getElementById('auth-pass-toggle');
+      const show = inp.type === 'password';
+      inp.type = show ? 'text' : 'password';
+      btn.textContent = show ? (STATE.lang === 'zh' ? '隐藏' : 'Hide') : (STATE.lang === 'zh' ? '显示' : 'Show');
+    }
+
+    function handleNavAuthClick() {
+      if (STATE.token) {
+        switchView('workspace');
+        setWsTab('settings');
+      } else {
+        STATE.afterAuthAction = null;
+        openAuthModal('login');
+      }
+    }
+
     function openAuthModal(mode) {
       STATE.authMode = mode || 'login';
       const isLogin = STATE.authMode === 'login', zh = STATE.lang === 'zh';
       document.getElementById('auth-modal-title').textContent = zh ? (isLogin ? '登录 MOLIPLY' : '注册 MOLIPLY 账户') : (isLogin ? 'Sign in to MOLIPLY' : 'Create account');
-      document.getElementById('auth-submit-txt').textContent = zh ? (isLogin ? '登录' : '注册并进入') : (isLogin ? 'Sign in' : 'Create account');
-      document.getElementById('auth-toggle-txt').textContent = zh ? (isLogin ? '去注册' : '去登录') : (isLogin ? 'Register' : 'Sign in');
+      document.getElementById('auth-submit-txt').textContent = zh ? (isLogin ? '立即登录' : '注册并进入控制台') : (isLogin ? 'Sign in' : 'Create account');
+      document.getElementById('auth-tab-login').classList.toggle('active', isLogin);
+      document.getElementById('auth-tab-register').classList.toggle('active', !isLogin);
+      document.getElementById('auth-pass').autocomplete = isLogin ? 'current-password' : 'new-password';
+      showAuthError('');
       document.getElementById('auth-modal').classList.remove('hidden');
+      setTimeout(() => document.getElementById('auth-email').focus(), 30);
     }
-    function closeAuthModal() { document.getElementById('auth-modal').classList.add('hidden'); }
+    function closeAuthModal() { document.getElementById('auth-modal').classList.add('hidden'); showAuthError(''); }
     function toggleAuthMode() { openAuthModal(STATE.authMode === 'login' ? 'register' : 'login'); }
-    function openQuickKeyFlow() { if (!STATE.token) { openAuthModal('register'); return; } switchView('workspace'); openCreateKeyModal(); }
+    function openQuickKeyFlow() {
+      if (!STATE.token) { STATE.afterAuthAction = { type: 'key' }; openAuthModal('register'); return; }
+      switchView('workspace'); openCreateKeyModal();
+    }
 
-    async function submitAuth() {
-      const email = document.getElementById('auth-email').value.trim(), password = document.getElementById('auth-pass').value;
+    async function loadOAuthProviders() {
       try {
-        const res = await fetch(STATE.authMode === 'login' ? '/api/v1/auth/login' : '/api/v1/auth/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password }) });
-        const d = await res.json();
-        if (!res.ok) throw new Error(d.detail || 'Auth failed');
+        const p = await (await fetch('/api/v1/auth/providers')).json();
+        const box = document.getElementById('auth-oauth-box');
+        const btns = [];
+        if (p.google) btns.push(`<a class="btn-line" style="flex:1;font-size:13.5px" href="/api/v1/auth/oauth/google/start?next=/workspace">Google</a>`);
+        if (p.github) btns.push(`<a class="btn-line" style="flex:1;font-size:13.5px" href="/api/v1/auth/oauth/github/start?next=/workspace">GitHub</a>`);
+        if (btns.length && box) { box.innerHTML = btns.join(''); box.classList.remove('hidden'); }
+      } catch {}
+    }
+
+    async function submitAuth(ev) {
+      if (ev && ev.preventDefault) ev.preventDefault();
+      const zh = STATE.lang === 'zh';
+      const email = document.getElementById('auth-email').value.trim();
+      const password = document.getElementById('auth-pass').value;
+      showAuthError('');
+      if (!email || !email.includes('@')) {
+        showAuthError(zh ? '请输入有效的邮箱地址（例如 name@example.com）' : 'Please enter a valid email address');
+        return;
+      }
+      if (!password || password.length < 6) {
+        showAuthError(zh ? '密码长度至少需要 6 位字符' : 'Password must be at least 6 characters');
+        return;
+      }
+      const btn = document.getElementById('auth-submit-btn');
+      const txtEl = document.getElementById('auth-submit-txt');
+      const prevTxt = txtEl.textContent;
+      btn.disabled = true;
+      txtEl.textContent = zh ? '处理中...' : 'Signing in...';
+      try {
+        const res = await fetch(STATE.authMode === 'login' ? '/api/v1/auth/login' : '/api/v1/auth/register', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, password }),
+        });
+        const d = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(formatApiError(d, zh ? '认证失败，请重试' : 'Authentication failed'));
         STATE.token = d.token; STATE.email = d.email;
         localStorage.setItem('moli_jwt', d.token); localStorage.setItem('moli_email', d.email);
-        closeAuthModal(); updateAuthUI(); switchView('workspace');
-      } catch (e) { showToast(e.message); }
+        closeAuthModal(); updateAuthUI();
+        showToast(zh ? `欢迎回来，${d.email}` : `Signed in as ${d.email}`);
+        const nextAct = STATE.afterAuthAction;
+        STATE.afterAuthAction = null;
+        if (nextAct && nextAct.type === 'checkout') {
+          switchView('workspace');
+          openCheckoutModal(nextAct.usd || 20);
+        } else if (nextAct && nextAct.type === 'key') {
+          switchView('workspace');
+          openCreateKeyModal();
+        } else {
+          switchView('workspace');
+        }
+      } catch (e) {
+        showAuthError(e.message || (zh ? '网络异常，请稍后重试' : 'Network error'));
+      } finally {
+        btn.disabled = false;
+        txtEl.textContent = prevTxt;
+      }
     }
-    function signOut() { STATE.token = ''; STATE.email = ''; localStorage.removeItem('moli_jwt'); localStorage.removeItem('moli_email'); updateAuthUI(); loadWorkspaceData(); }
+    function signOut() { STATE.token = ''; STATE.email = ''; localStorage.removeItem('moli_jwt'); localStorage.removeItem('moli_email'); updateAuthUI(); loadWorkspaceData(); showToast(STATE.lang === 'zh' ? '已退出登录' : 'Signed out'); }
 
     function renderKeysList(keys) {
       document.getElementById('ws-keys-list').innerHTML = keys.length
@@ -1901,8 +2018,8 @@
     async function submitCreateKey() {
       try {
         const res = await fetch('/api/v1/auth/my-relay-keys/create', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + STATE.token }, body: JSON.stringify({ label: document.getElementById('new-key-label').value.trim(), rpm_limit: Number(document.getElementById('new-key-rpm').value || 60) }) });
-        const d = await res.json();
-        if (!res.ok) throw new Error(d.detail || 'Failed');
+        const d = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(formatApiError(d, 'Failed'));
         const rev = document.getElementById('created-key-reveal');
         rev.textContent = d.plaintext_key; rev.classList.remove('hidden');
         document.getElementById('pg-key').value = d.plaintext_key;
@@ -1931,7 +2048,7 @@
       document.getElementById('co-pay-due').textContent = isCny ? `¥${(usd * rate).toFixed(2)} CNY ($${usd.toFixed(2)})` : `$${usd.toFixed(2)} USD`;
     }
     function openCheckoutModal(usd) {
-      if (!STATE.token) { openAuthModal('login'); showToast(STATE.lang === 'zh' ? '请先登录后充值' : 'Sign in to top up'); return; }
+      if (!STATE.token) { STATE.afterAuthAction = { type: 'checkout', usd: usd || 20 }; openAuthModal('login'); showToast(STATE.lang === 'zh' ? '请先登录或注册后充值' : 'Sign in or create account to top up'); return; }
       resetCheckoutForm();
       if (usd) { document.getElementById('co-amount').value = String(usd); document.querySelectorAll('.pay-preset').forEach(b => b.classList.toggle('active', b.textContent === '$' + usd)); }
       renderCheckoutMethods(); updateCheckoutPreview();
@@ -1943,8 +2060,8 @@
     async function submitTopupOrder() {
       try {
         const res = await fetch('/api/v1/billing/orders', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + STATE.token }, body: JSON.stringify({ amount_usd: Number(document.getElementById('co-amount').value || 20), payment_method: STATE.checkoutMethod }) });
-        const ord = await res.json();
-        if (!res.ok) throw new Error(ord.detail || 'Order failed');
+        const ord = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(formatApiError(ord, 'Order failed'));
         STATE.activeOrderNo = ord.order_no;
         document.getElementById('co-step-form').classList.add('hidden');
         document.getElementById('co-step-order').classList.remove('hidden');
@@ -2037,6 +2154,7 @@
     applyLang(STATE.lang);
     loadPricing();
     loadBillingMethods();
+    loadOAuthProviders();
     initCausticsCanvas();
     if (location.pathname.startsWith('/workspace')) switchView('workspace');
     else if (location.pathname.startsWith('/models')) switchView('models');
