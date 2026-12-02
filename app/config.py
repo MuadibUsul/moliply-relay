@@ -14,6 +14,7 @@ class Settings(BaseSettings):
 
     database_url: str = "sqlite:///./data/moliply_relay.sqlite3"
     redis_url: str = ""
+    redis_key_prefix: str = "moli"
 
     secret_key: str = "dev-moliply-relay-secret-change-in-production"
     master_aes_key: str = ""
@@ -26,9 +27,40 @@ class Settings(BaseSettings):
     github_oauth_client_id: str = ""
     github_oauth_client_secret: str = ""
 
+    # Multi-channel Ops Alerts (Telegram / Feishu / WeCom / Slack / Generic Webhook)
     alert_telegram_bot_token: str = ""
     alert_telegram_chat_id: str = ""
     alert_webhook_url: str = ""
+    alert_feishu_webhook_url: str = ""
+    alert_wecom_webhook_url: str = ""
+    alert_slack_webhook_url: str = ""
+
+    # Module 1: HA Routing, Circuit Breaker & Active Patrol
+    circuit_failure_threshold: int = 3
+    circuit_cooldown_seconds: int = 60
+    default_first_byte_timeout_sec: float = 15.0
+    stream_read_timeout_sec: float = 300.0
+    patrol_enabled: bool = True
+    patrol_interval_seconds: int = 120
+
+    # Module 3: Risk Control, Spend Anomaly Thresholds & Anti-Abuse
+    anomaly_spend_5m_usd: float = 5.0
+    anomaly_spend_1h_usd: float = 20.0
+    anomaly_auto_freeze_enabled: bool = False
+    auth_ip_rpm_limit: int = 20
+    disposable_domains_extra: str = ""
+    turnstile_site_key: str = ""
+    turnstile_secret_key: str = ""
+
+    # Module 4: Daily Reconciliation & Offsite S3/R2 Backup
+    reconcile_enabled: bool = True
+    reconcile_drift_threshold_pct: float = 5.0
+    backup_s3_endpoint: str = ""
+    backup_s3_bucket: str = ""
+    backup_s3_access_key: str = ""
+    backup_s3_secret_key: str = ""
+    backup_s3_region: str = "auto"
+    backup_retention_days: int = 14
 
     # In-site Billing & Payment Rails (WeChat / Alipay / Stripe Card USD / USDT)
     usd_to_cny_rate: float = 7.25

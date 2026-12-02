@@ -1,8 +1,11 @@
-"""Model pricing & Prompt Caching discount math for api.moliply.com.
+"""Model pricing, tiered group multipliers, and Prompt Caching discount math for moliply.com.
 
-All prices are USD per 1,000,000 tokens. Supports exact match and longest-prefix
-match (e.g. ``claude-sonnet-4-20250514`` -> ``claude-sonnet-4``), with a 60s
-in-memory cache backed by ``relay_model_prices`` and sensible built-in defaults.
+All prices are USD per 1,000,000 tokens. Supports:
+  - Disjoint uncached input tokens (`1.0x`)
+  - 5-minute ephemeral Prompt Cache creation (`cache_write_per_1m`, default `1.25x`)
+  - 1-hour ephemeral Prompt Cache creation (`2.0x` input rate for Anthropic/Vertex 1h TTL)
+  - Prompt Cache read hits (`cache_read_per_1m`, e.g. `0.1x` on Claude/GPT/Gemini)
+  - Per-group retail multiplier (`group_multiplier`, e.g. `1.2x` official, `0.5x` budget-pool)
 """
 
 from __future__ import annotations
@@ -40,18 +43,21 @@ DEFAULT_PRICES: tuple[PriceSpec, ...] = (
     PriceSpec("claude-fable-5-2", "anthropic", Decimal("12.0"), Decimal("60.0"), Decimal("15.00"), Decimal("1.20")),
     PriceSpec("claude-sonnet-5-5", "anthropic", Decimal("3.0"), Decimal("15.0"), Decimal("3.75"), Decimal("0.30")),
     PriceSpec("claude-haiku-5-5", "anthropic", Decimal("0.80"), Decimal("4.0"), Decimal("1.00"), Decimal("0.08")),
+    PriceSpec("claude-opus-4", "anthropic", Decimal("15.0"), Decimal("75.0"), Decimal("18.75"), Decimal("1.50")),
     PriceSpec("claude-sonnet-4", "anthropic", Decimal("3.0"), Decimal("15.0"), Decimal("3.75"), Decimal("0.30")),
     # OpenAI GPT-6.2 / 6.1 / 6 Flagships + Reasoning
     PriceSpec("gpt-6.2-astra", "openai", Decimal("10.0"), Decimal("40.0"), Decimal("10.0"), Decimal("1.00")),
     PriceSpec("gpt-6.2-sol", "openai", Decimal("2.50"), Decimal("10.0"), Decimal("2.50"), Decimal("0.25")),
     PriceSpec("gpt-6.1-terra", "openai", Decimal("1.20"), Decimal("4.80"), Decimal("1.20"), Decimal("0.12")),
     PriceSpec("gpt-6-luna", "openai", Decimal("0.20"), Decimal("0.80"), Decimal("0.20"), Decimal("0.05")),
+    PriceSpec("gpt-4o", "openai", Decimal("2.50"), Decimal("10.0"), Decimal("2.50"), Decimal("1.25")),
     PriceSpec("o4-mini", "openai", Decimal("1.10"), Decimal("4.40"), Decimal("1.10"), Decimal("0.275")),
     # Google Gemini 4 / 3.8 Flagships
     PriceSpec("gemini-4-carbon", "gemini", Decimal("3.50"), Decimal("14.0"), Decimal("3.50"), Decimal("0.35")),
     PriceSpec("gemini-4-neon", "gemini", Decimal("1.25"), Decimal("5.00"), Decimal("1.25"), Decimal("0.125")),
     PriceSpec("gemini-4-hydrogen", "gemini", Decimal("0.50"), Decimal("2.00"), Decimal("0.50"), Decimal("0.05")),
     PriceSpec("gemini-3.8-flash", "gemini", Decimal("0.15"), Decimal("0.60"), Decimal("0.15"), Decimal("0.0375")),
+    PriceSpec("gemini-2.5-pro", "gemini", Decimal("1.25"), Decimal("10.00"), Decimal("1.25"), Decimal("0.3125")),
     # DeepSeek V4 Flagships
     PriceSpec("deepseek-v4-pro", "openai", Decimal("0.55"), Decimal("2.19"), Decimal("0.55"), Decimal("0.14")),
     PriceSpec("deepseek-flash", "openai", Decimal("0.14"), Decimal("0.28"), Decimal("0.14"), Decimal("0.035")),
@@ -101,7 +107,6 @@ def _load_prices(db: Session | None) -> list[PriceSpec]:
                 cache_read_per_1m=Decimal(row.cache_read_per_1m),
                 retail_multiplier=Decimal(row.retail_multiplier),
             )
-    # Longest prefix first so `gpt-4o-mini` matches before `gpt-4o`.
     _cached_prices = sorted(merged.values(), key=lambda p: len(p.model_pattern), reverse=True)
     _cache_loaded_at = now
     return _cached_prices
@@ -109,11 +114,38 @@ def _load_prices(db: Session | None) -> list[PriceSpec]:
 
 def resolve_price(model: str, db: Session | None = None, *, prices: Iterable[PriceSpec] | None = None) -> PriceSpec:
     target = (model or "").strip().lower()
+    # Normalize Bedrock/Vertex prefixed IDs like `us.anthropic.claude-sonnet-4-v1:0` or `publishers/google/models/gemini-2.5-pro`
+    if "/" in target:
+        target = target.rsplit("/", 1)[-1]
+    for vendor_pfx in ("us.anthropic.", "eu.anthropic.", "apac.anthropic.", "anthropic.", "openai.", "google."):
+        if target.startswith(vendor_pfx):
+            target = target[len(vendor_pfx) :]
+            break
+
     pool = list(prices) if prices is not None else _load_prices(db)
     for spec in pool:
         if target == spec.model_pattern or target.startswith(spec.model_pattern):
             return spec
     return _FALLBACK_PRICE
+
+
+def estimate_preauth_reserve_usd(
+    *,
+    model: str,
+    est_input_tokens: int,
+    max_output_tokens: int = 1024,
+    group_multiplier: Decimal = Decimal("1.0"),
+    db: Session | None = None,
+) -> Decimal:
+    """Compute a dynamic pre-authorization hold sized to actual prompt volume."""
+    spec = resolve_price(model, db=db)
+    conservative_out = min(2048, max(256, max_output_tokens))
+    est_base = (
+        Decimal(max(1, est_input_tokens)) * spec.input_per_1m
+        + Decimal(conservative_out) * spec.output_per_1m
+    ) / _MILLION
+    est_retail = est_base * spec.retail_multiplier * Decimal(group_multiplier)
+    return max(Decimal("0.005000"), est_retail.quantize(Decimal("0.000001")))
 
 
 def calculate_costs(
@@ -122,19 +154,23 @@ def calculate_costs(
     input_tokens: int,
     output_tokens: int,
     cache_creation_tokens: int = 0,
+    cache_creation_1h_tokens: int = 0,
     cache_read_tokens: int = 0,
+    group_multiplier: Decimal = Decimal("1.0"),
     upstream_cost_multiplier: Decimal = Decimal("1.0"),
     db: Session | None = None,
 ) -> tuple[Decimal, Decimal]:
     """Return ``(retail_cost_usd, upstream_cost_usd)`` quantized to 6 decimal places."""
     spec = resolve_price(model, db=db)
+    cache_write_1h_per_1m = spec.input_per_1m * Decimal("2.0")
     base_cost = (
         Decimal(max(0, input_tokens)) * spec.input_per_1m
         + Decimal(max(0, output_tokens)) * spec.output_per_1m
         + Decimal(max(0, cache_creation_tokens)) * spec.cache_write_per_1m
+        + Decimal(max(0, cache_creation_1h_tokens)) * cache_write_1h_per_1m
         + Decimal(max(0, cache_read_tokens)) * spec.cache_read_per_1m
     ) / _MILLION
 
-    retail = (base_cost * spec.retail_multiplier).quantize(Decimal("0.000001"))
+    retail = (base_cost * spec.retail_multiplier * Decimal(group_multiplier)).quantize(Decimal("0.000001"))
     upstream = (base_cost * Decimal(upstream_cost_multiplier)).quantize(Decimal("0.000001"))
     return retail, upstream

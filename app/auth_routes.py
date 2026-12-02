@@ -21,19 +21,52 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.config import settings
-from app.crypto import create_jwt, decode_jwt, hash_password, verify_password
+from app.crypto import create_jwt, decode_jwt, decrypt_text, hash_password, verify_password
 from app.database import get_db
 from app.engine import accounting
-from app.models import RelayApiKey, RelayUsageLog, RelayUser, utcnow
+from app.engine.state_store import state_store
+from app.models import RelayApiKey, RelaySetting, RelayUsageLog, RelayUser, utcnow
 
 router = APIRouter(prefix="/api/v1", tags=["auth"])
 
-_DISPOSABLE = {"mailinator.com", "guerrillamail.com", "10minutemail.com", "tempmail.com", "yopmail.com", "trashmail.com"}
+_DISPOSABLE = {
+    "mailinator.com",
+    "guerrillamail.com",
+    "10minutemail.com",
+    "tempmail.com",
+    "temp-mail.org",
+    "yopmail.com",
+    "trashmail.com",
+    "sharklasers.com",
+    "guerrillamailblock.com",
+    "grr.la",
+    "pokemail.net",
+    "spam4.me",
+    "dispostable.com",
+    "maildrop.cc",
+    "mailnesia.com",
+    "fakeinbox.com",
+    "throwawaymail.com",
+    "getnada.com",
+    "nada.email",
+    "mohmal.com",
+    "emailondeck.com",
+    "mintemail.com",
+    "tempail.com",
+    "burnermail.io",
+    "33mail.com",
+    "moakt.com",
+    "tmail.ws",
+    "linshiyouxiang.net",
+    "bccto.me",
+    "chacuo.net",
+}
 
 
 class AuthBody(BaseModel):
     email: str = Field(default="", max_length=160)
     password: str = Field(default="", max_length=128)
+    turnstile_token: str = Field(default="", max_length=2048)
 
 
 class AdminLoginBody(BaseModel):
@@ -81,15 +114,90 @@ def admin_login(body: AdminLoginBody) -> dict[str, Any]:
 
 
 @router.get("/auth/providers")
-def auth_providers() -> dict[str, bool]:
+def auth_providers() -> dict[str, Any]:
     return {
         "google": bool(settings.google_oauth_client_id and settings.google_oauth_client_secret),
         "github": bool(settings.github_oauth_client_id and settings.github_oauth_client_secret),
         "email_register": True,
+        "turnstile_enabled": bool(settings.turnstile_secret_key.strip()),
+        "turnstile_site_key": settings.turnstile_site_key.strip(),
     }
 
 
-def _validate_credentials(raw_email: str, raw_password: str, *, check_disposable: bool = False) -> tuple[str, str]:
+def _client_ip(request: Request) -> str:
+    xff = (request.headers.get("x-forwarded-for") or "").split(",", 1)[0].strip()
+    if xff:
+        return xff[:64]
+    xri = (request.headers.get("x-real-ip") or "").strip()
+    if xri:
+        return xri[:64]
+    return (request.client.host if request.client else "127.0.0.1")[:64]
+
+
+def _check_auth_ip_rate(request: Request, action: str) -> None:
+    lim = int(settings.auth_ip_rpm_limit or 20)
+    if lim <= 0:
+        return
+    ip = _client_ip(request)
+    ok, retry = state_store.check_rpm(f"auth_{action}", ip, lim)
+    if not ok:
+        raise HTTPException(
+            status_code=429,
+            detail=f"操作过于频繁，请在 {max(1, int(retry))} 秒后重试",
+            headers={"Retry-After": str(max(1, int(retry)))},
+        )
+
+
+def _is_disposable_domain(domain: str, db: Session | None = None) -> bool:
+    d = domain.strip().lower()
+    blocked = set(_DISPOSABLE)
+    if settings.disposable_domains_extra.strip():
+        blocked.update(x.strip().lower() for x in settings.disposable_domains_extra.split(",") if x.strip())
+    if db is not None:
+        row = db.get(RelaySetting, "disposable_domains")
+        if row and row.value_enc:
+            try:
+                raw = decrypt_text(row.value_enc)
+                blocked.update(x.strip().lower() for x in raw.split(",") if x.strip())
+            except Exception:  # noqa: BLE001
+                pass
+    if d in blocked:
+        return True
+    return any(d.endswith("." + b) for b in blocked)
+
+
+def _post_turnstile_siteverify(secret: str, token: str, remote_ip: str) -> dict[str, Any]:
+    with httpx.Client(timeout=8.0) as client:
+        resp = client.post(
+            "https://challenges.cloudflare.com/turnstile/v0/siteverify",
+            data={"secret": secret, "response": token, "remoteip": remote_ip},
+        )
+    return resp.json()
+
+
+def _verify_turnstile_if_enabled(token: str, remote_ip: str) -> None:
+    secret = settings.turnstile_secret_key.strip()
+    if not secret:
+        return
+    if not token.strip():
+        raise HTTPException(status_code=400, detail="请先完成人机安全验证 (Turnstile)")
+    try:
+        data = _post_turnstile_siteverify(secret, token.strip(), remote_ip)
+        if not data.get("success"):
+            raise HTTPException(status_code=400, detail="人机验证未通过，请刷新重试")
+    except HTTPException:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=502, detail="人机验证服务暂时不可用，请稍后重试") from exc
+
+
+def _validate_credentials(
+    raw_email: str,
+    raw_password: str,
+    *,
+    check_disposable: bool = False,
+    db: Session | None = None,
+) -> tuple[str, str]:
     email = (raw_email or "").strip().lower()
     password = raw_password or ""
     if not email or "@" not in email:
@@ -97,7 +205,7 @@ def _validate_credentials(raw_email: str, raw_password: str, *, check_disposable
     local, _, domain = email.partition("@")
     if not local or "." not in domain or domain.startswith(".") or domain.endswith("."):
         raise HTTPException(status_code=400, detail="邮箱格式不正确，请检查后重试")
-    if check_disposable and domain in _DISPOSABLE:
+    if check_disposable and _is_disposable_domain(domain, db=db):
         raise HTTPException(status_code=400, detail="请使用非临时邮箱地址注册")
     if len(password) < 6:
         raise HTTPException(status_code=400, detail="密码长度至少需要 6 位字符")
@@ -105,8 +213,10 @@ def _validate_credentials(raw_email: str, raw_password: str, *, check_disposable
 
 
 @router.post("/auth/register", status_code=201)
-def register(body: AuthBody, db: Session = Depends(get_db)) -> dict[str, Any]:
-    email, password = _validate_credentials(body.email, body.password, check_disposable=True)
+def register(body: AuthBody, request: Request, db: Session = Depends(get_db)) -> dict[str, Any]:
+    _check_auth_ip_rate(request, "register")
+    _verify_turnstile_if_enabled(body.turnstile_token, _client_ip(request))
+    email, password = _validate_credentials(body.email, body.password, check_disposable=True, db=db)
     existing = db.query(RelayUser).filter(RelayUser.email == email).first()
     if existing is not None:
         if verify_password(password, existing.password_hash):
@@ -124,7 +234,8 @@ def register(body: AuthBody, db: Session = Depends(get_db)) -> dict[str, Any]:
 
 
 @router.post("/auth/login")
-def login(body: AuthBody, db: Session = Depends(get_db)) -> dict[str, Any]:
+def login(body: AuthBody, request: Request, db: Session = Depends(get_db)) -> dict[str, Any]:
+    _check_auth_ip_rate(request, "login")
     email = (body.email or "").strip().lower()
     password = body.password or ""
     if not email or "@" not in email:
@@ -134,6 +245,8 @@ def login(body: AuthBody, db: Session = Depends(get_db)) -> dict[str, Any]:
     user = db.query(RelayUser).filter(RelayUser.email == email).first()
     if user is None:
         raise HTTPException(status_code=401, detail="该邮箱尚未注册，请点击上方「注册账户」创建")
+    if user.status != "ACTIVE":
+        raise HTTPException(status_code=403, detail="该账户已被风控限制登录，请联系管理员")
     if not verify_password(password, user.password_hash):
         raise HTTPException(status_code=401, detail="密码不正确，请检查后重试")
     user.last_login_at = utcnow()

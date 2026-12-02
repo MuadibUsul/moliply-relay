@@ -18,9 +18,9 @@ from sqlalchemy.orm import Session
 from app.auth_routes import require_admin
 from app.config import settings
 from app.crypto import encrypt_text
-from app.database import get_db
-from app.engine import accounting, adapters, credentials, router as ch_router
-from app.models import RelayApiKey, RelayChannel, RelayUsageLog, utcnow
+from app.database import SessionLocal, get_db
+from app.engine import accounting, adapters, credentials, patrol, reconcile, risk, router as ch_router
+from app.models import RelayApiKey, RelayChannel, RelayGroup, RelayReconciliationReport, RelayUsageLog, RelayUser, utcnow
 
 admin_router = APIRouter(prefix="/api/v1/admin/relay", tags=["admin"], dependencies=[Depends(require_admin)])
 bridge_router = APIRouter(prefix="/internal", tags=["storefront-bridge"])
@@ -42,20 +42,39 @@ class ChannelCreate(BaseModel):
     proxy_url: str = Field(default="")
     models: list[str] = Field(default_factory=lambda: ["*"])
     model_map: dict[str, str] = Field(default_factory=dict)
+    group_slug: str = Field(default="default", max_length=48)
+    allowed_groups: list[str] = Field(default_factory=lambda: ["default", "official-high-stability", "enterprise"])
     weight: int = Field(default=10, ge=1, le=1000)
     priority: int = Field(default=10, ge=1, le=100)
     max_concurrency: int = Field(default=10, ge=1, le=500)
     rpm_limit: int = Field(default=120, ge=0, le=10000)
     sticky_ttl_seconds: int = Field(default=300, ge=0, le=3600)
+    first_byte_timeout_sec: int = Field(default=15, ge=1, le=120)
+    health_check_enabled: bool = Field(default=True)
     cost_multiplier: float = Field(default=1.0, ge=0.0, le=10.0)
+
+
+class GroupUpsert(BaseModel):
+    slug: str = Field(min_length=2, max_length=48, pattern=r"^[a-z0-9][a-z0-9_-]*$")
+    name: str = Field(min_length=2, max_length=96)
+    price_multiplier: float = Field(default=1.0, gt=0.0, le=20.0)
+    rpm_limit: int = Field(default=600, ge=1, le=100000)
+    tpm_limit: int = Field(default=1_000_000, ge=1000, le=1_000_000_000)
+    max_concurrency: int = Field(default=100, ge=1, le=10000)
+    fallback_group: str | None = Field(default=None, max_length=48)
+    description: str = Field(default="", max_length=256)
 
 
 class KeyCreate(BaseModel):
     label: str = Field(default="", max_length=120)
     owner_email: str = Field(default="", max_length=160)
     order_no: str = Field(default="", max_length=64)
+    group_slug: str = Field(default="", max_length=48)
     credit_limit_usd: float = Field(gt=0.0, le=100000.0)
     rpm_limit: int = Field(default=60, ge=1, le=10000)
+    tpm_limit: int = Field(default=150_000, ge=1000, le=100_000_000)
+    allowed_protocols: list[str] | None = None
+    allowed_models: list[str] | None = None
     valid_days: int | None = Field(default=None, ge=1, le=3650)
 
 
@@ -72,14 +91,18 @@ def _ser_ch(ch: RelayChannel) -> dict[str, Any]:
         "base_url": ch.base_url,
         "has_proxy": bool(ch.proxy_url_enc),
         "models": ch.models_json or [],
+        "group_slug": ch.group_slug or "default",
+        "allowed_groups": ch.allowed_groups_json or [],
         "weight": ch.weight,
         "priority": ch.priority,
         "max_concurrency": ch.max_concurrency,
         "inflight": ch_router.channel_inflight_count(ch.id),
         "rpm_limit": ch.rpm_limit,
+        "first_byte_timeout_sec": ch.first_byte_timeout_sec,
         "cost_multiplier": float(ch.cost_multiplier),
         "status": ch.status,
         "consecutive_failures": ch.consecutive_failures,
+        "last_checked_at": ch.last_checked_at.isoformat() + "Z" if ch.last_checked_at else None,
         "last_error": ch.last_error,
     }
 
@@ -92,10 +115,13 @@ def _ser_key(k: RelayApiKey) -> dict[str, Any]:
         "label": k.label,
         "owner_email": k.owner_email,
         "order_no": k.order_no,
+        "group_slug": k.group_slug or "",
         "credit_limit_usd": float(k.credit_limit_usd),
         "used_usd": float(k.used_usd),
+        "reserved_usd": float(k.reserved_usd),
         "remaining_usd": float(rem),
         "rpm_limit": k.rpm_limit,
+        "tpm_limit": k.tpm_limit,
         "status": k.status,
         "created_at": k.created_at.isoformat(),
     }
@@ -153,11 +179,15 @@ def create_channel(body: ChannelCreate, db: Session = Depends(get_db)) -> dict[s
         proxy_url_enc=encrypt_text(body.proxy_url.strip()) if body.proxy_url.strip() else "",
         models_json=body.models or ["*"],
         model_map_json=body.model_map or {},
+        group_slug=body.group_slug.strip().lower() or "default",
+        allowed_groups_json=body.allowed_groups or [body.group_slug.strip().lower() or "default"],
         weight=body.weight,
         priority=body.priority,
         max_concurrency=body.max_concurrency,
         rpm_limit=body.rpm_limit,
         sticky_ttl_seconds=body.sticky_ttl_seconds,
+        first_byte_timeout_sec=body.first_byte_timeout_sec,
+        health_check_enabled=body.health_check_enabled,
         cost_multiplier=Decimal(str(body.cost_multiplier)).quantize(Decimal("0.0001")),
         status="ACTIVE",
     )
@@ -227,11 +257,126 @@ def create_key(body: KeyCreate, db: Session = Depends(get_db)) -> dict[str, Any]
         label=body.label,
         owner_email=body.owner_email,
         order_no=body.order_no,
+        group_slug=body.group_slug,
         rpm_limit=body.rpm_limit,
+        tpm_limit=body.tpm_limit,
+        allowed_protocols=body.allowed_protocols,
+        allowed_models=body.allowed_models,
         valid_days=body.valid_days,
     )
     db.commit()
     return {"key": _ser_key(row), "plaintext_key": plaintext}
+
+
+@admin_router.get("/groups")
+def list_groups(db: Session = Depends(get_db)) -> dict[str, Any]:
+    rows = db.query(RelayGroup).order_by(RelayGroup.slug.asc()).all()
+    return {
+        "groups": [
+            {
+                "slug": g.slug,
+                "name": g.name,
+                "price_multiplier": float(g.price_multiplier),
+                "rpm_limit": g.rpm_limit,
+                "tpm_limit": g.tpm_limit,
+                "max_concurrency": g.max_concurrency,
+                "fallback_group": g.fallback_group,
+                "description": g.description,
+            }
+            for g in rows
+        ]
+    }
+
+
+@admin_router.post("/groups")
+def upsert_group(body: GroupUpsert, db: Session = Depends(get_db)) -> dict[str, Any]:
+    slug = body.slug.strip().lower()
+    grp = db.get(RelayGroup, slug)
+    if grp is None:
+        grp = RelayGroup(slug=slug, name=body.name.strip())
+    grp.name = body.name.strip()
+    grp.price_multiplier = Decimal(str(body.price_multiplier)).quantize(Decimal("0.0001"))
+    grp.rpm_limit = body.rpm_limit
+    grp.tpm_limit = body.tpm_limit
+    grp.max_concurrency = body.max_concurrency
+    grp.fallback_group = (body.fallback_group or "").strip().lower() or None
+    grp.description = body.description.strip()
+    db.add(grp)
+    db.commit()
+    return {"group": {"slug": grp.slug, "price_multiplier": float(grp.price_multiplier), "rpm_limit": grp.rpm_limit, "tpm_limit": grp.tpm_limit}}
+
+
+@admin_router.post("/users/{email}/group")
+def assign_user_group(email: str, payload: dict[str, Any], db: Session = Depends(get_db)) -> dict[str, Any]:
+    slug = str(payload.get("group_slug") or "default").strip().lower()
+    if db.get(RelayGroup, slug) is None:
+        raise HTTPException(status_code=404, detail=f"分组 {slug} 不存在")
+    user = db.query(RelayUser).filter(RelayUser.email == email.strip().lower()).first()
+    if user is None:
+        raise HTTPException(status_code=404, detail="用户不存在")
+    user.group_slug = slug
+    db.add(user)
+    db.commit()
+    return {"email": user.email, "group_slug": user.group_slug}
+
+
+@admin_router.post("/patrol/run")
+async def trigger_patrol() -> dict[str, Any]:
+    return await patrol.run_patrol_cycle_once(SessionLocal)
+
+
+@admin_router.post("/keys/{key_id}/unfreeze")
+def unfreeze(key_id: int, db: Session = Depends(get_db)) -> dict[str, Any]:
+    if not accounting.unfreeze_key(db, key_id):
+        raise HTTPException(status_code=404, detail="Key 未处于风控冻结状态")
+    return {"unfrozen": key_id}
+
+
+@admin_router.get("/risk-policy")
+def get_risk_policy_route(db: Session = Depends(get_db)) -> dict[str, Any]:
+    return risk.get_risk_policy(db)
+
+
+@admin_router.post("/risk-policy")
+def update_risk_policy_route(payload: dict[str, Any], db: Session = Depends(get_db)) -> dict[str, Any]:
+    cur = risk.get_risk_policy(db)
+    return risk.save_risk_policy(
+        db,
+        spend_5m_usd=float(payload.get("spend_5m_usd", cur["spend_5m_usd"])),
+        spend_1h_usd=float(payload.get("spend_1h_usd", cur["spend_1h_usd"])),
+        auto_freeze_enabled=bool(payload.get("auto_freeze_enabled", cur["auto_freeze_enabled"])),
+    )
+
+
+@admin_router.post("/reconcile/run")
+def trigger_reconcile(payload: dict[str, Any] | None = None, db: Session = Depends(get_db)) -> dict[str, Any]:
+    body = payload or {}
+    return reconcile.run_reconciliation(
+        db,
+        window_hours=int(body.get("window_hours") or 24),
+        report_date=str(body.get("report_date") or "").strip() or None,
+    )
+
+
+@admin_router.get("/reconcile/reports")
+def list_reconcile_reports(db: Session = Depends(get_db)) -> dict[str, Any]:
+    rows = db.query(RelayReconciliationReport).order_by(RelayReconciliationReport.id.desc()).limit(30).all()
+    return {
+        "reports": [
+            {
+                "id": r.id,
+                "report_date": r.report_date,
+                "status": r.status,
+                "total_requests": r.total_requests,
+                "downstream_billed_usd": float(r.downstream_billed_usd),
+                "upstream_estimated_usd": float(r.upstream_estimated_usd),
+                "gross_profit_usd": float(r.gross_profit_usd),
+                "anomalies": r.anomalies_json or [],
+                "created_at": r.created_at.isoformat() + "Z",
+            }
+            for r in rows
+        ]
+    }
 
 
 @admin_router.post("/keys/{key_id}/topup")

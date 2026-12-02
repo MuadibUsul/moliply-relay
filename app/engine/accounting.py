@@ -1,34 +1,32 @@
-"""API key lifecycle, atomic credit reserve/settle, and RPM rate limiting.
+"""API key lifecycle, atomic credit reserve/settle, group resolution, and rate limiting.
 
 Key invariants:
 - Plaintext keys (`sk-moliply-...`) are returned exactly once at issuance and
-  never stored in PostgreSQL; only SHA-256 hashes are persisted.
-- Credit deductions use atomic SQL `UPDATE ... WHERE (used + reserved + est) <= limit`
-  so concurrent streams can never overdraft a customer's balance.
-- Every reservation is released in `finally` even if the client disconnects mid-stream.
+  never stored in the database; only SHA-256 hashes are persisted.
+- Credit deductions AND settlements use single-statement atomic SQL `UPDATE`
+  expressions so concurrent SSE streams can never overdraft or lose updates.
+- Every reservation is protected by an idempotent `req_id` settlement lock and
+  expiring Redis/memory lease so mid-stream disconnects or worker crashes never
+  double-charge or strand `reserved_usd`.
 """
 
 from __future__ import annotations
 
 import hashlib
 import secrets
-import threading
-import time
-from datetime import datetime, timedelta
+from datetime import timedelta
 from decimal import Decimal
-from typing import Any
 
-from sqlalchemy import update
+from sqlalchemy import case, update
 from sqlalchemy.orm import Session
 
-from app.models import RelayApiKey, utcnow
+from app.engine.state_store import state_store
+from app.models import RelayApiKey, RelayGroup, RelayUser, utcnow
 
 KEY_PREFIX = "sk-moliply-"
 DEFAULT_RESERVE_USD = Decimal("0.050000")
 
 _REVOKED_HASHES: set[str] = set()
-_BUCKET_LOCK = threading.Lock()
-_RPM_BUCKETS: dict[int, tuple[float, float]] = {}  # key_id -> (tokens, last_refill_monotonic)
 
 
 def hash_api_key(plaintext_key: str) -> str:
@@ -36,10 +34,9 @@ def hash_api_key(plaintext_key: str) -> str:
 
 
 def reset_runtime_state() -> None:
-    """Clear in-memory revocation set and RPM buckets (for unit tests)."""
+    """Clear in-memory revocation set and state store buckets (for unit tests)."""
     _REVOKED_HASHES.clear()
-    with _BUCKET_LOCK:
-        _RPM_BUCKETS.clear()
+    state_store.reset_all()
 
 
 def issue_relay_key(
@@ -49,9 +46,12 @@ def issue_relay_key(
     label: str = "",
     owner_email: str = "",
     order_no: str = "",
+    group_slug: str = "",
     rpm_limit: int = 60,
+    tpm_limit: int = 150_000,
     valid_days: int | None = None,
     allowed_protocols: list[str] | None = None,
+    allowed_models: list[str] | None = None,
 ) -> tuple[RelayApiKey, str]:
     """Create a new RelayApiKey row and return ``(row, plaintext_key)``."""
     raw_secret = secrets.token_urlsafe(24).replace("-", "").replace("_", "")[:32]
@@ -66,11 +66,14 @@ def issue_relay_key(
         label=label[:120],
         owner_email=(owner_email or "").strip().lower()[:160],
         order_no=(order_no or "").strip()[:64],
+        group_slug=(group_slug or "").strip().lower()[:48],
         credit_limit_usd=Decimal(str(credit_limit_usd)).quantize(Decimal("0.000001")),
         used_usd=Decimal("0"),
         reserved_usd=Decimal("0"),
         rpm_limit=max(1, int(rpm_limit)),
+        tpm_limit=max(1000, int(tpm_limit)),
         allowed_protocols=allowed_protocols or ["anthropic", "openai", "gemini"],
+        allowed_models=allowed_models or ["*"],
         status="ACTIVE",
         expires_at=expires_at,
     )
@@ -96,25 +99,33 @@ def authenticate_key(db: Session, plaintext_key: str) -> RelayApiKey | None:
     return row
 
 
+def resolve_effective_group(
+    db: Session,
+    api_key: RelayApiKey,
+) -> tuple[str, RelayUser | None, RelayGroup | None]:
+    """Resolve `(group_slug, owner_user, group_row)` for an API key."""
+    user: RelayUser | None = None
+    if api_key.owner_email:
+        user = db.query(RelayUser).filter(RelayUser.email == api_key.owner_email).first()
+    slug = (api_key.group_slug or (user.group_slug if user else "") or "default").strip().lower() or "default"
+    grp = db.get(RelayGroup, slug)
+    if grp is None and slug != "default":
+        grp = db.get(RelayGroup, "default")
+    return slug, user, grp
+
+
 def check_key_rpm(key_id: int, rpm_limit: int) -> tuple[bool, float]:
-    """Per-key token bucket rate limiter (in-process with smooth refill)."""
-    cap = max(1, int(rpm_limit))
-    burst = max(5.0, float(min(cap, max(10, cap // 3))))
-    rate = cap / 60.0
-    now = time.monotonic()
-
-    with _BUCKET_LOCK:
-        tokens, last = _RPM_BUCKETS.get(key_id, (burst, now))
-        tokens = min(burst, tokens + max(0.0, now - last) * rate)
-        if tokens >= 1.0:
-            _RPM_BUCKETS[key_id] = (tokens - 1.0, now)
-            return True, 0.0
-        _RPM_BUCKETS[key_id] = (tokens, now)
-        retry_after = max(1.0, (1.0 - tokens) / rate)
-        return False, round(retry_after, 2)
+    """Per-key smooth token bucket rate limiter backed by StateStore (Redis/memory)."""
+    return state_store.check_rpm("key", key_id, rpm_limit)
 
 
-def reserve_credit(db: Session, key_id: int, estimate_usd: Decimal = DEFAULT_RESERVE_USD) -> bool:
+def reserve_credit(
+    db: Session,
+    key_id: int,
+    estimate_usd: Decimal = DEFAULT_RESERVE_USD,
+    *,
+    req_id: str = "",
+) -> bool:
     """Atomically reserve estimated credit before dispatching an upstream request."""
     est = max(Decimal("0.000001"), Decimal(estimate_usd)).quantize(Decimal("0.000001"))
     stmt = (
@@ -131,7 +142,10 @@ def reserve_credit(db: Session, key_id: int, estimate_usd: Decimal = DEFAULT_RES
     )
     res = db.execute(stmt)
     db.commit()
-    return (res.rowcount or 0) > 0
+    ok = (res.rowcount or 0) > 0
+    if ok and req_id:
+        state_store.register_lease(req_id, key_id=key_id, reserved_usd=est)
+    return ok
 
 
 def settle_credit(
@@ -140,21 +154,58 @@ def settle_credit(
     *,
     reserved_usd: Decimal,
     actual_cost_usd: Decimal,
-) -> None:
-    """Release reserved credit and add actual usage atomically."""
+    req_id: str = "",
+) -> bool:
+    """Release reserved credit and add actual usage in a SINGLE atomic SQL UPDATE.
+
+    Protected by `req_id` idempotency so concurrent or aborted streams can never
+    double-settle or overwrite each other's `used_usd` / `reserved_usd`.
+    """
+    if req_id and not state_store.claim_settlement_once(req_id):
+        return False
+
     rel = max(Decimal("0"), Decimal(reserved_usd)).quantize(Decimal("0.000001"))
     cost = max(Decimal("0"), Decimal(actual_cost_usd)).quantize(Decimal("0.000001"))
-    row = db.get(RelayApiKey, key_id)
-    if row is None:
+    now = utcnow()
+
+    new_reserved_expr = case(
+        (RelayApiKey.reserved_usd >= rel, RelayApiKey.reserved_usd - rel),
+        else_=Decimal("0"),
+    )
+    new_used_expr = RelayApiKey.used_usd + cost
+    new_status_expr = case(
+        (
+            (RelayApiKey.status == "ACTIVE") & (new_used_expr >= RelayApiKey.credit_limit_usd),
+            "EXHAUSTED",
+        ),
+        else_=RelayApiKey.status,
+    )
+
+    stmt = (
+        update(RelayApiKey)
+        .where(RelayApiKey.id == key_id)
+        .values(
+            reserved_usd=new_reserved_expr,
+            used_usd=new_used_expr,
+            status=new_status_expr,
+            last_used_at=now,
+        )
+    )
+    db.execute(stmt)
+    db.commit()
+    return True
+
+
+def release_orphan_reservation(db: Session, key_id: int, reserved_usd: Decimal) -> None:
+    """Safely release stranded `reserved_usd` from an expired/crashed stream lease."""
+    rel = max(Decimal("0"), Decimal(reserved_usd)).quantize(Decimal("0.000001"))
+    if rel <= 0:
         return
-    new_reserved = max(Decimal("0"), Decimal(row.reserved_usd) - rel)
-    new_used = Decimal(row.used_usd) + cost
-    row.reserved_usd = new_reserved
-    row.used_usd = new_used
-    row.last_used_at = utcnow()
-    if row.status == "ACTIVE" and row.used_usd >= row.credit_limit_usd:
-        row.status = "EXHAUSTED"
-    db.add(row)
+    new_reserved_expr = case(
+        (RelayApiKey.reserved_usd >= rel, RelayApiKey.reserved_usd - rel),
+        else_=Decimal("0"),
+    )
+    db.execute(update(RelayApiKey).where(RelayApiKey.id == key_id).values(reserved_usd=new_reserved_expr))
     db.commit()
 
 
@@ -171,6 +222,29 @@ def topup_key(db: Session, key_id: int, add_usd: Decimal | float | str) -> Relay
     db.add(row)
     db.commit()
     return row
+
+
+def freeze_key_for_risk(db: Session, key_id: int) -> bool:
+    """Temporarily freeze an API key due to anomalous spend velocity (`FROZEN_RISK`)."""
+    row = db.get(RelayApiKey, key_id)
+    if row is None or row.status == "REVOKED":
+        return False
+    row.status = "FROZEN_RISK"
+    _REVOKED_HASHES.add(row.key_hash)
+    db.add(row)
+    db.commit()
+    return True
+
+
+def unfreeze_key(db: Session, key_id: int) -> bool:
+    row = db.get(RelayApiKey, key_id)
+    if row is None or row.status != "FROZEN_RISK":
+        return False
+    row.status = "ACTIVE" if row.used_usd < row.credit_limit_usd else "EXHAUSTED"
+    _REVOKED_HASHES.discard(row.key_hash)
+    db.add(row)
+    db.commit()
+    return True
 
 
 def revoke_key(db: Session, key_id: int) -> bool:

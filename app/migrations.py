@@ -1,0 +1,277 @@
+"""Reversible, idempotent schema migration runner for SQLite & PostgreSQL.
+
+Supports both upgrading legacy `create_all` databases in-place and rolling back
+changes cleanly (`python -m app.migrations upgrade` / `downgrade [target]`).
+"""
+
+from __future__ import annotations
+
+import sys
+from decimal import Decimal
+from typing import Callable
+
+from sqlalchemy import Engine, inspect, text
+from sqlalchemy.orm import Session
+
+DEFAULT_GROUPS = (
+    {
+        "slug": "default",
+        "name": "默认标准组 (Default)",
+        "price_multiplier": Decimal("1.0000"),
+        "rpm_limit": 600,
+        "tpm_limit": 1_000_000,
+        "max_concurrency": 100,
+        "fallback_group": None,
+        "description": "默认标准流量池，向后兼容所有存量 API Key 与渠道",
+    },
+    {
+        "slug": "official-high-stability",
+        "name": "官转高稳组 (Official High-Stability)",
+        "price_multiplier": Decimal("1.2000"),
+        "rpm_limit": 1200,
+        "tpm_limit": 2_500_000,
+        "max_concurrency": 200,
+        "fallback_group": None,
+        "description": "100% 官方直连高稳商业通道池，零逆向混流",
+    },
+    {
+        "slug": "budget-pool",
+        "name": "特价/号池组 (Budget Pool)",
+        "price_multiplier": Decimal("0.5000"),
+        "rpm_limit": 300,
+        "tpm_limit": 500_000,
+        "max_concurrency": 50,
+        "fallback_group": None,
+        "description": "高性价比订阅号池/聚合特惠通道，严格与官转及企业组隔离",
+    },
+    {
+        "slug": "enterprise",
+        "name": "企业专属组 (Enterprise)",
+        "price_multiplier": Decimal("1.0000"),
+        "rpm_limit": 3000,
+        "tpm_limit": 10_000_000,
+        "max_concurrency": 500,
+        "fallback_group": "official-high-stability",
+        "description": "大客户独享高并发算力池，极端故障可平滑降级至官转高稳池",
+    },
+)
+
+
+def _has_table(conn, table: str) -> bool:
+    return table in inspect(conn).get_table_names()
+
+
+def _has_col(conn, table: str, col: str) -> bool:
+    if not _has_table(conn, table):
+        return False
+    return any(c["name"] == col for c in inspect(conn).get_columns(table))
+
+
+def _add_col_if_missing(conn, table: str, col: str, ddl_type_and_default: str) -> None:
+    if _has_table(conn, table) and not _has_col(conn, table, col):
+        conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {col} {ddl_type_and_default}"))
+
+
+def _drop_col_if_present(conn, table: str, col: str) -> None:
+    if _has_col(conn, table, col):
+        # Drop any index referencing this column first (needed on SQLite before DROP COLUMN).
+        for idx in inspect(conn).get_indexes(table):
+            if col in (idx.get("column_names") or []) and idx.get("name"):
+                conn.execute(text(f"DROP INDEX IF EXISTS {idx['name']}"))
+        conn.execute(text(f"ALTER TABLE {table} DROP COLUMN {col}"))
+
+
+def _up_0001(conn) -> None:
+    if not _has_table(conn, "relay_groups"):
+        conn.execute(
+            text(
+                """
+                CREATE TABLE relay_groups (
+                    slug VARCHAR(48) PRIMARY KEY,
+                    name VARCHAR(96) NOT NULL,
+                    price_multiplier NUMERIC(8, 4) NOT NULL DEFAULT 1.0000,
+                    rpm_limit INTEGER NOT NULL DEFAULT 600,
+                    tpm_limit INTEGER NOT NULL DEFAULT 1000000,
+                    max_concurrency INTEGER NOT NULL DEFAULT 100,
+                    fallback_group VARCHAR(48),
+                    description VARCHAR(256) NOT NULL DEFAULT '',
+                    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )
+                """
+            )
+        )
+
+    _add_col_if_missing(conn, "relay_users", "group_slug", "VARCHAR(48) NOT NULL DEFAULT 'default'")
+    _add_col_if_missing(conn, "relay_users", "rpm_limit", "INTEGER NOT NULL DEFAULT 180")
+    _add_col_if_missing(conn, "relay_users", "tpm_limit", "INTEGER NOT NULL DEFAULT 300000")
+    _add_col_if_missing(conn, "relay_users", "status", "VARCHAR(24) NOT NULL DEFAULT 'ACTIVE'")
+
+    _add_col_if_missing(conn, "relay_api_keys", "group_slug", "VARCHAR(48) NOT NULL DEFAULT ''")
+    _add_col_if_missing(conn, "relay_api_keys", "tpm_limit", "INTEGER NOT NULL DEFAULT 150000")
+    _add_col_if_missing(conn, "relay_api_keys", "allowed_models", "JSON NOT NULL DEFAULT '[\"*\"]'")
+
+    _add_col_if_missing(conn, "relay_channels", "group_slug", "VARCHAR(48) NOT NULL DEFAULT 'default'")
+    _add_col_if_missing(
+        conn,
+        "relay_channels",
+        "allowed_groups_json",
+        "JSON NOT NULL DEFAULT '[\"default\",\"official-high-stability\",\"enterprise\"]'",
+    )
+
+
+def _down_0001(conn) -> None:
+    _drop_col_if_present(conn, "relay_channels", "allowed_groups_json")
+    _drop_col_if_present(conn, "relay_channels", "group_slug")
+    _drop_col_if_present(conn, "relay_api_keys", "allowed_models")
+    _drop_col_if_present(conn, "relay_api_keys", "tpm_limit")
+    _drop_col_if_present(conn, "relay_api_keys", "group_slug")
+    _drop_col_if_present(conn, "relay_users", "status")
+    _drop_col_if_present(conn, "relay_users", "tpm_limit")
+    _drop_col_if_present(conn, "relay_users", "rpm_limit")
+    _drop_col_if_present(conn, "relay_users", "group_slug")
+    if _has_table(conn, "relay_groups"):
+        conn.execute(text("DROP TABLE relay_groups"))
+
+
+def _up_0002(conn) -> None:
+    _add_col_if_missing(conn, "relay_channels", "first_byte_timeout_sec", "INTEGER NOT NULL DEFAULT 15")
+    _add_col_if_missing(conn, "relay_channels", "health_check_enabled", "BOOLEAN NOT NULL DEFAULT TRUE")
+    _add_col_if_missing(conn, "relay_channels", "health_check_model", "VARCHAR(96) NOT NULL DEFAULT ''")
+    _add_col_if_missing(conn, "relay_channels", "last_checked_at", "TIMESTAMP NULL")
+
+
+def _down_0002(conn) -> None:
+    _drop_col_if_present(conn, "relay_channels", "last_checked_at")
+    _drop_col_if_present(conn, "relay_channels", "health_check_model")
+    _drop_col_if_present(conn, "relay_channels", "health_check_enabled")
+    _drop_col_if_present(conn, "relay_channels", "first_byte_timeout_sec")
+
+
+def _up_0003(conn) -> None:
+    _add_col_if_missing(conn, "relay_usage_logs", "request_id", "VARCHAR(64) NOT NULL DEFAULT ''")
+    _add_col_if_missing(conn, "relay_usage_logs", "group_slug", "VARCHAR(48) NOT NULL DEFAULT 'default'")
+    _add_col_if_missing(conn, "relay_usage_logs", "group_multiplier", "NUMERIC(8, 4) NOT NULL DEFAULT 1.0000")
+    _add_col_if_missing(conn, "relay_usage_logs", "billing_source", "VARCHAR(24) NOT NULL DEFAULT 'upstream_exact'")
+
+    if not _has_table(conn, "relay_reconciliation_reports"):
+        auto_pk = "SERIAL PRIMARY KEY" if conn.dialect.name == "postgresql" else "INTEGER PRIMARY KEY AUTOINCREMENT"
+        conn.execute(
+            text(
+                f"""
+                CREATE TABLE relay_reconciliation_reports (
+                    id {auto_pk},
+                    report_date VARCHAR(16) NOT NULL UNIQUE,
+                    window_hours INTEGER NOT NULL DEFAULT 24,
+                    total_requests INTEGER NOT NULL DEFAULT 0,
+                    downstream_billed_usd NUMERIC(14, 6) NOT NULL DEFAULT 0,
+                    ledger_used_total_usd NUMERIC(14, 6) NOT NULL DEFAULT 0,
+                    ledger_reserved_active_usd NUMERIC(14, 6) NOT NULL DEFAULT 0,
+                    upstream_estimated_usd NUMERIC(14, 6) NOT NULL DEFAULT 0,
+                    gross_profit_usd NUMERIC(14, 6) NOT NULL DEFAULT 0,
+                    anomalies_json JSON NOT NULL DEFAULT '[]',
+                    channel_breakdown_json JSON NOT NULL DEFAULT '[]',
+                    status VARCHAR(24) NOT NULL DEFAULT 'OK',
+                    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )
+                """
+            )
+        )
+
+
+def _down_0003(conn) -> None:
+    if _has_table(conn, "relay_reconciliation_reports"):
+        conn.execute(text("DROP TABLE relay_reconciliation_reports"))
+    _drop_col_if_present(conn, "relay_usage_logs", "billing_source")
+    _drop_col_if_present(conn, "relay_usage_logs", "group_multiplier")
+    _drop_col_if_present(conn, "relay_usage_logs", "group_slug")
+    _drop_col_if_present(conn, "relay_usage_logs", "request_id")
+
+
+MIGRATIONS: tuple[tuple[str, Callable, Callable], ...] = (
+    ("0001_groups_and_isolation", _up_0001, _down_0001),
+    ("0002_channel_ha_patrol", _up_0002, _down_0002),
+    ("0003_usage_audit_and_reconcile", _up_0003, _down_0003),
+)
+
+
+def _ensure_version_table(conn) -> set[str]:
+    conn.execute(
+        text(
+            """
+            CREATE TABLE IF NOT EXISTS relay_schema_migrations (
+                version VARCHAR(64) PRIMARY KEY,
+                applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
+    )
+    rows = conn.execute(text("SELECT version FROM relay_schema_migrations")).fetchall()
+    return {str(r[0]) for r in rows}
+
+
+def upgrade(engine: Engine, target: str | None = None) -> list[str]:
+    """Apply pending migrations up to ``target`` (default: head)."""
+    applied_now: list[str] = []
+    with engine.begin() as conn:
+        done = _ensure_version_table(conn)
+        for ver, up_fn, _ in MIGRATIONS:
+            if ver not in done:
+                up_fn(conn)
+                conn.execute(
+                    text("INSERT INTO relay_schema_migrations (version) VALUES (:v)"),
+                    {"v": ver},
+                )
+                applied_now.append(ver)
+            if target and ver == target:
+                break
+    return applied_now
+
+
+def downgrade(engine: Engine, target: str = "base") -> list[str]:
+    """Roll back applied migrations down to ``target`` (``'base'`` rolls back all custom migrations)."""
+    reverted: list[str] = []
+    with engine.begin() as conn:
+        done = _ensure_version_table(conn)
+        for ver, _, down_fn in reversed(MIGRATIONS):
+            if target != "base" and ver == target:
+                break
+            if ver in done:
+                down_fn(conn)
+                conn.execute(
+                    text("DELETE FROM relay_schema_migrations WHERE version = :v"),
+                    {"v": ver},
+                )
+                reverted.append(ver)
+    return reverted
+
+
+def seed_default_groups(db: Session) -> int:
+    """Idempotently ensure the 4 standard isolation tiers exist."""
+    from app.models import RelayGroup
+
+    created = 0
+    for spec in DEFAULT_GROUPS:
+        existing = db.get(RelayGroup, spec["slug"])
+        if existing is None:
+            db.add(RelayGroup(**spec))
+            created += 1
+    if created:
+        db.commit()
+    return created
+
+
+if __name__ == "__main__":
+    from app.database import SessionLocal, engine
+
+    cmd = sys.argv[1] if len(sys.argv) > 1 else "upgrade"
+    tgt = sys.argv[2] if len(sys.argv) > 2 else None
+    if cmd == "upgrade":
+        res = upgrade(engine, target=tgt)
+        with SessionLocal() as s:
+            seed_default_groups(s)
+        print("Upgraded migrations:", res)
+    elif cmd == "downgrade":
+        res = downgrade(engine, target=tgt or "base")
+        print("Downgraded migrations:", res)
+    else:
+        raise SystemExit(f"Usage: python -m app.migrations [upgrade|downgrade] [target]")

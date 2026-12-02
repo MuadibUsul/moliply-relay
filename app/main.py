@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import time
 import uuid
@@ -21,8 +22,10 @@ from sqlalchemy.orm import Session
 from app.admin_routes import admin_router, bridge_router
 from app.auth_routes import router as auth_router
 from app.billing_routes import billing_router
+from app.config import settings
 from app.database import SessionLocal, get_db, init_db
-from app.engine import accounting, adapters, credentials, pricing, router as ch_router
+from app.engine import accounting, adapters, credentials, patrol, pricing, risk, router as ch_router, session_fp, status_api
+from app.engine.state_store import state_store
 from app.models import RelayApiKey, RelayChannel, RelayUsageLog, utcnow
 
 BASE_DIR = Path(__file__).resolve().parents[1]
@@ -73,8 +76,18 @@ _MODEL_META: dict[str, dict[str, Any]] = {
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     init_db()
-    yield
-    await adapters.close_all_clients()
+    stop_event = asyncio.Event()
+    patrol_task = asyncio.create_task(patrol.background_patrol_loop(SessionLocal, stop_event))
+    try:
+        yield
+    finally:
+        stop_event.set()
+        patrol_task.cancel()
+        try:
+            await patrol_task
+        except asyncio.CancelledError:
+            pass
+        await adapters.close_all_clients()
 
 
 app = FastAPI(title="MOLIPLY.COM AI Relay", lifespan=lifespan)
@@ -91,6 +104,7 @@ app.include_router(bridge_router)
 @app.middleware("http")
 async def _req_id_mw(request: Request, call_next):
     rid = (request.headers.get("x-request-id") or "").strip()[:64] or uuid.uuid4().hex[:16]
+    request.state.req_id = rid
     resp = await call_next(request)
     resp.headers["X-Request-Id"] = rid
     return resp
@@ -121,36 +135,89 @@ def _log_usage(**kw) -> None:
 
 async def _proxy(request: Request, db: Session, *, protocol: str, path: str, model_hint: str = "", stream_hint: bool = False) -> Response:
     t0 = time.monotonic()
+    req_id = getattr(request.state, "req_id", "") or uuid.uuid4().hex[:16]
     api_key = accounting.authenticate_key(db, _extract_key(request))
     if api_key is None:
         return JSONResponse(adapters.protocol_error_response(protocol, 401, "Invalid or revoked MOLIPLY API key", "authentication_error"), status_code=401)
-    rpm_ok, retry = accounting.check_key_rpm(api_key.id, api_key.rpm_limit)
-    if not rpm_ok:
-        return JSONResponse(adapters.protocol_error_response(protocol, 429, f"Rate limit exceeded; retry after {retry}s", "rate_limit_error"), status_code=429, headers={"Retry-After": str(max(1, int(retry)))})
 
     raw_body = await request.body()
-    _, det_model, det_stream = adapters.maybe_remap_model(raw_body, None)
+    _, det_model, det_stream = adapters.maybe_remap_model(raw_body, None, protocol=protocol, path=path)
     model = det_model or model_hint or "unknown"
     is_stream = det_stream or stream_hint
-    reserve = accounting.DEFAULT_RESERVE_USD
-    if not accounting.reserve_credit(db, api_key.id, reserve):
+    est_in_tok, req_max_tok = adapters.estimate_input_tokens_from_body(raw_body)
+    sess_fp, sticky_ttl_hint = session_fp.extract_session_fingerprint(request.headers, raw_body)
+    eff_group, owner_user, grp_row = accounting.resolve_effective_group(db, api_key)
+    grp_mult = Decimal(grp_row.price_multiplier) if grp_row is not None else Decimal("1.0000")
+    grp_max_conc = int(grp_row.max_concurrency) if grp_row is not None else 100
+    owner_email = api_key.owner_email or ""
+    user_scope = owner_email or f"k{api_key.id}"
+
+    # Module 3: ACLs + 3-tier RPM (key/user/group) + 3-tier TPM (key/user/group)
+    rl_res = risk.check_request_acl_and_limits(
+        api_key=api_key,
+        owner_user=owner_user,
+        group_row=grp_row,
+        group_slug=eff_group,
+        protocol=protocol,
+        model=model,
+        est_input_tokens=est_in_tok,
+    )
+    if not rl_res.allowed:
+        return JSONResponse(
+            adapters.protocol_error_response(protocol, rl_res.status_code, rl_res.message, rl_res.error_code),
+            status_code=rl_res.status_code,
+            headers=rl_res.headers or {},
+        )
+
+    # Enforce strict per-group concurrency isolation pool
+    if not state_store.acquire_slot(f"grp:{eff_group}", req_id, grp_max_conc, lease_seconds=330):
+        return JSONResponse(
+            adapters.protocol_error_response(protocol, 429, f"Group '{eff_group}' concurrency limit ({grp_max_conc}) reached", "rate_limit_error"),
+            status_code=429,
+            headers={"Retry-After": "2"},
+        )
+
+    reserve = pricing.estimate_preauth_reserve_usd(
+        model=model,
+        est_input_tokens=est_in_tok,
+        max_output_tokens=req_max_tok,
+        group_multiplier=grp_mult,
+        db=db,
+    )
+    if not accounting.reserve_credit(db, api_key.id, reserve, req_id=req_id):
+        state_store.release_slot(f"grp:{eff_group}", req_id)
         return JSONResponse(adapters.protocol_error_response(protocol, 402, "Insufficient API credit balance", "insufficient_quota"), status_code=402)
 
     tried: list[int] = []
-    last_err, last_code = "No healthy upstream channel available", 503
+    last_err, last_code = f"No healthy upstream channel available for group '{eff_group}'", 503
 
-    for _ in range(3):
-        ch = ch_router.select_channel(db, protocol=protocol, model=model, api_key_id=api_key.id, exclude_ids=tried)
-        if ch is None:
+    for _ in range(4):
+        picked = ch_router.select_channel_with_slot(
+            db,
+            protocol=protocol,
+            model=model,
+            api_key_id=api_key.id,
+            user_scope=user_scope,
+            group_slug=eff_group,
+            session_fp=sess_fp,
+            req_id=req_id,
+            sticky_ttl_override=sticky_ttl_hint,
+            exclude_ids=tried,
+        )
+        if picked is None:
             break
+        ch, slot_id, is_probe = picked
         tried.append(ch.id)
         cid, cm = ch.id, Decimal(ch.cost_multiplier)
-        send_body, eff_model, _ = adapters.maybe_remap_model(raw_body, ch.model_map_json)
+        fb_timeout = max(0.05, float(ch.first_byte_timeout_sec or settings.default_first_byte_timeout_sec))
+        send_body, eff_model, _ = adapters.maybe_remap_model(raw_body, ch.model_map_json, protocol=protocol, path=path)
         eff_model = eff_model or model
         try:
             cred = await credentials.resolve_channel_credential(db, ch)
         except credentials.CredentialError as exc:
-            ch_router.release_channel_slot(cid)
+            ch_router.release_channel_slot(cid, slot_id)
+            if is_probe:
+                ch_router.record_channel_failure(db, cid, reason=f"cred:{exc}", was_probe=True)
             last_err, last_code = str(exc), 503
             continue
 
@@ -161,13 +228,23 @@ async def _proxy(request: Request, db: Session, *, protocol: str, path: str, mod
         for auth_try in range(2):
             try:
                 if is_stream:
-                    resp = await client.send(client.build_request(request.method, url, headers=headers, content=send_body), stream=True)
+                    req_obj = client.build_request(
+                        request.method,
+                        url,
+                        headers=headers,
+                        content=send_body,
+                        timeout=httpx.Timeout(connect=min(10.0, fb_timeout), read=settings.stream_read_timeout_sec, write=60.0, pool=10.0),
+                    )
+                    resp = await asyncio.wait_for(client.send(req_obj, stream=True), timeout=fb_timeout)
                 else:
-                    resp = await client.request(request.method, url, headers=headers, content=send_body)
-            except httpx.HTTPError as exc:
-                ch_router.release_channel_slot(cid)
-                ch_router.record_channel_failure(db, cid, reason=f"net:{exc}")
-                last_err, last_code = str(exc), 502
+                    resp = await asyncio.wait_for(
+                        client.request(request.method, url, headers=headers, content=send_body),
+                        timeout=max(fb_timeout, 30.0) if ch.first_byte_timeout_sec == 15 else fb_timeout,
+                    )
+            except (httpx.HTTPError, asyncio.TimeoutError) as exc:
+                ch_router.release_channel_slot(cid, slot_id)
+                ch_router.record_channel_failure(db, cid, reason=f"net:{type(exc).__name__}:{exc}", was_probe=is_probe)
+                last_err, last_code = f"Upstream network/timeout: {type(exc).__name__}", 504 if isinstance(exc, (httpx.TimeoutException, asyncio.TimeoutError)) else 502
                 break
 
             if resp.status_code == 401 and cred.refreshable and auth_try == 0:
@@ -177,23 +254,43 @@ async def _proxy(request: Request, db: Session, *, protocol: str, path: str, mod
                     headers = adapters.build_upstream_headers(dict(request.headers), cred)
                     continue
                 except credentials.CredentialError as exc:
-                    ch_router.release_channel_slot(cid)
+                    ch_router.release_channel_slot(cid, slot_id)
+                    ch_router.evict_dead_pool_channel(db, cid, status="AUTH_EXPIRED", reason=str(exc))
                     last_err, last_code = str(exc), 503
                     break
 
-            if resp.status_code in _RETRYABLE:
+            if resp.status_code in {401, 403}:
                 sc = resp.status_code
                 await resp.aclose()
-                ch_router.release_channel_slot(cid)
-                ch_router.record_channel_failure(db, cid, reason=f"http_{sc}")
+                ch_router.release_channel_slot(cid, slot_id)
+                if ch.auth_type in {"oauth_token", "cce_pool"}:
+                    ch_router.evict_dead_pool_channel(
+                        db,
+                        cid,
+                        status="AUTH_EXPIRED" if sc == 401 else "DISABLED_BANNED",
+                        reason=f"upstream_http_{sc}",
+                    )
+                else:
+                    ch_router.record_channel_failure(db, cid, reason=f"upstream_auth_{sc}", was_probe=is_probe)
+                last_err, last_code = f"Upstream channel credential error ({sc})", 502
+                break
+
+            if resp.status_code in _RETRYABLE:
+                sc = resp.status_code
+                ra = ch_router.parse_retry_after_seconds(resp.headers)
+                await resp.aclose()
+                ch_router.release_channel_slot(cid, slot_id)
+                ch_router.record_channel_failure(db, cid, reason=f"http_{sc}", retry_after_seconds=ra, was_probe=is_probe)
                 last_err, last_code = f"Upstream HTTP {sc}", sc
                 break
 
             if is_stream:
                 out_h = {k: v for k, v in resp.headers.items() if k.lower() not in {"content-length", "transfer-encoding", "connection"}}
                 out_h["x-moliply-channel"] = str(cid)
+                out_h["x-moliply-group"] = eff_group
+                out_h["x-moliply-session-fp"] = sess_fp
 
-                async def _gen(r=resp, ch_id=cid, m=eff_model, mult=cm, kid=api_key.id) -> AsyncIterator[bytes]:
+                async def _gen(r=resp, ch_id=cid, s_id=slot_id, probe_flag=is_probe, m=eff_model, mult=cm, g_mult=grp_mult, g_slug=eff_group, kid=api_key.id, rid=req_id, est_in=est_in_tok) -> AsyncIterator[bytes]:
                     usage = adapters.UsageSummary()
                     ttft, buf = 0, ""
                     try:
@@ -206,33 +303,129 @@ async def _proxy(request: Request, db: Session, *, protocol: str, path: str, mod
                                 adapters.update_usage_from_sse_line(protocol, line, usage)
                             yield chunk
                     finally:
+                        if buf.strip():
+                            adapters.update_usage_from_sse_line(protocol, buf, usage)
                         await r.aclose()
-                        ch_router.release_channel_slot(ch_id)
-                        retail, up = pricing.calculate_costs(model=m, input_tokens=usage.input_tokens, output_tokens=usage.output_tokens, cache_creation_tokens=usage.cache_creation_tokens, cache_read_tokens=usage.cache_read_tokens, upstream_cost_multiplier=mult)
+                        ch_router.release_channel_slot(ch_id, s_id)
+                        state_store.release_slot(f"grp:{g_slug}", rid)
+
+                        # Reconcile mid-stream disconnects or missing final usage chunk
+                        billing_src = "upstream_exact"
+                        final_in = usage.input_tokens
+                        final_out = usage.output_tokens
+                        if not usage.saw_authoritative_usage:
+                            est_out = usage.estimated_streamed_output_tokens()
+                            if est_out > 0 or final_in > 0:
+                                billing_src = "stream_abort_estimated"
+                                final_in = final_in if final_in > 0 else est_in
+                                final_out = max(final_out, est_out)
+
                         with SessionLocal() as sdb:
-                            accounting.settle_credit(sdb, kid, reserved_usd=reserve, actual_cost_usd=retail)
+                            retail, up = pricing.calculate_costs(
+                                model=m,
+                                input_tokens=final_in,
+                                output_tokens=final_out,
+                                cache_creation_tokens=usage.cache_creation_tokens,
+                                cache_creation_1h_tokens=usage.cache_creation_1h_tokens,
+                                cache_read_tokens=usage.cache_read_tokens,
+                                group_multiplier=g_mult,
+                                upstream_cost_multiplier=mult,
+                                db=sdb,
+                            )
+                            accounting.settle_credit(sdb, kid, reserved_usd=reserve, actual_cost_usd=retail, req_id=rid)
+                            risk.reconcile_tpm_post_usage(
+                                key_id=kid,
+                                user_email=owner_email,
+                                group_slug=g_slug,
+                                est_reserved_tokens=est_in,
+                                actual_total_tokens=final_in + final_out + usage.cache_read_tokens + usage.cache_creation_tokens + usage.cache_creation_1h_tokens,
+                            )
+                            risk.evaluate_spend_anomaly(sdb, key_id=kid, user_email=owner_email, cost_usd=retail, model=m)
                             if r.status_code < 400:
-                                ch_router.record_channel_success(sdb, ch_id)
-                        _log_usage(api_key_id=kid, channel_id=ch_id, protocol=protocol, model=m, is_stream=True, status_code=r.status_code, input_tokens=usage.input_tokens, output_tokens=usage.output_tokens, cache_creation_tokens=usage.cache_creation_tokens, cache_read_tokens=usage.cache_read_tokens, cost_usd=retail, upstream_cost_usd=up, ttft_ms=ttft, total_ms=int((time.monotonic() - t0) * 1000))
+                                ch_router.record_channel_success(sdb, ch_id, was_probe=probe_flag)
+                        _log_usage(
+                            request_id=rid,
+                            api_key_id=kid,
+                            channel_id=ch_id,
+                            group_slug=g_slug,
+                            protocol=protocol,
+                            model=m,
+                            is_stream=True,
+                            status_code=r.status_code,
+                            input_tokens=final_in,
+                            output_tokens=final_out,
+                            cache_creation_tokens=usage.cache_creation_tokens + usage.cache_creation_1h_tokens,
+                            cache_read_tokens=usage.cache_read_tokens,
+                            cost_usd=retail,
+                            upstream_cost_usd=up,
+                            group_multiplier=g_mult,
+                            billing_source=billing_src,
+                            ttft_ms=ttft,
+                            total_ms=int((time.monotonic() - t0) * 1000),
+                        )
 
                 return StreamingResponse(_gen(), status_code=resp.status_code, media_type=resp.headers.get("content-type", "text/event-stream"), headers=out_h)
 
             content, sc = resp.content, resp.status_code
-            ch_router.release_channel_slot(cid)
+            ch_router.release_channel_slot(cid, slot_id)
+            state_store.release_slot(f"grp:{eff_group}", req_id)
             usage = adapters.UsageSummary()
             if sc < 400:
-                ch_router.record_channel_success(db, cid)
+                ch_router.record_channel_success(db, cid, was_probe=is_probe)
                 try:
                     usage = adapters.extract_usage_from_json(protocol, json.loads(content))
                 except ValueError:
                     pass
-            retail, up = pricing.calculate_costs(model=eff_model, input_tokens=usage.input_tokens, output_tokens=usage.output_tokens, cache_creation_tokens=usage.cache_creation_tokens, cache_read_tokens=usage.cache_read_tokens, upstream_cost_multiplier=cm, db=db)
-            accounting.settle_credit(db, api_key.id, reserved_usd=reserve, actual_cost_usd=retail)
+            retail, up = pricing.calculate_costs(
+                model=eff_model,
+                input_tokens=usage.input_tokens,
+                output_tokens=usage.output_tokens,
+                cache_creation_tokens=usage.cache_creation_tokens,
+                cache_creation_1h_tokens=usage.cache_creation_1h_tokens,
+                cache_read_tokens=usage.cache_read_tokens,
+                group_multiplier=grp_mult,
+                upstream_cost_multiplier=cm,
+                db=db,
+            )
+            accounting.settle_credit(db, api_key.id, reserved_usd=reserve, actual_cost_usd=retail, req_id=req_id)
+            risk.reconcile_tpm_post_usage(
+                key_id=api_key.id,
+                user_email=owner_email,
+                group_slug=eff_group,
+                est_reserved_tokens=est_in_tok,
+                actual_total_tokens=usage.input_tokens + usage.output_tokens + usage.cache_read_tokens + usage.cache_creation_tokens + usage.cache_creation_1h_tokens,
+            )
+            risk.evaluate_spend_anomaly(db, key_id=api_key.id, user_email=owner_email, cost_usd=retail, model=eff_model)
             ms = int((time.monotonic() - t0) * 1000)
-            _log_usage(api_key_id=api_key.id, channel_id=cid, protocol=protocol, model=eff_model, is_stream=False, status_code=sc, input_tokens=usage.input_tokens, output_tokens=usage.output_tokens, cache_creation_tokens=usage.cache_creation_tokens, cache_read_tokens=usage.cache_read_tokens, cost_usd=retail, upstream_cost_usd=up, ttft_ms=ms, total_ms=ms)
-            return Response(content=content, status_code=sc, media_type=resp.headers.get("content-type", "application/json"), headers={"x-moliply-channel": str(cid)})
+            _log_usage(
+                request_id=req_id,
+                api_key_id=api_key.id,
+                channel_id=cid,
+                group_slug=eff_group,
+                protocol=protocol,
+                model=eff_model,
+                is_stream=False,
+                status_code=sc,
+                input_tokens=usage.input_tokens,
+                output_tokens=usage.output_tokens,
+                cache_creation_tokens=usage.cache_creation_tokens + usage.cache_creation_1h_tokens,
+                cache_read_tokens=usage.cache_read_tokens,
+                cost_usd=retail,
+                upstream_cost_usd=up,
+                group_multiplier=grp_mult,
+                billing_source="upstream_exact",
+                ttft_ms=ms,
+                total_ms=ms,
+            )
+            return Response(
+                content=content,
+                status_code=sc,
+                media_type=resp.headers.get("content-type", "application/json"),
+                headers={"x-moliply-channel": str(cid), "x-moliply-group": eff_group, "x-moliply-session-fp": sess_fp},
+            )
 
-    accounting.settle_credit(db, api_key.id, reserved_usd=reserve, actual_cost_usd=Decimal("0"))
+    state_store.release_slot(f"grp:{eff_group}", req_id)
+    accounting.settle_credit(db, api_key.id, reserved_usd=reserve, actual_cost_usd=Decimal("0"), req_id=req_id)
     return JSONResponse(adapters.protocol_error_response(protocol, last_code, last_err, "upstream_error"), status_code=last_code)
 
 
@@ -248,6 +441,12 @@ async def home() -> HTMLResponse:
 @app.get("/healthz")
 async def healthz() -> dict[str, Any]:
     return {"ok": True, "service": "moliply.com-relay"}
+
+
+@app.get("/v1/status")
+@app.get("/api/v1/public/status")
+def public_status(db: Session = Depends(get_db)) -> dict[str, Any]:
+    return status_api.build_public_status(db)
 
 
 @app.get("/metrics", response_class=PlainTextResponse)

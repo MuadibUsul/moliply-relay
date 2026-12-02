@@ -1,9 +1,14 @@
-"""Zero-mutation protocol adapters for Anthropic, OpenAI, and Gemini native pass-through.
+"""Zero-mutation protocol adapters, normalized Prompt-Cache token extraction,
+OpenAI `include_usage` stream injection, and mid-stream abort token estimation.
 
-Design invariant:
-- Never deserialize and re-serialize request bodies unless `model_map_json`
-  explicitly remaps the model name. Original JSON key ordering, `cache_control`,
-  `thinking`, `tools`, and `anthropic-beta` headers pass through byte-for-byte.
+Design invariants:
+- Anthropic & Gemini payloads pass through byte-for-byte unless `model_map_json`
+  explicitly remaps the model name, preserving Prompt Caching prefix hashes.
+- OpenAI `/v1/chat/completions` streaming requests automatically receive
+  `stream_options.include_usage = true` when omitted by the client.
+- Disjoint token normalization: OpenAI `prompt_tokens` and Gemini `promptTokenCount`
+  include cached tokens natively; `UsageSummary.input_tokens` always stores ONLY
+  uncached input tokens so cached tokens are never double-billed at `1.0x + 0.1x`.
 """
 
 from __future__ import annotations
@@ -47,18 +52,52 @@ class UsageSummary:
     input_tokens: int = 0
     output_tokens: int = 0
     cache_creation_tokens: int = 0
+    cache_creation_1h_tokens: int = 0
     cache_read_tokens: int = 0
+    saw_authoritative_usage: bool = False
+    streamed_ascii_chars: int = 0
+    streamed_cjk_chars: int = 0
+
+    def record_stream_text(self, text: str) -> None:
+        if not text:
+            return
+        cjk = sum(1 for ch in text if "\u3000" <= ch <= "\u9fff" or "\uff00" <= ch <= "\uffef")
+        self.streamed_cjk_chars += cjk
+        self.streamed_ascii_chars += max(0, len(text) - cjk)
+
+    def estimated_streamed_output_tokens(self) -> int:
+        if self.streamed_cjk_chars == 0 and self.streamed_ascii_chars == 0:
+            return 0
+        # ~1.5 tokens per CJK glyph + ~0.27 tokens per ASCII/code character
+        est = int(round(self.streamed_cjk_chars * 1.5 + self.streamed_ascii_chars * 0.27))
+        return max(1, est)
+
+
+def estimate_input_tokens_from_body(raw_body: bytes) -> tuple[int, int]:
+    """Fast O(N) zero-allocation heuristic returning ``(est_input_tokens, requested_max_tokens)``."""
+    if not raw_body:
+        return 1, 512
+    text = raw_body.decode("utf-8", errors="ignore")
+    max_tok = 1024
+    m = re.search(r'"max(?:_completion|_output)?_tokens"\s*:\s*(\d+)', text)
+    if m:
+        max_tok = min(16384, max(64, int(m.group(1))))
+    cjk = sum(1 for ch in text if "\u3000" <= ch <= "\u9fff")
+    ascii_len = max(0, len(text) - cjk)
+    # Subtract structural JSON overhead (~15%)
+    est_in = max(1, int(round(cjk * 1.45 + ascii_len * 0.22)))
+    return est_in, max_tok
 
 
 def get_upstream_client(channel_id: int, proxy_url: str | None) -> httpx.AsyncClient:
-    """Reuse an HTTP/2-capable AsyncClient per (channel_id, proxy_url)."""
+    """Reuse a persistent AsyncClient per (channel_id, proxy_url)."""
     key = (channel_id, proxy_url or "")
     client = _CLIENTS.get(key)
     if client is None or client.is_closed:
         client = httpx.AsyncClient(
             proxy=proxy_url or None,
             timeout=httpx.Timeout(connect=15.0, read=300.0, write=60.0, pool=15.0),
-            limits=httpx.Limits(max_connections=100, max_keepalive_connections=30),
+            limits=httpx.Limits(max_connections=150, max_keepalive_connections=40),
             follow_redirects=False,
         )
         _CLIENTS[key] = client
@@ -96,8 +135,16 @@ def build_upstream_headers(
     return out
 
 
-def maybe_remap_model(raw_body: bytes, model_map: dict[str, str] | None) -> tuple[bytes, str, bool]:
-    """Inspect `(model, is_stream)` without mutating `raw_body` unless remapped."""
+def maybe_remap_model(
+    raw_body: bytes,
+    model_map: dict[str, str] | None,
+    *,
+    protocol: str = "",
+    path: str = "",
+) -> tuple[bytes, str, bool]:
+    """Inspect `(model, is_stream)` without mutating `raw_body` unless remapped
+    or injecting `stream_options.include_usage` for OpenAI chat streams.
+    """
     if not raw_body:
         return raw_body, "", False
     try:
@@ -109,48 +156,108 @@ def maybe_remap_model(raw_body: bytes, model_map: dict[str, str] | None) -> tupl
 
     model = str(parsed.get("model") or "")
     is_stream = bool(parsed.get("stream", False))
+    body_out = raw_body
+    eff_model = model
 
     if model_map and model in model_map and model_map[model] != model:
         mapped = str(model_map[model])
-        # Minimal surgical string replacement only when explicitly configured.
         pattern = re.compile(r'("model"\s*:\s*")' + re.escape(model) + r'"')
-        replaced = pattern.sub(rf'\g<1>{mapped}"', raw_body.decode("utf-8"), count=1).encode("utf-8")
-        return replaced, mapped, is_stream
+        body_out = pattern.sub(rf'\g<1>{mapped}"', body_out.decode("utf-8"), count=1).encode("utf-8")
+        eff_model = mapped
 
-    return raw_body, model, is_stream
+    # Ensure OpenAI `/v1/chat/completions` streams emit the final `usage` chunk.
+    if is_stream and protocol == "openai" and path.endswith("/chat/completions"):
+        so = parsed.get("stream_options")
+        if not (isinstance(so, dict) and so.get("include_usage") is True):
+            try:
+                mut = json.loads(body_out)
+                if isinstance(mut, dict):
+                    opts = dict(mut.get("stream_options") or {})
+                    opts["include_usage"] = True
+                    mut["stream_options"] = opts
+                    body_out = json.dumps(mut, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+            except ValueError:
+                pass
+
+    return body_out, eff_model, is_stream
+
+
+def _parse_anthropic_or_bedrock_usage(u: dict[str, Any]) -> UsageSummary:
+    # Support standard Anthropic, Vertex Claude, and AWS Bedrock Converse usage fields
+    in_tok = int(u.get("input_tokens") or u.get("inputTokens") or 0)
+    out_tok = int(u.get("output_tokens") or u.get("outputTokens") or 0)
+    total_cw = int(u.get("cache_creation_input_tokens") or u.get("cacheWriteInputTokens") or 0)
+    cr = int(u.get("cache_read_input_tokens") or u.get("cacheReadInputTokens") or 0)
+
+    cc_sub = u.get("cache_creation")
+    cw_1h = 0
+    cw_5m = total_cw
+    if isinstance(cc_sub, dict):
+        cw_1h = int(cc_sub.get("ephemeral_1h_input_tokens") or 0)
+        explicit_5m = int(cc_sub.get("ephemeral_5m_input_tokens") or 0)
+        cw_5m = explicit_5m if (explicit_5m or cw_1h) else max(0, total_cw - cw_1h)
+
+    return UsageSummary(
+        input_tokens=max(0, in_tok),
+        output_tokens=max(0, out_tok),
+        cache_creation_tokens=max(0, cw_5m),
+        cache_creation_1h_tokens=max(0, cw_1h),
+        cache_read_tokens=max(0, cr),
+        saw_authoritative_usage=bool(in_tok or out_tok or total_cw or cr),
+    )
 
 
 def extract_usage_from_json(protocol: str, payload: dict[str, Any]) -> UsageSummary:
-    """Parse token usage from a non-streaming response JSON."""
+    """Parse disjoint normalized token usage from a non-streaming response JSON."""
     if not isinstance(payload, dict):
         return UsageSummary()
     if protocol == "anthropic":
-        u = payload.get("usage") or {}
-        return UsageSummary(
-            input_tokens=int(u.get("input_tokens") or 0),
-            output_tokens=int(u.get("output_tokens") or 0),
-            cache_creation_tokens=int(u.get("cache_creation_input_tokens") or 0),
-            cache_read_tokens=int(u.get("cache_read_input_tokens") or 0),
-        )
+        u = payload.get("usage") or payload.get("amazon-bedrock-invocationMetrics") or {}
+        return _parse_anthropic_or_bedrock_usage(u) if isinstance(u, dict) else UsageSummary()
+
     if protocol == "gemini":
         u = payload.get("usageMetadata") or {}
+        if not isinstance(u, dict):
+            return UsageSummary()
+        raw_prompt = int(u.get("promptTokenCount") or 0)
+        cached = int(u.get("cachedContentTokenCount") or 0)
+        uncached_in = max(0, raw_prompt - cached)
+        out_tok = int(u.get("candidatesTokenCount") or 0) + int(u.get("thoughtsTokenCount") or 0)
         return UsageSummary(
-            input_tokens=int(u.get("promptTokenCount") or 0),
-            output_tokens=int(u.get("candidatesTokenCount") or 0),
-            cache_read_tokens=int(u.get("cachedContentTokenCount") or 0),
+            input_tokens=uncached_in,
+            output_tokens=out_tok,
+            cache_read_tokens=max(0, cached),
+            saw_authoritative_usage=bool(raw_prompt or out_tok or cached),
         )
-    # OpenAI (Chat Completions & Responses API)
+
+    # OpenAI (Chat Completions, Responses API, DeepSeek, Moonshot, Zhipu, Bedrock-OpenAI)
     u = payload.get("usage") or {}
+    if not isinstance(u, dict):
+        return UsageSummary()
     prompt_details = u.get("prompt_tokens_details") or u.get("input_tokens_details") or {}
+    cached = int(
+        (prompt_details.get("cached_tokens") if isinstance(prompt_details, dict) else 0)
+        or u.get("prompt_cache_hit_tokens")
+        or 0
+    )
+    raw_prompt = int(u.get("prompt_tokens") or u.get("input_tokens") or 0)
+    if raw_prompt > 0:
+        uncached_in = max(0, raw_prompt - cached)
+    else:
+        uncached_in = int(u.get("prompt_cache_miss_tokens") or 0)
+    out_tok = int(u.get("completion_tokens") or u.get("output_tokens") or 0)
+    cw = int(u.get("cache_creation_input_tokens") or 0)
     return UsageSummary(
-        input_tokens=int(u.get("prompt_tokens") or u.get("input_tokens") or 0),
-        output_tokens=int(u.get("completion_tokens") or u.get("output_tokens") or 0),
-        cache_read_tokens=int(prompt_details.get("cached_tokens") or 0),
+        input_tokens=uncached_in,
+        output_tokens=out_tok,
+        cache_creation_tokens=cw,
+        cache_read_tokens=max(0, cached),
+        saw_authoritative_usage=bool(raw_prompt or uncached_in or out_tok or cached),
     )
 
 
 def update_usage_from_sse_line(protocol: str, line: str, usage: UsageSummary) -> None:
-    """Incrementally extract token usage from SSE `data: {...}` lines without buffering the stream."""
+    """Incrementally extract authoritative usage AND live text delta fallback counts from SSE."""
     stripped = line.strip()
     if not stripped.startswith("data:"):
         return
@@ -168,32 +275,72 @@ def update_usage_from_sse_line(protocol: str, line: str, usage: UsageSummary) ->
         ev_type = obj.get("type")
         if ev_type == "message_start":
             u = (obj.get("message") or {}).get("usage") or {}
-            usage.input_tokens = max(usage.input_tokens, int(u.get("input_tokens") or 0))
-            usage.cache_creation_tokens = max(
-                usage.cache_creation_tokens, int(u.get("cache_creation_input_tokens") or 0)
-            )
-            usage.cache_read_tokens = max(
-                usage.cache_read_tokens, int(u.get("cache_read_input_tokens") or 0)
-            )
+            if isinstance(u, dict):
+                parsed = _parse_anthropic_or_bedrock_usage(u)
+                usage.input_tokens = max(usage.input_tokens, parsed.input_tokens)
+                usage.cache_creation_tokens = max(usage.cache_creation_tokens, parsed.cache_creation_tokens)
+                usage.cache_creation_1h_tokens = max(usage.cache_creation_1h_tokens, parsed.cache_creation_1h_tokens)
+                usage.cache_read_tokens = max(usage.cache_read_tokens, parsed.cache_read_tokens)
+                if parsed.output_tokens:
+                    usage.output_tokens = max(usage.output_tokens, parsed.output_tokens)
+        elif ev_type == "content_block_delta":
+            delta = obj.get("delta") or {}
+            if isinstance(delta, dict):
+                usage.record_stream_text(str(delta.get("text") or delta.get("thinking") or delta.get("partial_json") or ""))
         elif ev_type == "message_delta":
             u = obj.get("usage") or {}
-            if u.get("output_tokens") is not None:
+            if isinstance(u, dict) and u.get("output_tokens") is not None:
                 usage.output_tokens = max(usage.output_tokens, int(u.get("output_tokens") or 0))
+                usage.saw_authoritative_usage = True
+        elif "amazon-bedrock-invocationMetrics" in obj:
+            parsed = _parse_anthropic_or_bedrock_usage(obj["amazon-bedrock-invocationMetrics"])
+            usage.input_tokens = max(usage.input_tokens, parsed.input_tokens)
+            usage.output_tokens = max(usage.output_tokens, parsed.output_tokens)
+            usage.cache_creation_tokens = max(usage.cache_creation_tokens, parsed.cache_creation_tokens)
+            usage.cache_read_tokens = max(usage.cache_read_tokens, parsed.cache_read_tokens)
+            usage.saw_authoritative_usage = True
+
     elif protocol == "gemini":
+        for cand in obj.get("candidates") or []:
+            if isinstance(cand, dict):
+                for part in ((cand.get("content") or {}).get("parts") or []):
+                    if isinstance(part, dict) and part.get("text"):
+                        usage.record_stream_text(str(part["text"]))
         u = obj.get("usageMetadata")
         if isinstance(u, dict):
-            usage.input_tokens = max(usage.input_tokens, int(u.get("promptTokenCount") or 0))
-            usage.output_tokens = max(usage.output_tokens, int(u.get("candidatesTokenCount") or 0))
-            usage.cache_read_tokens = max(usage.cache_read_tokens, int(u.get("cachedContentTokenCount") or 0))
+            raw_prompt = int(u.get("promptTokenCount") or 0)
+            cached = int(u.get("cachedContentTokenCount") or 0)
+            out_tok = int(u.get("candidatesTokenCount") or 0) + int(u.get("thoughtsTokenCount") or 0)
+            usage.input_tokens = max(usage.input_tokens, max(0, raw_prompt - cached))
+            usage.output_tokens = max(usage.output_tokens, out_tok)
+            usage.cache_read_tokens = max(usage.cache_read_tokens, max(0, cached))
+            if out_tok > 0 or raw_prompt > 0:
+                usage.saw_authoritative_usage = True
+
     else:
+        # OpenAI / Responses / DeepSeek SSE
+        for choice in obj.get("choices") or []:
+            if isinstance(choice, dict):
+                delta = choice.get("delta") or {}
+                if isinstance(delta, dict):
+                    usage.record_stream_text(str(delta.get("content") or delta.get("reasoning_content") or ""))
+                    for tc in delta.get("tool_calls") or []:
+                        if isinstance(tc, dict):
+                            fn = tc.get("function") or {}
+                            if isinstance(fn, dict) and fn.get("arguments"):
+                                usage.record_stream_text(str(fn["arguments"]))
+        if obj.get("type") == "response.output_text.delta" and obj.get("delta"):
+            usage.record_stream_text(str(obj["delta"]))
+
         u = obj.get("usage") or (obj.get("response") or {}).get("usage")
-        if isinstance(u, dict):
-            usage.input_tokens = max(usage.input_tokens, int(u.get("prompt_tokens") or u.get("input_tokens") or 0))
-            usage.output_tokens = max(
-                usage.output_tokens, int(u.get("completion_tokens") or u.get("output_tokens") or 0)
-            )
-            details = u.get("prompt_tokens_details") or u.get("input_tokens_details") or {}
-            usage.cache_read_tokens = max(usage.cache_read_tokens, int(details.get("cached_tokens") or 0))
+        if isinstance(u, dict) and u:
+            parsed = extract_usage_from_json("openai", {"usage": u})
+            usage.input_tokens = max(usage.input_tokens, parsed.input_tokens)
+            usage.output_tokens = max(usage.output_tokens, parsed.output_tokens)
+            usage.cache_creation_tokens = max(usage.cache_creation_tokens, parsed.cache_creation_tokens)
+            usage.cache_read_tokens = max(usage.cache_read_tokens, parsed.cache_read_tokens)
+            if parsed.saw_authoritative_usage:
+                usage.saw_authoritative_usage = True
 
 
 def protocol_error_response(protocol: str, status_code: int, message: str, code: str = "relay_error") -> dict[str, Any]:
