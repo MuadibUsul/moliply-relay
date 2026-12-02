@@ -1,0 +1,538 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MOLIPLY.COM · AI 网关控制面 (Admin)</title>
+  <meta name="robots" content="noindex,nofollow" />
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #041019;
+      --panel: #081C2B;
+      --panel-2: #0D273B;
+      --line: #173D59;
+      --ink: #ECF8FE;
+      --ink-2: #9BC4DC;
+      --ink-3: #6490AC;
+      --accent: #38BDF8;
+      --accent-ink: #041421;
+      --good: #34D399;
+      --warn: #FBBF24;
+      --bad: #FB7185;
+      --font: "Outfit", "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif;
+      --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: var(--bg); color: var(--ink); font: 400 14px/1.5 var(--font); min-height: 100vh; }
+    button, input, select { font: inherit; color: inherit; }
+    .topbar {
+      position: sticky; top: 0; z-index: 40;
+      display: flex; align-items: center; justify-content: space-between; gap: 16px;
+      padding: 14px 28px; background: rgba(4, 16, 25, 0.88); backdrop-filter: blur(16px);
+      border-bottom: 1px solid var(--line);
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; letter-spacing: 0.06em; font-size: 15px; }
+    .brand-mark { width: 28px; height: 28px; border-radius: 8px; background: var(--accent); color: var(--accent-ink); display: grid; place-items: center; font-weight: 900; }
+    .domain-pill { font-family: var(--mono); font-size: 11px; padding: 3px 10px; border-radius: 999px; background: rgba(56,189,248,0.14); color: var(--accent); border: 1px solid rgba(56,189,248,0.3); }
+    .tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+    .tab-btn {
+      padding: 7px 15px; border-radius: 999px; border: 1px solid transparent;
+      background: transparent; color: var(--ink-2); font-size: 13px; font-weight: 500; cursor: pointer; transition: 0.16s;
+    }
+    .tab-btn:hover { color: var(--ink); background: rgba(255,255,255,0.05); }
+    .tab-btn.active { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      padding: 8px 15px; border-radius: 999px; border: 1px solid var(--line);
+      background: var(--panel-2); color: var(--ink); font-size: 12.5px; font-weight: 500; cursor: pointer; text-decoration: none;
+    }
+    .btn:hover { border-color: var(--accent); }
+    .btn-primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+    .btn-danger { border-color: rgba(251,113,133,0.35); color: var(--bad); background: rgba(251,113,133,0.08); }
+    .wrap { max-width: 1320px; margin: 0 auto; padding: 26px 28px 64px; }
+    .alert-banner {
+      display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap;
+      padding: 14px 18px; border-radius: 16px; margin-bottom: 20px;
+      border: 1px solid rgba(52,211,153,0.28); background: rgba(52,211,153,0.08);
+    }
+    .alert-banner.warn { border-color: rgba(251,191,36,0.38); background: rgba(251,191,36,0.1); }
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; margin-bottom: 22px; }
+    .card { background: var(--panel); border: 1px solid var(--line); border-radius: 20px; padding: 20px; }
+    .kpi-lbl { font-family: var(--mono); font-size: 11px; color: var(--ink-3); text-transform: uppercase; letter-spacing: 0.06em; }
+    .kpi-val { font-size: 28px; font-weight: 700; margin-top: 6px; font-family: var(--mono); }
+    .kpi-sub { font-size: 12px; color: var(--ink-2); margin-top: 4px; }
+    .grid-2 { display: grid; grid-template-columns: 360px minmax(0, 1fr); gap: 18px; align-items: start; }
+    @media (max-width: 960px) { .grid-2 { grid-template-columns: 1fr; } .topbar { padding: 12px 16px; } .wrap { padding: 18px 16px; } }
+    .field { width: 100%; padding: 9px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel-2); color: var(--ink); font-size: 13px; outline: none; }
+    .field:focus { border-color: var(--accent); }
+    label.lbl { display: block; font-size: 11.5px; color: var(--ink-2); margin: 10px 0 4px; }
+    table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    th { text-align: left; padding: 10px 12px; color: var(--ink-3); font-weight: 500; border-bottom: 1px solid var(--line); font-family: var(--mono); font-size: 11px; }
+    td { padding: 11px 12px; border-bottom: 1px solid rgba(23,61,89,0.55); vertical-align: middle; }
+    .badge { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: 999px; font-family: var(--mono); font-size: 11px; }
+    .b-good { background: rgba(52,211,153,0.14); color: var(--good); }
+    .b-warn { background: rgba(251,191,36,0.16); color: var(--warn); }
+    .b-bad { background: rgba(251,113,133,0.15); color: var(--bad); }
+    .hidden { display: none !important; }
+    .login-box { max-width: 400px; margin: 110px auto; }
+    .toast { position: fixed; right: 24px; bottom: 24px; z-index: 90; padding: 12px 18px; border-radius: 12px; background: #0EA5E9; color: #031525; font-weight: 600; font-size: 13px; box-shadow: 0 16px 40px rgba(0,0,0,0.45); }
+    details.adv summary { cursor: pointer; font-size: 12px; color: var(--ink-3); margin-top: 12px; user-select: none; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div style="display:flex;align-items:center;gap:12px">
+      <div class="brand"><span class="brand-mark">/</span><span>MOLIPLY.COM</span></div>
+      <span class="domain-pill">AI 网关独占控制面</span>
+    </div>
+    <nav class="tabs" id="nav-tabs">
+      <button class="tab-btn active" data-tab="overview" onclick="setTab('overview')">关注台 & 流量</button>
+      <button class="tab-btn" data-tab="channels" onclick="setTab('channels')">上游渠道池</button>
+      <button class="tab-btn" data-tab="groups" onclick="setTab('groups')">分组与倍率</button>
+      <button class="tab-btn" data-tab="keys" onclick="setTab('keys')">密钥风控 & 对账</button>
+    </nav>
+    <div style="display:flex;align-items:center;gap:8px">
+      <a class="btn" href="https://moliply.shop/admin" title="前往数字商品与订单履约后台">← 商城后台 (.shop)</a>
+      <a class="btn" href="/" target="_blank">前台门户 ↗</a>
+      <button class="btn" id="btn-logout" onclick="logoutAdmin()">退出</button>
+    </div>
+  </header>
+
+  <div id="login-view" class="wrap hidden">
+    <div class="card login-box">
+      <div class="kpi-lbl">GATEWAY ADMIN AUTH</div>
+      <h1 style="font-size:22px;margin:6px 0 6px">登录 MOLIPLY.COM 网关后台</h1>
+      <p style="font-size:12.5px;color:var(--ink-2);margin-bottom:16px">独立管理 AI 上游渠道、熔断巡检、分组倍率与 API Key 对账（与 moliply.shop 商城彻底分流）。</p>
+      <form onsubmit="submitLogin(event)">
+        <label class="lbl">管理员账号</label>
+        <input class="field" id="adm-user" value="admin" required />
+        <label class="lbl">管理员密码</label>
+        <input class="field" id="adm-pass" type="password" required />
+        <button class="btn btn-primary" type="submit" style="width:100%;margin-top:16px;padding:10px">进入网关控制面 →</button>
+      </form>
+    </div>
+  </div>
+
+  <main id="app-view" class="wrap hidden">
+    <div id="attention-bar" class="alert-banner"></div>
+
+    <!-- TAB 1: OVERVIEW & RECENT LOGS -->
+    <section id="pane-overview">
+      <div class="kpi-grid" id="kpi-box"></div>
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">
+          <div>
+            <h2 style="font-size:15px">最近网关调用流水（零内容留存）</h2>
+            <p style="font-size:12px;color:var(--ink-3)">实时核验模型、分组倍率、Prompt Cache 命中与首字延迟 TTFT</p>
+          </div>
+          <div style="display:flex;gap:8px">
+            <button class="btn" onclick="runPatrolNow()">⚡ 立即巡检号池</button>
+            <button class="btn" onclick="loadAll()">↻ 刷新</button>
+          </div>
+        </div>
+        <div style="overflow-x:auto">
+          <table>
+            <thead><tr><th>时间</th><th>模型</th><th>协议 / 分组</th><th>输入 / 输出 / 缓存读</th><th>TTFT</th><th>扣费 / 成本</th><th>状态</th></tr></thead>
+            <tbody id="logs-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: UPSTREAM CHANNELS -->
+    <section id="pane-channels" class="hidden">
+      <div class="grid-2">
+        <form class="card" onsubmit="createChannel(event)">
+          <h2 style="font-size:15px;margin-bottom:4px">新增上游通道</h2>
+          <p style="font-size:12px;color:var(--ink-3);margin-bottom:10px">优先级数字越小越优先（如 10 主力官转，50 兜底号池）</p>
+          <label class="lbl">渠道名称</label>
+          <input class="field" id="ch-name" placeholder="如 Anthropic-Official-Primary" required />
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+            <div>
+              <label class="lbl">协议</label>
+              <select class="field" id="ch-proto" onchange="syncDefaultBase()">
+                <option value="anthropic">Anthropic</option>
+                <option value="openai">OpenAI</option>
+                <option value="gemini">Gemini</option>
+              </select>
+            </div>
+            <div>
+              <label class="lbl">鉴权模式</label>
+              <select class="field" id="ch-auth">
+                <option value="api_key">官方 API Key</option>
+                <option value="oauth_token">OAuth 订阅池</option>
+                <option value="cce_pool">CCE 本地号池</option>
+              </select>
+            </div>
+          </div>
+          <label class="lbl">上游 Base URL</label>
+          <input class="field" id="ch-base" value="https://api.anthropic.com" required />
+          <label class="lbl">API Key / Access Token</label>
+          <input class="field" id="ch-key" type="password" placeholder="加密入库，页面不回显" />
+          <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px">
+            <div><label class="lbl">所属分组</label><input class="field" id="ch-group" value="default" /></div>
+            <div><label class="lbl">优先级</label><input class="field" id="ch-prio" type="number" value="10" /></div>
+            <div><label class="lbl">最大并发</label><input class="field" id="ch-conc" type="number" value="20" /></div>
+          </div>
+          <details class="adv">
+            <summary>展开高级路由参数（代理 / 首字超时 / 权重）</summary>
+            <label class="lbl">HTTP/SOCKS5 代理（选填）</label>
+            <input class="field" id="ch-proxy" placeholder="http://user:pass@host:port" />
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+              <div><label class="lbl">首字超时 (秒)</label><input class="field" id="ch-ttft-to" type="number" value="15" /></div>
+              <div><label class="lbl">成本系数</label><input class="field" id="ch-mult" type="number" step="0.05" value="1.0" /></div>
+            </div>
+          </details>
+          <button class="btn btn-primary" type="submit" style="width:100%;margin-top:16px">保存并激活渠道</button>
+        </form>
+
+        <div class="card" style="overflow-x:auto">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+            <h2 style="font-size:15px">已接入上游渠道池</h2>
+            <button class="btn" onclick="runPatrolNow()">健康巡检</button>
+          </div>
+          <table>
+            <thead><tr><th>ID / 名称</th><th>协议 / 分组</th><th>优先级 / 并发</th><th>状态</th><th>操作</th></tr></thead>
+            <tbody id="ch-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: GROUPS & MULTIPLIERS -->
+    <section id="pane-groups" class="hidden">
+      <div class="grid-2">
+        <form class="card" onsubmit="saveGroup(event)">
+          <h2 style="font-size:15px;margin-bottom:4px">配置用户/渠道隔离分组</h2>
+          <p style="font-size:12px;color:var(--ink-3);margin-bottom:10px">严格隔离不同等级客户的并发配额与计费倍率</p>
+          <label class="lbl">分组标识 (Slug)</label>
+          <input class="field" id="grp-slug" placeholder="official-high-stability" required />
+          <label class="lbl">显示名称</label>
+          <input class="field" id="grp-name" placeholder="官转高稳组" required />
+          <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px">
+            <div><label class="lbl">计费倍率</label><input class="field" id="grp-mult" type="number" step="0.05" value="1.0" /></div>
+            <div><label class="lbl">RPM 限流</label><input class="field" id="grp-rpm" type="number" value="600" /></div>
+            <div><label class="lbl">TPM 限流</label><input class="field" id="grp-tpm" type="number" value="1000000" /></div>
+          </div>
+          <label class="lbl">降级兜底分组（选填）</label>
+          <input class="field" id="grp-fb" placeholder="如 budget-pool" />
+          <button class="btn btn-primary" type="submit" style="width:100%;margin-top:16px">保存分组策略</button>
+        </form>
+        <div class="card" style="overflow-x:auto">
+          <h2 style="font-size:15px;margin-bottom:12px">当前生效分组矩阵</h2>
+          <table>
+            <thead><tr><th>Slug / 名称</th><th>计费倍率</th><th>RPM / TPM 上限</th><th>兜底分组</th></tr></thead>
+            <tbody id="grp-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: KEYS, RISK & RECONCILIATION -->
+    <section id="pane-keys" class="hidden">
+      <div class="grid-2" style="margin-bottom:18px">
+        <form class="card" onsubmit="mintKey(event)">
+          <h2 style="font-size:15px;margin-bottom:4px">手动签发网关密钥</h2>
+          <p style="font-size:12px;color:var(--ink-3);margin-bottom:10px">商城购买会自动通过内部桥接签发，此处供大客户/测试手动发卡</p>
+          <label class="lbl">备注标签</label>
+          <input class="field" id="k-label" placeholder="企业大客户测试" />
+          <label class="lbl">绑定邮箱（支持同邮箱免密看用量）</label>
+          <input class="field" id="k-email" type="email" placeholder="vip@company.com" />
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+            <div><label class="lbl">初始额度 ($ USD)</label><input class="field" id="k-usd" type="number" step="0.5" value="20" required /></div>
+            <div><label class="lbl">指定分组（可空）</label><input class="field" id="k-grp" placeholder="default" /></div>
+          </div>
+          <div id="minted-reveal" class="hidden" style="margin-top:12px;padding:12px;border-radius:10px;background:rgba(52,211,153,0.12);border:1px solid rgba(52,211,153,0.35);font-family:var(--mono);font-size:12px;word-break:break-all"></div>
+          <button class="btn btn-primary" type="submit" style="width:100%;margin-top:14px">签发 sk-moliply- 密钥</button>
+        </form>
+
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+            <div>
+              <h2 style="font-size:15px">异常消耗风控 & 每日财务对账</h2>
+              <p style="font-size:12px;color:var(--ink-3)">防止倍率配置错误暗亏或盗刷瞬时耗尽上游额度</p>
+            </div>
+            <button class="btn btn-primary" onclick="runReconcileNow()">生成今日对账单</button>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr auto;gap:10px;align-items:end;padding:12px;border-radius:12px;background:var(--panel-2);margin-bottom:14px">
+            <div><label class="lbl" style="margin-top:0">5 分钟告警阈值 ($)</label><input class="field" id="rk-5m" type="number" step="1" /></div>
+            <div><label class="lbl" style="margin-top:0">1 小时告警阈值 ($)</label><input class="field" id="rk-1h" type="number" step="5" /></div>
+            <div style="display:flex;align-items:center;gap:10px">
+              <label style="font-size:12px;display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" id="rk-freeze" /> 超限自动冻结</label>
+              <button class="btn" onclick="saveRisk()">保存风控</button>
+            </div>
+          </div>
+          <table>
+            <thead><tr><th>对账日期</th><th>请求数</th><th>下游实扣 ($)</th><th>上游估算 ($)</th><th>毛利 ($)</th><th>状态</th></tr></thead>
+            <tbody id="rec-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card" style="overflow-x:auto">
+        <h2 style="font-size:15px;margin-bottom:12px">已签发 API Keys（含商城桥接订单）</h2>
+        <table>
+          <thead><tr><th>前缀 / 标签</th><th>归属邮箱 / 订单号</th><th>分组</th><th>剩余 / 总额度</th><th>状态</th><th>操作</th></tr></thead>
+          <tbody id="keys-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script>
+    if (location.hash.includes('admin_token=')) {
+      const p = new URLSearchParams(location.hash.slice(1));
+      if (p.get('admin_token')) {
+        localStorage.setItem('moli_relay_admin_jwt', p.get('admin_token'));
+        history.replaceState(null, '', '/admin');
+      }
+    }
+
+    let TOKEN = localStorage.getItem('moli_relay_admin_jwt') || '';
+
+    function toast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      setTimeout(() => el.classList.add('hidden'), 2800);
+    }
+
+    async function api(path, opts = {}) {
+      const res = await fetch(path, {
+        ...opts,
+        headers: { 'Content-Type': 'application/json', ...(TOKEN ? { Authorization: 'Bearer ' + TOKEN } : {}), ...(opts.headers || {}) }
+      });
+      if (res.status === 401) {
+        TOKEN = '';
+        localStorage.removeItem('moli_relay_admin_jwt');
+        showAuth();
+        throw new Error('请重新登录网关管理员账号');
+      }
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || '请求失败');
+      return data;
+    }
+
+    function showAuth() {
+      document.getElementById('login-view').classList.remove('hidden');
+      document.getElementById('app-view').classList.add('hidden');
+    }
+
+    async function submitLogin(e) {
+      e.preventDefault();
+      try {
+        const d = await api('/api/v1/admin/login', {
+          method: 'POST',
+          body: JSON.stringify({ username: document.getElementById('adm-user').value.trim(), password: document.getElementById('adm-pass').value })
+        });
+        TOKEN = d.token;
+        localStorage.setItem('moli_relay_admin_jwt', TOKEN);
+        document.getElementById('login-view').classList.add('hidden');
+        document.getElementById('app-view').classList.remove('hidden');
+        loadAll();
+      } catch (err) { toast(err.message); }
+    }
+
+    function logoutAdmin() {
+      TOKEN = '';
+      localStorage.removeItem('moli_relay_admin_jwt');
+      showAuth();
+    }
+
+    function setTab(t) {
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === t));
+      ['overview', 'channels', 'groups', 'keys'].forEach(k => document.getElementById('pane-' + k).classList.toggle('hidden', k !== t));
+    }
+
+    function syncDefaultBase() {
+      const p = document.getElementById('ch-proto').value;
+      document.getElementById('ch-base').value = p === 'anthropic' ? 'https://api.anthropic.com' : p === 'openai' ? 'https://api.openai.com' : 'https://generativelanguage.googleapis.com';
+    }
+
+    async function loadAll() {
+      if (!TOKEN) return showAuth();
+      document.getElementById('login-view').classList.add('hidden');
+      document.getElementById('app-view').classList.remove('hidden');
+      try {
+        const [ov, chs, grps, ks, logs, rk, recs] = await Promise.all([
+          api('/api/v1/admin/relay/overview'),
+          api('/api/v1/admin/relay/channels'),
+          api('/api/v1/admin/relay/groups'),
+          api('/api/v1/admin/relay/keys'),
+          api('/api/v1/admin/relay/logs?limit=35'),
+          api('/api/v1/admin/relay/risk-policy'),
+          api('/api/v1/admin/relay/reconcile/reports')
+        ]);
+
+        const bar = document.getElementById('attention-bar');
+        if (ov.channels_circuit_open > 0 || ov.channels_active === 0) {
+          bar.className = 'alert-banner warn';
+          bar.innerHTML = `<span>⚠️ <b>需关注：</b>当前活跃上游渠道 ${ov.channels_active} 条，熔断冷却中 ${ov.channels_circuit_open} 条。</span><button class="btn" onclick="setTab('channels')">前往排查渠道 →</button>`;
+        } else {
+          bar.className = 'alert-banner';
+          bar.innerHTML = `<span>✓ <b>网关零异常：</b>${ov.channels_active} 条上游通道健康在线 · 24h 平均首字延迟 ${ov.avg_ttft_ms_24h} ms · 活跃密钥 ${ov.keys_active} 枚</span><span style="font-family:var(--mono);font-size:11.5px;color:var(--ink-2)">24h 缓存命中 ${(ov.cache_read_tokens_24h/1000).toFixed(1)}k tok</span>`;
+        }
+
+        document.getElementById('kpi-box').innerHTML = [
+          { l: '24H 网关营收', v: '$' + ov.revenue_usd_24h.toFixed(4), s: `毛利 $${ov.gross_profit_usd_24h.toFixed(4)} (成本 $${ov.upstream_cost_usd_24h.toFixed(4)})` },
+          { l: '24H 请求吞吐', v: ov.requests_24h, s: `平均首字 TTFT ${ov.avg_ttft_ms_24h} ms` },
+          { l: '健康上游渠道', v: `${ov.channels_active} / ${ov.channels_total}`, s: ov.channels_circuit_open ? `${ov.channels_circuit_open} 条熔断中` : '全部健康无熔断' },
+          { l: '活跃 API Keys', v: `${ov.keys_active} / ${ov.keys_total}`, s: '支持 .shop 自动续充互通' }
+        ].map(x => `<div class="card"><div class="kpi-lbl">${x.l}</div><div class="kpi-val">${x.v}</div><div class="kpi-sub">${x.s}</div></div>`).join('');
+
+        document.getElementById('logs-tbody').innerHTML = (logs.logs || []).map(r => `
+          <tr>
+            <td style="font-family:var(--mono);font-size:11.5px;color:var(--ink-2)">${r.created_at.slice(5,19).replace('T',' ')}</td>
+            <td><b>${r.model}</b></td>
+            <td style="font-family:var(--mono);font-size:11.5px">${r.protocol} · ${r.group_slug}</td>
+            <td style="font-family:var(--mono);font-size:11.5px">${r.input_tokens} / ${r.output_tokens} / <span style="color:var(--good)">${r.cache_read_tokens}</span></td>
+            <td style="font-family:var(--mono)">${r.ttft_ms} ms</td>
+            <td style="font-family:var(--mono)">$${r.cost_usd.toFixed(5)} <span style="color:var(--ink-3)">($${r.upstream_cost_usd.toFixed(5)})</span></td>
+            <td><span class="badge ${r.status_code < 400 ? 'b-good' : 'b-bad'}">${r.status_code}</span></td>
+          </tr>`).join('') || `<tr><td colspan="7" style="text-align:center;color:var(--ink-3);padding:28px">暂无调用记录</td></tr>`;
+
+        document.getElementById('ch-tbody').innerHTML = (chs.channels || []).map(c => `
+          <tr>
+            <td><b>#${c.id} ${c.name}</b><div style="font-size:11px;color:var(--ink-3)">${c.base_url}</div></td>
+            <td style="font-family:var(--mono);font-size:11.5px">${c.protocol} · ${c.group_slug}</td>
+            <td style="font-family:var(--mono);font-size:11.5px">P${c.priority} · ${c.inflight}/${c.max_concurrency}</td>
+            <td><span class="badge ${c.status === 'ACTIVE' ? 'b-good' : 'b-bad'}">${c.status}</span>${c.last_error ? `<div style="font-size:10.5px;color:var(--bad);max-width:200px;overflow:hidden;text-overflow:ellipsis">${c.last_error}</div>` : ''}</td>
+            <td style="display:flex;gap:6px;flex-wrap:wrap">
+              <button class="btn" onclick="probeCh(${c.id})">探活</button>
+              ${c.status !== 'ACTIVE' ? `<button class="btn" onclick="resetCh(${c.id})">解除熔断</button>` : ''}
+              <button class="btn btn-danger" onclick="delCh(${c.id})">删除</button>
+            </td>
+          </tr>`).join('') || `<tr><td colspan="5" style="text-align:center;color:var(--ink-3);padding:28px">暂未配置渠道，请在左侧添加</td></tr>`;
+
+        document.getElementById('grp-tbody').innerHTML = (grps.groups || []).map(g => `
+          <tr>
+            <td><b style="font-family:var(--mono)">${g.slug}</b><div style="font-size:11.5px;color:var(--ink-2)">${g.name}</div></td>
+            <td style="font-family:var(--mono);color:var(--accent)">${g.price_multiplier}x</td>
+            <td style="font-family:var(--mono);font-size:11.5px">${g.rpm_limit} RPM / ${(g.tpm_limit/1000).toFixed(0)}k TPM</td>
+            <td style="font-family:var(--mono);font-size:11.5px">${g.fallback_group || '—'}</td>
+          </tr>`).join('');
+
+        document.getElementById('rk-5m').value = rk.spend_5m_usd;
+        document.getElementById('rk-1h').value = rk.spend_1h_usd;
+        document.getElementById('rk-freeze').checked = Boolean(rk.auto_freeze_enabled);
+
+        document.getElementById('rec-tbody').innerHTML = (recs.reports || []).slice(0, 6).map(r => `
+          <tr>
+            <td style="font-family:var(--mono)">${r.report_date}</td>
+            <td style="font-family:var(--mono)">${r.total_requests}</td>
+            <td style="font-family:var(--mono)">$${r.downstream_billed_usd.toFixed(4)}</td>
+            <td style="font-family:var(--mono)">$${r.upstream_estimated_usd.toFixed(4)}</td>
+            <td style="font-family:var(--mono);color:${r.gross_profit_usd >= 0 ? 'var(--good)' : 'var(--bad)'}">$${r.gross_profit_usd.toFixed(4)}</td>
+            <td><span class="badge ${r.status === 'OK' ? 'b-good' : 'b-warn'}">${r.status}</span></td>
+          </tr>`).join('') || `<tr><td colspan="6" style="text-align:center;color:var(--ink-3);padding:18px">点击右上角可立即生成对账单</td></tr>`;
+
+        document.getElementById('keys-tbody').innerHTML = (ks.keys || []).map(k => `
+          <tr>
+            <td><b style="font-family:var(--mono)">${k.key_prefix}…</b><div style="font-size:11px;color:var(--ink-2)">${k.label || '—'}</div></td>
+            <td style="font-size:11.5px">${k.owner_email || '—'}<div style="font-family:var(--mono);font-size:10.5px;color:var(--ink-3)">${k.order_no || ''}</div></td>
+            <td style="font-family:var(--mono);font-size:11.5px">${k.group_slug || 'default'}</td>
+            <td style="font-family:var(--mono)">$${k.remaining_usd.toFixed(2)} <span style="color:var(--ink-3)">/ $${k.credit_limit_usd.toFixed(2)}</span></td>
+            <td><span class="badge ${k.status === 'ACTIVE' ? 'b-good' : k.status === 'FROZEN_RISK' ? 'b-warn' : 'b-bad'}">${k.status}</span></td>
+            <td style="display:flex;gap:6px;flex-wrap:wrap">
+              <button class="btn" onclick="topupKey(${k.id})">+续充</button>
+              ${k.status === 'FROZEN_RISK' ? `<button class="btn" onclick="unfreezeKey(${k.id})">解冻</button>` : ''}
+              ${k.status !== 'REVOKED' ? `<button class="btn btn-danger" onclick="revokeKey(${k.id})">吊销</button>` : ''}
+            </td>
+          </tr>`).join('') || `<tr><td colspan="6" style="text-align:center;color:var(--ink-3);padding:24px">暂无密钥</td></tr>`;
+      } catch (err) { toast(err.message); }
+    }
+
+    async function createChannel(e) {
+      e.preventDefault();
+      try {
+        const authType = document.getElementById('ch-auth').value;
+        const secret = document.getElementById('ch-key').value.trim();
+        await api('/api/v1/admin/relay/channels', {
+          method: 'POST',
+          body: JSON.stringify({
+            name: document.getElementById('ch-name').value.trim(),
+            protocol: document.getElementById('ch-proto').value,
+            auth_type: authType,
+            base_url: document.getElementById('ch-base').value.trim(),
+            api_key: authType === 'api_key' ? secret : '',
+            credentials: authType !== 'api_key' && secret ? { access_token: secret } : {},
+            group_slug: document.getElementById('ch-group').value.trim() || 'default',
+            priority: Number(document.getElementById('ch-prio').value) || 10,
+            max_concurrency: Number(document.getElementById('ch-conc').value) || 20,
+            proxy_url: document.getElementById('ch-proxy').value.trim(),
+            first_byte_timeout_sec: Number(document.getElementById('ch-ttft-to').value) || 15,
+            cost_multiplier: Number(document.getElementById('ch-mult').value) || 1.0
+          })
+        });
+        document.getElementById('ch-name').value = '';
+        document.getElementById('ch-key').value = '';
+        toast('渠道已加密保存并上线');
+        loadAll();
+      } catch (err) { toast(err.message); }
+    }
+
+    async function probeCh(id) {
+      const r = await api(`/api/v1/admin/relay/channels/${id}/test`, { method: 'POST' });
+      toast(r.ok ? `渠道 #${id} 探活正常 (${r.latency_ms} ms)` : `探活异常: ${r.detail || r.status_code}`);
+    }
+    async function resetCh(id) { await api(`/api/v1/admin/relay/channels/${id}/reset-circuit`, { method: 'POST' }); toast('已解除熔断'); loadAll(); }
+    async function delCh(id) { if (!confirm(`确认删除渠道 #${id}？`)) return; await api(`/api/v1/admin/relay/channels/${id}`, { method: 'DELETE' }); loadAll(); }
+    async function runPatrolNow() { const r = await api('/api/v1/admin/relay/patrol/run', { method: 'POST' }); toast(`巡检完成：检查 ${r.checked || 0} 条渠道`); loadAll(); }
+
+    async function saveGroup(e) {
+      e.preventDefault();
+      await api('/api/v1/admin/relay/groups', {
+        method: 'POST',
+        body: JSON.stringify({
+          slug: document.getElementById('grp-slug').value.trim(),
+          name: document.getElementById('grp-name').value.trim(),
+          price_multiplier: Number(document.getElementById('grp-mult').value) || 1.0,
+          rpm_limit: Number(document.getElementById('grp-rpm').value) || 600,
+          tpm_limit: Number(document.getElementById('grp-tpm').value) || 1000000,
+          fallback_group: document.getElementById('grp-fb').value.trim() || null
+        })
+      });
+      toast('分组策略已更新'); loadAll();
+    }
+
+    async function mintKey(e) {
+      e.preventDefault();
+      const r = await api('/api/v1/admin/relay/keys', {
+        method: 'POST',
+        body: JSON.stringify({
+          label: document.getElementById('k-label').value.trim() || 'Admin Issued',
+          owner_email: document.getElementById('k-email').value.trim(),
+          credit_limit_usd: Number(document.getElementById('k-usd').value) || 20,
+          group_slug: document.getElementById('k-grp').value.trim()
+        })
+      });
+      const box = document.getElementById('minted-reveal');
+      box.textContent = '已签发（仅展示一次，点击复制）：' + r.plaintext_key;
+      box.onclick = () => { navigator.clipboard.writeText(r.plaintext_key); toast('已复制密钥'); };
+      box.classList.remove('hidden');
+      loadAll();
+    }
+
+    async function topupKey(id) { const v = prompt('追加额度 ($ USD):', '20'); if (!v || Number(v) <= 0) return; await api(`/api/v1/admin/relay/keys/${id}/topup`, { method: 'POST', body: JSON.stringify({ add_usd: Number(v) }) }); toast('续充成功'); loadAll(); }
+    async function unfreezeKey(id) { await api(`/api/v1/admin/relay/keys/${id}/unfreeze`, { method: 'POST' }); toast('密钥已解冻恢复'); loadAll(); }
+    async function revokeKey(id) { if (!confirm('确认立即吊销该密钥？')) return; await api(`/api/v1/admin/relay/keys/${id}/revoke`, { method: 'POST' }); toast('密钥已吊销'); loadAll(); }
+    async function saveRisk() {
+      await api('/api/v1/admin/relay/risk-policy', {
+        method: 'POST',
+        body: JSON.stringify({
+          spend_5m_usd: Number(document.getElementById('rk-5m').value) || 25,
+          spend_1h_usd: Number(document.getElementById('rk-1h').value) || 100,
+          auto_freeze_enabled: document.getElementById('rk-freeze').checked
+        })
+      });
+      toast('风控阈值已更新');
+    }
+    async function runReconcileNow() { await api('/api/v1/admin/relay/reconcile/run', { method: 'POST', body: '{}' }); toast('今日财务对账单已生成'); loadAll(); }
+
+    if (TOKEN) loadAll(); else showAuth();
+  </script>
+</body>
+</html>

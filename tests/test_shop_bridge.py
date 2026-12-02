@@ -117,5 +117,21 @@ def test_bridge_auto_topup_vs_new_key_and_sso(client: TestClient) -> None:
         assert claims is not None
         assert claims["sub"] == email
         assert claims["role"] == "user"
+
+        # 6. Mint admin SSO ticket and verify standalone /admin console + /logs API
+        r_adm_sso = client.post("/internal/sso/mint-admin-ticket", headers=headers)
+        assert r_adm_sso.status_code == 200
+        adm_sso = r_adm_sso.json()
+        assert "/admin#admin_token=" in adm_sso["url"]
+        adm_claims = decode_jwt(adm_sso["token"])
+        assert adm_claims is not None and adm_claims["role"] == "admin"
+
+        r_adm_html = client.get("/admin")
+        assert r_adm_html.status_code == 200
+        assert "AI 网关独占控制面" in r_adm_html.text
+
+        r_logs = client.get("/api/v1/admin/relay/logs", headers={"Authorization": f"Bearer {adm_sso['token']}"})
+        assert r_logs.status_code == 200
+        assert "logs" in r_logs.json()
     finally:
         settings.relay_internal_secret = orig_secret

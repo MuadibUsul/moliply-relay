@@ -30,6 +30,7 @@ from app.models import RelayApiKey, RelayChannel, RelayUsageLog, utcnow
 
 BASE_DIR = Path(__file__).resolve().parents[1]
 PORTAL_HTML = Path(__file__).with_name("portal.html")
+ADMIN_HTML = Path(__file__).with_name("admin.html")
 STATIC_DIR = BASE_DIR / "static"
 
 _RETRYABLE = frozenset({429, 500, 502, 503, 504, 529})
@@ -436,6 +437,11 @@ async def _proxy(request: Request, db: Session, *, protocol: str, path: str, mod
 @app.get("/docs", response_class=HTMLResponse)
 async def home() -> HTMLResponse:
     return HTMLResponse(PORTAL_HTML.read_text(encoding="utf-8"))
+
+
+@app.get("/admin", response_class=HTMLResponse)
+async def admin_console() -> HTMLResponse:
+    return HTMLResponse(ADMIN_HTML.read_text(encoding="utf-8"))
 
 
 @app.get("/healthz")

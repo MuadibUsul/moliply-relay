@@ -402,6 +402,34 @@ def revoke(key_id: int, db: Session = Depends(get_db)) -> dict[str, Any]:
     return {"revoked": key_id}
 
 
+@admin_router.get("/logs")
+def list_recent_logs(limit: int = Query(default=40, ge=1, le=200), db: Session = Depends(get_db)) -> dict[str, Any]:
+    rows = db.query(RelayUsageLog).order_by(RelayUsageLog.id.desc()).limit(limit).all()
+    return {
+        "logs": [
+            {
+                "id": r.id,
+                "api_key_id": r.api_key_id,
+                "channel_id": r.channel_id,
+                "group_slug": r.group_slug or "default",
+                "protocol": r.protocol,
+                "model": r.model,
+                "is_stream": r.is_stream,
+                "status_code": r.status_code,
+                "input_tokens": r.input_tokens,
+                "output_tokens": r.output_tokens,
+                "cache_read_tokens": r.cache_read_tokens,
+                "cost_usd": float(r.cost_usd),
+                "upstream_cost_usd": float(r.upstream_cost_usd),
+                "ttft_ms": r.ttft_ms,
+                "billing_source": r.billing_source or "upstream_exact",
+                "created_at": r.created_at.isoformat() + "Z",
+            }
+            for r in rows
+        ]
+    }
+
+
 # --- Storefront Bridge (moliply.shop -> moliply.com) -----------------------
 
 @bridge_router.post("/keys/mint", status_code=201, dependencies=[Depends(_require_internal_secret)])
@@ -549,6 +577,14 @@ def bridge_mint_sso_ticket(body: SsoTicketRequest, db: Session = Depends(get_db)
     next_path = body.next_path if body.next_path.startswith("/") else "/workspace"
     url = f"{base}{next_path}#oauth_token={quote(jwt_tok)}&oauth_email={quote(user.email)}"
     return {"url": url, "token": jwt_tok, "expires_in": ttl, "email": user.email}
+
+
+@bridge_router.post("/sso/mint-admin-ticket", dependencies=[Depends(_require_internal_secret)])
+def bridge_mint_admin_sso_ticket() -> dict[str, Any]:
+    jwt_tok, ttl = create_jwt(settings.admin_username, role="admin", ttl_seconds=43200)
+    base = settings.public_base_url.rstrip("/")
+    url = f"{base}/admin#admin_token={quote(jwt_tok)}"
+    return {"url": url, "token": jwt_tok, "expires_in": ttl}
 
 
 @bridge_router.post("/keys/revoke-by-order/{order_no}", dependencies=[Depends(_require_internal_secret)])
