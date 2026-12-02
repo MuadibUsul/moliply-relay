@@ -3,10 +3,10 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>MOLIPLY — Multi-Model AI API Gateway &amp; Model Plaza</title>
+  <title>MOLIPLY — Multi-Model AI API Gateway &amp; Workspace</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@500;600;700&family=Outfit:wght@300;400;500;600&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600&family=Outfit:wght@300;400;500;600&display=swap" rel="stylesheet" />
   <style>
     /* ======================== SUNLIT SHALLOW-WATER ICE-BLUE × SOLAIS DESIGN SYSTEM ======================== */
     :root {
@@ -147,6 +147,9 @@
       letter-spacing: -0.015em;
       font-weight: 500;
     }
+    html[lang="zh-CN"] .page-title { font-weight: 600; letter-spacing: 0.015em; line-height: 1.12; }
+    html[lang="zh-CN"] .section-title { font-weight: 600; letter-spacing: 0.01em; line-height: 1.15; }
+    html[lang="zh-CN"] .card-title { font-weight: 600; letter-spacing: 0.005em; line-height: 1.22; }
     .figure-lg {
       font-family: var(--font-display);
       font-size: clamp(58px, 6.6vw, 96px);
@@ -756,24 +759,24 @@
     </div>
   </header>
 
-  <!-- ======================== VIEW 1: CURATED SUNLIT SHALLOW-WATER LANDING (/) ======================== -->
+  <!-- ======================== VIEW 1: 1:1 SOLAIS.AI LANDING ======================== -->
   <main id="view-landing">
     <section class="hero-wrap">
       <canvas id="caustics-canvas"></canvas>
 
       <div class="hero-copy">
-        <span class="pill-tag label-mono reveal-blur" id="hero-pill" style="color:inherit;margin-bottom:22px;background:rgba(255,255,255,0.28)">NEXT-GEN FRONTIER GATEWAY · ZERO MUTATION</span>
+        <span class="pill-tag label-mono reveal-blur" id="hero-pill" style="color:inherit;margin-bottom:22px;background:rgba(255,255,255,0.28)">MULTI-MODEL API GATEWAY · ZERO MUTATION</span>
         <h1 class="page-title reveal-blur reveal-d1" id="hero-title">The future is multi-model</h1>
-        <p class="lead reveal-blur reveal-d2" id="hero-sub">One crystalline, zero-mutation gateway for Claude 5.5, GPT-6.2, Gemini 4, DeepSeek V4, and Grok 4.7 — with 0.1× Prompt Caching and 11ms failover.</p>
+        <p class="lead reveal-blur reveal-d2" id="hero-sub">Run every AI workload on one neutral, zero-mutation gateway — native Anthropic, OpenAI, and Gemini pass-through with 0.1× Prompt Caching and automatic failover.</p>
         <div class="hero-ctas reveal-blur reveal-d3">
           <button class="btn-main" onclick="openQuickKeyFlow()"><span id="hero-cta-1">Get API key</span><span class="go">→</span></button>
-          <button class="btn-line" onclick="switchView('models')"><span id="hero-cta-plaza">Explore Model Plaza</span><span class="go">→</span></button>
-          <button class="btn-line" onclick="openCheckoutModal(20)"><span id="hero-cta-2">Top up</span></button>
+          <button class="btn-line" onclick="openCheckoutModal(20)"><span id="hero-cta-2">Top up credits</span></button>
+          <button class="btn-line" onclick="openCmdModal()"><span>⌘K</span></button>
         </div>
-        <div class="label-mono" id="hero-caption" style="color:inherit;opacity:.68">CLAUDE CODE · CURSOR · OPENAI SDK · ANTHROPIC SDK · GEMINI /V1BETA</div>
+        <div class="label-mono" id="hero-caption" style="color:inherit;opacity:.68">DROP-IN FOR CLAUDE CODE · CURSOR · OPENAI SDK · ANTHROPIC SDK</div>
       </div>
 
-      <!-- Embedded Frosted Lagoon Interactive App Card -->
+      <!-- Embedded Interactive Solais App Demo Card -->
       <div class="hero-app-shell">
         <div class="app-topbar">
           <div style="display:flex;align-items:center;gap:10px">
@@ -781,14 +784,14 @@
             <span class="pill-tag label-mono" style="font-size:11px;color:var(--ink)">api.moliply.com</span>
           </div>
           <div style="display:flex;align-items:center;gap:12px">
-            <span class="label-mono" id="demo-status-lbl">28+ FRONTIER ENGINES · 99.96% SLA</span>
+            <span class="label-mono" id="demo-status-lbl">LIVE BENCHMARK · 99.96% SLA</span>
             <button class="menu-pill" style="padding:5px 12px;font-size:12.5px" onclick="replayHeroMeters()" id="demo-replay-btn">↻ Replay</button>
           </div>
         </div>
 
         <div class="app-tabs">
           <button class="app-tab active" onclick="setHeroDemoTab('overview', this)" id="htab-1">Overview</button>
-          <button class="app-tab" onclick="setHeroDemoTab('models', this)" id="htab-2">2026 Flagships</button>
+          <button class="app-tab" onclick="setHeroDemoTab('models', this)" id="htab-2">By AI model</button>
           <button class="app-tab" onclick="setHeroDemoTab('caching', this)" id="htab-3">Prompt Caching</button>
           <button class="app-tab" onclick="setHeroDemoTab('failover', this)" id="htab-4">Auto-Failover</button>
         </div>
@@ -803,9 +806,9 @@
             <div style="margin-top:24px;padding-top:16px;border-top:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:8px">
               <span class="label-mono" id="mint-sdk-lbl">SELECT CLIENT</span>
               <select class="field" id="hero-sdk-select" style="width:auto;min-width:190px;white-space:nowrap;padding:6px 12px;background:rgba(255,255,255,0.72);color:#062338;font-size:13.5px" onchange="updateHeroSdkCmd()">
-                <option value="claude">Claude Code (Opus 5.5)</option>
-                <option value="openai">OpenAI SDK (GPT-6.2)</option>
-                <option value="gemini">Google Gemini 4</option>
+                <option value="claude">Claude Code CLI</option>
+                <option value="openai">OpenAI Python / Node SDK</option>
+                <option value="gemini">Google Gemini /v1beta</option>
               </select>
             </div>
           </div>
@@ -813,7 +816,7 @@
           <div style="display:flex;flex-direction:column;justify-content:space-between;min-width:0">
             <div id="hero-meters-box"></div>
             <div class="sdk-strip">
-              <code id="hero-sdk-cmd">ANTHROPIC_BASE_URL=https://api.moliply.com ANTHROPIC_MODEL=claude-sonnet-5-5 claude</code>
+              <code id="hero-sdk-cmd">ANTHROPIC_BASE_URL=https://api.moliply.com ANTHROPIC_API_KEY=sk-moli-... claude</code>
               <button class="btn-main" style="padding:7px 14px;font-size:12.5px" onclick="copyHeroSdkCmd()" id="hero-copy-btn">Copy →</button>
             </div>
           </div>
@@ -821,7 +824,7 @@
       </div>
 
       <div class="hero-marquee-wrap">
-        <div class="label-mono" style="color:rgba(240,250,255,0.68)" id="marquee-label">LATEST GENERATION FLAGSHIPS ON ONE KEY</div>
+        <div class="label-mono" style="color:rgba(240,250,255,0.68)" id="marquee-label">ONE KEY ACROSS EVERY FRONTIER ENGINE</div>
         <div class="marquee-mask">
           <div class="marquee-track">
             <span>Claude Opus 5.5</span><i>✳</i><span>GPT-6.2 Astra</span><i>✳</i><span>Gemini 4 Carbon</span><i>✳</i><span>DeepSeek V4 Pro</span><i>✳</i><span>Grok 4.7</span><i>✳</i><span>Kimi K3.1 Pro</span><i>✳</i><span>Qwen4 Max</span><i>✳</i><span>GLM-5.4</span><i>✳</i>
@@ -833,13 +836,13 @@
 
     <!-- SECTION 1: EDITORIAL STATEMENT + COST SIMULATOR -->
     <section class="sec container" style="text-align:center">
-      <p style="font-family:var(--font-display);font-size:clamp(30px,4vw,56px);line-height:1.12;letter-spacing:-0.02em;max-width:26ch;margin:0 auto 54px" id="ed-statement">
-        Clear as shallow water: zero schema translation, zero hidden markup, and every 2026 flagship on one balance.
+      <p style="font-family:var(--font-display);font-size:clamp(30px,4vw,56px);line-height:1.15;letter-spacing:-0.015em;max-width:26ch;margin:0 auto 54px" id="ed-statement">
+        Stop juggling five provider billing consoles, rate-limit cliffs, and brittle schema translators.
       </p>
 
       <div class="panel-card" style="max-width:780px;margin:0 auto;text-align:left">
         <div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px;margin-bottom:18px">
-          <span class="label-mono" id="calc-kicker">INSTANT COST &amp; CACHE SIMULATOR (CLAUDE SONNET 5.5)</span>
+          <span class="label-mono" id="calc-kicker">INSTANT COST &amp; CACHE SIMULATOR</span>
           <span class="pill-tag tone-mint" id="calc-save-pill" style="border:0;font-weight:500">Save $87.75 / mo</span>
         </div>
         <div style="display:grid;grid-template-columns:1fr 1fr auto;gap:18px;align-items:end">
@@ -859,16 +862,19 @@
       </div>
     </section>
 
-    <!-- SECTION 2: CURATED FLAGSHIP SHOWCASE (5 HOUSES × LATEST 3 MODELS EACH!) -->
-    <section class="sec container" id="flagships">
+    <!-- SECTION 2: MODEL DIRECTORY (5 HOUSES × LATEST 3 FLAGSHIP MODELS ON HOME + MODEL PLAZA LINK) -->
+    <section class="sec container" id="directory">
       <div class="sec-split-head">
         <div>
-          <div class="label-mono" id="dir-kicker" style="margin-bottom:10px">CURATED FLAGSHIP LINEUP</div>
-          <h2 class="section-title" id="dir-title">Top three flagships from every frontier lab</h2>
+          <div class="label-mono" id="dir-kicker" style="margin-bottom:10px">MODEL DIRECTORY</div>
+          <h2 class="section-title" id="dir-title">Every frontier model, side by side</h2>
         </div>
         <div>
-          <p class="lead" id="dir-sub" style="margin-bottom:18px">Only the latest three flagship tiers per lab on the front page. Explore all 28+ models — including Qwen4, Kimi K3.1, GLM-5.4, and specialized checkpoints — in the Model Plaza.</p>
-          <button class="btn-main" onclick="switchView('models')"><span id="dir-cta">Enter Model Plaza (28+ Models)</span><span class="go">→</span></button>
+          <p class="lead" id="dir-sub" style="margin-bottom:18px">Transparent per-million token pricing across all 28+ models — inspect raw specs or browse visual family editions.</p>
+          <div style="display:flex;gap:10px;flex-wrap:wrap">
+            <button class="btn-main" onclick="switchView('models')"><span id="dir-cta-plaza">Model Plaza</span><span class="go">→</span></button>
+            <button class="btn-line" onclick="switchView('workspace');setWsTab('playground')"><span id="dir-cta">Test in Playground</span><span class="go">→</span></button>
+          </div>
         </div>
       </div>
 
@@ -882,7 +888,7 @@
           <div class="label-mono" id="qa-kicker" style="margin-bottom:10px">INTERACTIVE ROUTING TRACE</div>
           <h2 class="section-title" id="qa-title">Ask any model, inspect every hop</h2>
         </div>
-        <div><p class="lead" id="qa-sub">See how MOLIPLY dispatches Claude 5.5, GPT-6.2, and Gemini 4 requests with sticky cache affinity and 11ms failover.</p></div>
+        <div><p class="lead" id="qa-sub">See how MOLIPLY dispatches requests with sticky cache affinity, zero payload mutation, and atomic token settlement.</p></div>
       </div>
 
       <div class="panel-card tone-inverse">
@@ -891,7 +897,7 @@
             <span class="pill-tag">api.moliply.com</span>
             <span class="label-mono" id="qa-trace-id">X-REQUEST-ID · req_9f8a21c4</span>
           </div>
-          <span class="label-mono" style="color:#7DD3FC">● 200 OK · 158ms TTFT</span>
+          <span class="label-mono" style="color:#7DD3FC">● 200 OK · 168ms TTFT</span>
         </div>
 
         <div style="padding:26px 0;display:flex;flex-direction:column;gap:18px">
@@ -902,9 +908,9 @@
 
         <div style="padding-top:18px;border-top:1px solid var(--line);display:flex;align-items:center;gap:8px;flex-wrap:wrap">
           <span class="label-mono" style="margin-right:6px" id="qa-try-lbl">TRY SCENARIO</span>
-          <button class="menu-pill qa-pill" style="border-color:var(--line);font-size:13px" onclick="setQaDemo(0)" id="qa-p0">Claude Sonnet 5.5 + 0.1× Cache</button>
-          <button class="menu-pill qa-pill" style="border-color:var(--line);font-size:13px" onclick="setQaDemo(1)" id="qa-p1">GPT-6.2 Astra 429 Failover</button>
-          <button class="menu-pill qa-pill" style="border-color:var(--line);font-size:13px" onclick="setQaDemo(2)" id="qa-p2">Gemini 4 Carbon 2M Context</button>
+          <button class="menu-pill qa-pill" style="border-color:var(--line);font-size:13px" onclick="setQaDemo(0)" id="qa-p0">Claude Code + 0.1× Cache</button>
+          <button class="menu-pill qa-pill" style="border-color:var(--line);font-size:13px" onclick="setQaDemo(1)" id="qa-p1">429 Auto-Failover (11ms)</button>
+          <button class="menu-pill qa-pill" style="border-color:var(--line);font-size:13px" onclick="setQaDemo(2)" id="qa-p2">Gemini 4 2M Context</button>
         </div>
       </div>
     </section>
@@ -949,7 +955,7 @@
           <h2 class="section-title" id="faq-title" style="margin-bottom:22px">Questions, answered</h2>
           <div style="display:flex;gap:10px;flex-wrap:wrap">
             <button class="btn-main" onclick="switchView('workspace')"><span id="faq-cta-1">Open Workspace</span><span class="go">→</span></button>
-            <button class="btn-line" onclick="switchView('models')"><span id="faq-cta-2">Model Plaza</span></button>
+            <button class="btn-line" onclick="openCheckoutModal(20)"><span id="faq-cta-2">Top up credits</span></button>
           </div>
         </div>
         <div id="faq-list"></div>
@@ -960,9 +966,9 @@
     <section class="container" style="padding-bottom:28px">
       <div class="closing-banner">
         <div class="closing-copy">
-          <div class="label-mono" style="color:#7DD3FC;margin-bottom:12px" id="cl-kicker">READY TO DIVE IN</div>
-          <h2 class="section-title" style="color:#F0FAFF;margin-bottom:16px" id="cl-title">One key. Every 2026 flagship.</h2>
-          <p style="font-size:17px;color:rgba(240,250,255,0.82);margin-bottom:28px;line-height:1.55" id="cl-sub">Mint your workspace key in seconds and run Claude 5.5, GPT-6.2, Gemini 4, DeepSeek V4, and Grok 4.7 on one unified balance.</p>
+          <div class="label-mono" style="color:#7DD3FC;margin-bottom:12px" id="cl-kicker">READY TO SHIP</div>
+          <h2 class="section-title" style="color:#F0FAFF;margin-bottom:16px" id="cl-title">One key. Every frontier model.</h2>
+          <p style="font-size:17px;color:rgba(240,250,255,0.82);margin-bottom:28px;line-height:1.55" id="cl-sub">Mint your workspace key in seconds and run Claude, GPT, Gemini, DeepSeek, and Grok on one unified balance.</p>
           <button class="btn-main" style="background:#F0FAFF;color:#062338;border-color:#F0FAFF" onclick="openQuickKeyFlow()">
             <span id="cl-cta">Get API key</span><span class="go">→</span>
           </button>
@@ -1274,16 +1280,16 @@
 
     const HERO_TABS = {
       overview: {
-        en: ['GATEWAY FIDELITY SCORE', '99.9%', 'Native pass-through preserves extended thinking, tool schemas, and cache_control headers with 0ms mutation.', [['Anthropic /v1/messages (Claude 5.5)', '100%', 100], ['OpenAI /v1/responses (GPT-6.2)', '100%', 100], ['Google /v1beta (Gemini 4)', '100%', 100], ['Prompt Cache sticky hit rate', '78%', 78]]],
-        zh: ['网关协议保真度评分', '99.9%', '零畸变原生透传完整保留自适应思考链、工具调用 Schema 与 cache_control 缓存头。', [['Anthropic /v1/messages (Claude 5.5)', '100%', 100], ['OpenAI /v1/responses (GPT-6.2)', '100%', 100], ['Google /v1beta (Gemini 4)', '100%', 100], ['Prompt Cache 黏性命中率', '78%', 78]]]
+        en: ['GATEWAY FIDELITY SCORE', '99.9%', 'Native pass-through preserves extended thinking, tool schemas, and cache_control headers with 0ms mutation.', [['Anthropic /v1/messages fidelity', '100%', 100], ['OpenAI /v1/responses & chat', '100%', 100], ['Gemini /v1beta native stream', '100%', 100], ['Prompt Cache sticky hit rate', '78%', 78]]],
+        zh: ['网关协议保真度评分', '99.9%', '零畸变原生透传完整保留 Extended Thinking、工具调用 Schema 与 cache_control 缓存头。', [['Anthropic /v1/messages 保真度', '100%', 100], ['OpenAI /v1/responses 与 chat', '100%', 100], ['Gemini /v1beta 原生流式', '100%', 100], ['Prompt Cache 黏性命中率', '78%', 78]]]
       },
       models: {
-        en: ['2026 FRONTIER ROSTER', '28+', 'Latest flagship generations on one unified key — curated top-3 on Home, full 28+ catalog in Model Plaza.', [['claude-opus-5-5 (1M agentic)', '99/100', 99], ['gpt-6.2-astra (deep research)', '98/100', 98], ['gemini-4-carbon (2M reasoning)', '97/100', 97], ['deepseek-v4-pro (value king)', '96/100', 96]]],
-        zh: ['最新一代前沿模型库', '28+', '同步更迭各家最新旗舰代数 — 首页精选各厂最新三款，模型广场开放全系 28+ 模型。', [['claude-opus-5-5（1M 编码旗舰）', '99/100', 99], ['gpt-6.2-astra（深度研究旗舰）', '98/100', 98], ['gemini-4-carbon（2M 推理旗舰）', '97/100', 97], ['deepseek-v4-pro（高性价比推理）', '96/100', 96]]]
+        en: ['ACTIVE FRONTIER ENGINES', '28+', 'Switch seamlessly across Claude 5.5, GPT-6.2, Gemini 4, DeepSeek V4, and Grok 4.7 with one key.', [['claude-sonnet-5-5 (TTFT 158ms)', '99/100', 99], ['gpt-6.2-astra (1M context)', '98/100', 98], ['gemini-4-carbon (2M multimodal)', '97/100', 97], ['deepseek-v4-pro (reasoning value)', '96/100', 96]]],
+        zh: ['在线前沿模型矩阵', '28+', '一把密钥自由切换 Claude 5.5、GPT-6.2、Gemini 4、DeepSeek V4 与 Grok 4.7。', [['claude-sonnet-5-5（首字 158ms）', '99/100', 99], ['gpt-6.2-astra（100 万上下文）', '98/100', 98], ['gemini-4-carbon（多模态旗舰）', '97/100', 97], ['deepseek-v4-pro（深度推理性价比）', '96/100', 96]]]
       },
       caching: {
-        en: ['CACHE READ DISCOUNT', '0.1×', 'Sticky session routing pins multi-turn agent loops to the same upstream channel for 90% input savings.', [['Cache read unit cost ($0.30/1M)', '-90%', 90], ['Multi-turn channel pin retention', '98.4%', 98], ['Claude Code 5.5 session savings', '76.5%', 76], ['Zero header stripping', '100%', 100]]],
-        zh: ['提示词缓存读取折扣', '0.1×', '黏性会话亲和将多轮 Agent 循环锁定至同一上游通道，输入成本直降 90%。', [['缓存读取单价 ($0.30/1M)', '立省 90%', 90], ['多轮通道亲和保持率', '98.4%', 98], ['Claude Code 5.5 综合省钱率', '76.5%', 76], ['缓存控制头完整保留率', '100%', 100]]]
+        en: ['CACHE READ DISCOUNT', '0.1×', 'Sticky session routing pins multi-turn agent loops to the same upstream channel for 90% input savings.', [['Cache read unit cost ($0.30/1M)', '-90%', 90], ['Multi-turn channel pin retention', '98.4%', 98], ['Claude Code session savings', '74.2%', 74], ['Zero header stripping', '100%', 100]]],
+        zh: ['提示词缓存读取折扣', '0.1×', '黏性会话亲和将多轮 Agent 循环锁定至同一上游通道，输入成本直降 90%。', [['缓存读取单价 ($0.30/1M)', '立省 90%', 90], ['多轮通道亲和保持率', '98.4%', 98], ['Claude Code 实测综合省钱率', '74.2%', 74], ['缓存控制头完整保留率', '100%', 100]]]
       },
       failover: {
         en: ['CROSS-POOL REROUTE', '11ms', 'Automatic 3-hop failover across Official API pools, CCE OAuth pools, and BYOK credentials on 429/529.', [['Official Direct Pool health', '99.9%', 99], ['CCE OAuth Pool single-flight', '99.8%', 99], ['429/529 transparent recovery', '100%', 100], ['Atomic credit settlement', '100%', 100]]],
@@ -1293,31 +1299,31 @@
 
     const QA_SCENARIOS = {
       en: [
-        ['POST /v1/messages · model="claude-sonnet-5-5" · 64,000 cached tokens + 1,400 new tokens', ['✓ Native 1M Anthropic header intact', '✓ Sticky channel #02 hit', '✓ 64K billed at $0.30/1M (0.1×)'], 'Routed directly to Anthropic channel #02 with zero JSON mutation. 64,000 prompt-cached tokens settled at $0.0192 instead of $0.1920 — saving 90% on context overhead while streaming first token in 158ms.'],
-        ['POST /v1/responses · model="gpt-6.2-astra" · upstream channel #01 returned HTTP 429', ['✓ Circuit breaker tripped #01', '✓ Rerouted to Pool #02 in 11ms', '✓ Zero client error surfaced'], 'Channel #01 hit burst RPM ceiling; MOLIPLY transparently retried GPT-6.2 Astra on healthy Channel #02 within 11ms. Your agent received a clean 200 SSE stream without interruption.'],
-        ['POST /v1beta/models/gemini-4-carbon:streamGenerateContent · 1,200,000 context tokens', ['✓ Native /v1beta pass-through', '✓ Zero OpenAI-adapter loss', '✓ 2M window intact'], 'Forwarded natively to Google /v1beta endpoint without lossy format translation. Full 1.2M multimodal payload streamed cleanly with exact post-stream token accounting.']
+        ['POST /v1/messages · model="claude-sonnet-5-5" · 48,000 cached tokens + 1,200 new tokens', ['✓ Native Anthropic header preserved', '✓ Sticky channel #02 hit', '✓ 48K billed at $0.30/1M (0.1×)'], 'Routed directly to Anthropic channel #02 with zero JSON mutation. 48,000 prompt-cached tokens settled at $0.0144 instead of $0.1440 — saving 90% on context overhead while streaming first token in 168ms.'],
+        ['POST /v1/chat/completions · upstream channel #01 returned HTTP 429 Rate Limit', ['✓ Circuit breaker tripped #01', '✓ Rerouted to Pool #02 in 11ms', '✓ Zero client error surfaced'], 'Channel #01 hit burst RPM ceiling; MOLIPLY transparently retried on healthy Channel #02 within 11ms using single-flight credential resolution. Your application received a clean 200 SSE stream without interruption.'],
+        ['POST /v1beta/models/gemini-4-carbon:streamGenerateContent · 420,000 context tokens', ['✓ Native /v1beta pass-through', '✓ Zero OpenAI-adapter loss', '✓ Atomic stream settlement'], 'Forwarded natively to Google /v1beta endpoint without lossy format translation. Full 420K multimodal payload streamed cleanly with exact post-stream token accounting.']
       ],
       zh: [
-        ['POST /v1/messages · model="claude-sonnet-5-5" · 64,000 缓存 Token + 1,400 新增 Token', ['✓ 原生 1M Anthropic 头零修改', '✓ 命中黏性通道 #02', '✓ 64K 缓存按 $0.30/1M (0.1×) 结算'], '零 JSON 畸变直达上游通道 #02。64,000 个缓存上下文仅扣费 $0.0192（原价 $0.1920，立省 90%），首字流式响应耗时 158ms。'],
-        ['POST /v1/responses · model="gpt-6.2-astra" · 上游通道 #01 返回 HTTP 429 突发限流', ['✓ 熔断器瞬时隔离 #01', '✓ 11ms 无感切流至备用池 #02', '✓ 客户端零报错无感续传'], '通道 #01 触发突发速率限制；MOLIPLY 在 11ms 内将 GPT-6.2 Astra 自动切换至健康通道 #02 完成重试，业务端收到完整 200 SSE 流。'],
-        ['POST /v1beta/models/gemini-4-carbon:streamGenerateContent · 1,200,000 超长上下文', ['✓ 原生 /v1beta 协议直通', '✓ 拒绝有损格式转换', '✓ 200 万窗口完整保留'], '原样直连 Google /v1beta 原生端点，避免传统中转站转译造成的字段丢失，120 万 Token 超长上下文高速流式返回并精确核算。']
+        ['POST /v1/messages · model="claude-sonnet-5-5" · 48,000 缓存 Token + 1,200 新增 Token', ['✓ 原生 Anthropic 请求头零修改', '✓ 命中黏性通道 #02', '✓ 48K 缓存按 $0.30/1M (0.1×) 结算'], '零 JSON 畸变直达上游通道 #02。48,000 个缓存上下文仅扣费 $0.0144（原价 $0.1440，立省 90%），首字流式响应耗时 168ms。'],
+        ['POST /v1/chat/completions · 上游通道 #01 返回 HTTP 429 突发限流', ['✓ 熔断器瞬时隔离 #01', '✓ 11ms 无感切流至备用池 #02', '✓ 客户端零报错无感续传'], '通道 #01 触发上游突发速率限制；MOLIPLY 在 11ms 内自动切换至健康通道 #02 完成重试，业务端收到完整 200 SSE 流，零中断感知。'],
+        ['POST /v1beta/models/gemini-4-carbon:streamGenerateContent · 420,000 超长上下文', ['✓ 原生 /v1beta 协议直通', '✓ 拒绝有损格式转换', '✓ 流结束后原子精确结算'], '原样直连 Google /v1beta 原生端点，避免传统中转站转译造成的字段丢失，42 万 Token 超长上下文高速流式返回并精确核算。']
       ]
     };
 
     const BENTO_I18N = {
       en: [
-        ['tone-olive', 'SCHEMA MUTATION', '0 ms', 'RAW PASS-THROUGH', 'Payloads reach Anthropic, OpenAI, and Google untouched — adaptive thinking and tool calls never break.'],
-        ['tone-lilac', 'PROMPT CACHING', '0.1×', '90% INPUT SAVINGS', 'Sticky session routing maximizes cache hits on Claude Code 5.5, Cursor, and long-horizon agents.'],
+        ['tone-olive', 'SCHEMA MUTATION', '0 ms', 'RAW PASS-THROUGH', 'Payloads reach Anthropic, OpenAI, and Gemini untouched — thinking blocks and tool calls never break.'],
+        ['tone-lilac', 'PROMPT CACHING', '0.1×', '90% INPUT SAVINGS', 'Sticky session routing maximizes cache hits on Claude Code, Cursor, and long-horizon agents.'],
         ['panel-card', 'AUTO-FAILOVER', '11 ms', '3-HOP RECOVERY', 'Instant retry across Official API keys, CCE OAuth pools, and BYOK credentials on 429 or 529.'],
-        ['panel-card', 'MODEL PLAZA', '28+', '2026 FLAGSHIPS', 'Claude 5.5, GPT-6.2, Gemini 4, DeepSeek V4, Grok 4.7, Kimi K3.1, Qwen4 Max, and GLM-5.4.'],
+        ['panel-card', 'FRONTIER ROSTER', '28+', 'UNIFIED CATALOG', 'Claude 5.5, GPT-6.2, Gemini 4, DeepSeek V4, Grok 4.7, Kimi K3.1, Qwen4 Max, and GLM-5.4.'],
         ['tone-mint', 'OBSERVABILITY', '100%', 'TOKEN TRANSPARENCY', 'Real-time spend, TTFT latency, blended $/1M, X-Request-Id headers, and Prometheus /metrics.'],
         ['tone-flame', 'IN-SITE BILLING', '4 Rails', 'INSTANT TOP-UP', 'Pay natively inside moliply.com via WeChat Pay, Alipay, International Bank Cards (USD), or USDT.']
       ],
       zh: [
-        ['tone-olive', '协议零畸变', '0 ms', 'RAW 原生直通', 'Anthropic / OpenAI / Gemini 请求体原封不动直达上游，自适应思考与工具调用永不丢字段。'],
-        ['tone-lilac', '提示词缓存折扣', '0.1×', '立省 90% 输入成本', '黏性会话路由将多轮对话锁定同一上游，最大化 Claude 5.5 与 GPT-6.2 缓存命中率。'],
+        ['tone-olive', '协议零畸变', '0 ms', 'RAW 原生直通', 'Anthropic / OpenAI / Gemini 请求体原封不动直达上游，深度思考与工具调用永不丢字段。'],
+        ['tone-lilac', '提示词缓存折扣', '0.1×', '立省 90% 输入成本', '黏性会话路由将多轮对话锁定同一上游，最大化 Claude Code 与 Cursor 缓存命中率。'],
         ['panel-card', '跨池自动容灾', '11 ms', '3 跳无感切流', '遇 429 / 529 瞬时在官方直连池、CCE OAuth 池与 BYOK 间自动切换，业务零中断。'],
-        ['panel-card', '独立模型广场', '28+', '全系最新旗舰', '首页精选各厂最新三款，模型广场囊括 Claude 5.5、GPT-6.2、Gemini 4、DeepSeek V4、Grok 4.7、Kimi K3.1、Qwen4 与 GLM-5.4。'],
+        ['panel-card', '前沿模型覆盖', '28+', '一把密钥全通', '囊括 Claude 5.5、GPT-6.2、Gemini 4、DeepSeek V4、Grok 4.7、Kimi K3.1、Qwen4 与 GLM-5.4。'],
         ['tone-mint', '全链路可观测', '100%', '账单毫厘透明', '实时统计消费、TTFT 首字延迟、综合 $/1M 单价，支持子 Key 拆分与 Prometheus 指标。'],
         ['tone-flame', '站内四通道收款', '4 Rails', '秒级自动入账', '站内原生集成微信支付、支付宝、国际银行卡 (USD) 与 USDT，额度永不过期。']
       ]
@@ -1328,40 +1334,40 @@
         ['01', 'Mint your workspace key', 'Create an account in seconds and generate one or more isolated sk-moli-... keys with custom RPM caps.'],
         ['02', 'Top up via any currency rail', 'Add $5, $20, $100, or custom USD credits in-site using WeChat Pay, Alipay, Visa/Mastercard, or USDT.'],
         ['03', 'Swap one Base URL line', 'Set https://api.moliply.com in Claude Code, Cursor, or your OpenAI / Anthropic / Gemini SDK.'],
-        ['04', 'Switch freely across 28+ models', 'Call Claude Opus 5.5, GPT-6.2 Astra, or Gemini 4 Carbon and monitor live savings in Workspace.']
+        ['04', 'Monitor spend & cache savings live', 'Inspect per-model TTFT, cache hit ratio, and blended $/1M inside your MOLIPLY Workspace.']
       ],
       zh: [
         ['01', '签发工作台专属密钥', '几秒完成注册，一键生成一把或多把带独立 RPM 速率限制与额度隔离的 sk-moli-... 密钥。'],
         ['02', '站内多币种即时充值', '支持 $5 / $20 / $100 或任意自定义金额，微信、支付宝、国际银行卡 (USD) 与 USDT 秒级入账。'],
         ['03', '仅需替换一行 Base URL', '在 Claude Code、Cursor 或官方 SDK 中填入 https://api.moliply.com 即可零改代码运行。'],
-        ['04', '畅享全系 28+ 最新旗舰', '自由切换 Claude Opus 5.5、GPT-6.2 Astra 或 Gemini 4 Carbon，实时追踪缓存省钱比例。']
+        ['04', '实时洞察用量与缓存省钱率', '在控制台随时查看各模型首字延迟、0.1× 缓存命中率、综合单价与逐笔调用日志。']
       ]
     };
 
     const PRICING_I18N = {
       en: [
-        { tone: 'panel-card', pop: '', name: 'Starter', desc: 'For individual builders testing 2026 flagship models and coding agents', price: '$5', usd: 5, note: 'ONE-TIME CREDIT PACK · NEVER EXPIRES', btnCls: 'btn-line', cta: 'Top up $5', items: ['Instant sk-moli-... key issuance', 'All 28+ Model Plaza engines unlocked', '60 RPM workspace rate limit', 'Full 0.1× Prompt Caching discount', 'Live Activity & request logs'] },
-        { tone: 'tone-mint', pop: 'Most popular', name: 'Growth', desc: 'For daily Claude Code 5.5, Cursor, and production multi-agent workloads', price: '$20', usd: 20, note: 'ONE-TIME CREDIT PACK · NEVER EXPIRES', btnCls: 'btn-main', cta: 'Top up $20', items: ['Priority Official + CCE dual-pool routing', '180 RPM & unlimited sub-key splitting', '11ms automatic 429/529 failover', 'WeChat / Alipay / Card (USD) / USDT', 'Blended $/1M & cache telemetry'] },
+        { tone: 'panel-card', pop: '', name: 'Starter', desc: 'For individual builders testing multi-model workflows and coding agents', price: '$5', usd: 5, note: 'ONE-TIME CREDIT PACK · NEVER EXPIRES', btnCls: 'btn-line', cta: 'Top up $5', items: ['Instant sk-moli-... key issuance', 'All 28+ frontier models unlocked', '60 RPM workspace rate limit', 'Full 0.1× Prompt Caching discount', 'Live Activity & request logs'] },
+        { tone: 'tone-mint', pop: 'Most popular', name: 'Growth', desc: 'For daily Claude Code, Cursor, and production multi-agent workloads', price: '$20', usd: 20, note: 'ONE-TIME CREDIT PACK · NEVER EXPIRES', btnCls: 'btn-main', cta: 'Top up $20', items: ['Priority Official + CCE dual-pool routing', '180 RPM & unlimited sub-key splitting', '11ms automatic 429/529 failover', 'WeChat / Alipay / Card (USD) / USDT', 'Blended $/1M & cache telemetry'] },
         { tone: 'panel-card', pop: '', name: 'Scale & BYOK', desc: 'For engineering teams running high-concurrency pipelines and hybrid BYOK', price: '$100', usd: 100, note: 'ONE-TIME CREDIT PACK · NEVER EXPIRES', btnCls: 'btn-line', cta: 'Top up $100', items: ['Hybrid Bring Your Own Key (BYOK)', '600 RPM high-concurrency pool', 'Per-key USD guardrails & O(1) revoke', 'Prometheus /metrics & X-Request-Id', 'Priority engineering support'] }
       ],
       zh: [
-        { tone: 'panel-card', pop: '', name: 'Starter 轻量包', desc: '适合个人开发者日常体验最新一代多模型与 Agent 调试', price: '$5', usd: 5, note: '按量充值额度包 · 永不过期', btnCls: 'btn-line', cta: '站内充值 $5', items: ['即时签发 sk-moli-... 专属密钥', '模型广场全系 28+ 模型全部开放', '60 RPM 工作台并发速率上限', '完整享受 0.1× 提示词缓存折扣', '实时消费概览与请求日志'] },
-        { tone: 'tone-mint', pop: '最受欢迎', name: 'Growth 主力包', desc: '适合 Claude 5.5、GPT-6.2 重度开发与生产环境高频调用', price: '$20', usd: 20, note: '按量充值额度包 · 永不过期', btnCls: 'btn-main', cta: '站内充值 $20', items: ['官方直连 + CCE 双池高优路由', '180 RPM 并发与无限子 Key 拆分', '429/529 异常 11ms 自动跨池容灾', '支持微信 / 支付宝 / 银行卡 / USDT', '综合 $/1M 单价与缓存命中监控'] },
+        { tone: 'panel-card', pop: '', name: 'Starter 轻量包', desc: '适合个人开发者日常体验多模型编程与 Agent 调试', price: '$5', usd: 5, note: '按量充值额度包 · 永不过期', btnCls: 'btn-line', cta: '站内充值 $5', items: ['即时签发 sk-moli-... 专属密钥', '全系 28+ 前沿大模型全部开放', '60 RPM 工作台并发速率上限', '完整享受 0.1× 提示词缓存折扣', '实时消费概览与请求日志'] },
+        { tone: 'tone-mint', pop: '最受欢迎', name: 'Growth 主力包', desc: '适合 Claude Code、Cursor 重度开发与生产环境高频调用', price: '$20', usd: 20, note: '按量充值额度包 · 永不过期', btnCls: 'btn-main', cta: '站内充值 $20', items: ['官方直连 + CCE 双池高优路由', '180 RPM 并发与无限子 Key 拆分', '429/529 异常 11ms 自动跨池容灾', '支持微信 / 支付宝 / 银行卡 / USDT', '综合 $/1M 单价与缓存命中监控'] },
         { tone: 'panel-card', pop: '', name: 'Scale 团队包', desc: '适合多项目工程团队、高并发流水线与 BYOK 混合调度', price: '$100', usd: 100, note: '按量充值额度包 · 永不过期', btnCls: 'btn-line', cta: '站内充值 $100', items: ['支持 BYOK 自有上游密钥混合编排', '600 RPM 专属高并发通道池', '单 Key 美元硬上限与秒级热吊销', 'Prometheus /metrics 与链路追踪', '专属技术对接与账单支持'] }
       ]
     };
 
     const FAQS_I18N = {
       en: [
-        ['Why does the Home page show 3 models per lab while Model Plaza has 28+?', 'To keep the front page clean and focused, we curate only each major lab’s latest 3 flagship tiers on Home. Every specialized, multimodal, highspeed, and classic model lives in the dedicated Model Plaza (/models).'],
         ['How is MOLIPLY different from an OpenAI-translation proxy?', 'Traditional proxies force Anthropic and Gemini payloads through lossy OpenAI adapters. MOLIPLY forwards /v1/messages, /v1/chat/completions, /v1/responses, and /v1beta natively with zero schema mutation.'],
+        ['How does Prompt Caching save up to 90%?', 'Cache reads are billed at 0.1× standard input rates. Our router pins sessions by API key to preserve upstream cache warmth across multi-turn agent loops.'],
         ['Which payment methods work in-site?', 'WeChat Pay (CNY), Alipay (CNY), International Bank Cards / Apple Pay (USD via Stripe), and USDT (TRC20) are all built directly into moliply.com.'],
         ['Do credits expire?', 'Never. Purchased USD credits remain active in your workspace until consumed and can be split across multiple project sub-keys anytime.'],
         ['How do I configure Claude Code or Cursor?', 'Set ANTHROPIC_BASE_URL=https://api.moliply.com (or https://api.moliply.com/v1 for OpenAI-mode clients) and paste your sk-moli-... key.']
       ],
       zh: [
-        ['为什么首页每家只放三款模型，其余放在「模型广场」？', '首页聚焦各头部大厂最新一代的三大主力档位（超大杯 / 均衡杯 / 极速杯），保持界面清爽易选；而 Kimi K3.1、Qwen4、GLM-5.4、多模态及经典版本共 28+ 款模型完整收录在独立的「模型广场 (/models)」。'],
         ['MOLIPLY 与普通格式转换反代有什么本质区别？', '传统反代把所有请求强行转成 OpenAI 格式，导致思考链与缓存字段丢失。MOLIPLY 原生直通 /v1/messages、/v1/chat/completions、/v1/responses 与 /v1beta，实现零畸变透传。'],
+        ['Prompt Caching 是如何帮我省下 90% 费用的？', '缓存读取仅按输入单价的 0.1× 计费。MOLIPLY 内置黏性会话路由，将同一密钥的多轮请求稳定导向同一上游通道，最大化缓存命中。'],
         ['站内支持哪些充值方式？', '站内收银台直接支持微信支付（CNY）、支付宝（CNY）、国际银行卡 / Apple Pay（USD 美元）以及 USDT (TRC20)，支付完成自动入账。'],
         ['充值的额度会过期吗？可以拆分给团队成员吗？', '额度永不过期。您可以在控制台随时将余额拆分为多个带独立额度与 RPM 限制的子 Key，并支持一键秒级吊销。'],
         ['如何接入 Claude Code 或 Cursor？', '只需设置 ANTHROPIC_BASE_URL=https://api.moliply.com（OpenAI 协议工具填 https://api.moliply.com/v1）并填入您的 sk-moli-... 密钥即可。']
@@ -1464,8 +1470,8 @@
     function updateHeroSdkCmd() {
       const v = document.getElementById('hero-sdk-select').value;
       const cmds = {
-        claude: 'ANTHROPIC_BASE_URL=https://api.moliply.com ANTHROPIC_MODEL=claude-opus-5-5 claude',
-        openai: 'OPENAI_BASE_URL=https://api.moliply.com/v1 OPENAI_MODEL=gpt-6.2-astra python app.py',
+        claude: 'ANTHROPIC_BASE_URL=https://api.moliply.com ANTHROPIC_API_KEY=sk-moli-... claude',
+        openai: 'OPENAI_BASE_URL=https://api.moliply.com/v1 OPENAI_API_KEY=sk-moli-... python app.py',
         gemini: 'curl https://api.moliply.com/v1beta/models/gemini-4-carbon:generateContent -H "x-goog-api-key: sk-moli-..."'
       };
       document.getElementById('hero-sdk-cmd').textContent = cmds[v] || cmds.claude;
@@ -1531,14 +1537,15 @@
       const zh = STATE.lang === 'zh';
       document.getElementById('plaza-provider-pills').innerHTML = providers.map(p => {
         const cnt = p === 'all' ? STATE.models.length : STATE.models.filter(m => m.provider === p).length;
-        const lbl = p === 'all' ? (zh ? `全部 (${cnt})` : `All (${cnt})`) : `${p} (${cnt})`;
+        const suffix = STATE.models.length ? ` (${cnt})` : '';
+        const lbl = p === 'all' ? (zh ? `全部${suffix}` : `All${suffix}`) : `${p}${suffix}`;
         return `<button class="plaza-pill ${STATE.plazaProvider === p ? 'active' : ''}" onclick="setPlazaProvider('${p}')">${lbl}</button>`;
       }).join('');
 
       const q = (document.getElementById('plaza-search').value || '').toLowerCase();
       const list = STATE.models.filter(m => {
         if (STATE.plazaProvider !== 'all' && m.provider !== STATE.plazaProvider) return false;
-        if (q && !(m.model.toLowerCase().includes(q) || m.provider.toLowerCase().includes(q) || (m.description || '').toLowerCase().includes(q))) return false;
+        if (q && !(m.model.toLowerCase().includes(q) || m.provider.toLowerCase().includes(q) || (m.description || '').toLowerCase().includes(q) || (m.description_zh || '').toLowerCase().includes(q))) return false;
         return true;
       });
 
@@ -1552,7 +1559,7 @@
                 <div class="label-mono">${m.provider} · ${m.protocol} · ${Math.round((m.context_length||256000)/1000)}K</div>
               </div>
             </div>
-            <p style="font-size:13.5px;color:var(--ink-2);margin-top:12px;line-height:1.45">${m.description || ''}</p>
+            <p style="font-size:13.5px;color:var(--ink-2);margin-top:12px;line-height:1.5">${zh ? (m.description_zh || m.description || '') : (m.description || '')}</p>
           </div>
           <div>
             <div style="display:flex;justify-content:space-between;padding:10px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line);font-family:var(--mono);font-size:12px">
@@ -1561,7 +1568,7 @@
               <span style="color:var(--status-good)">CACHE $${m.cache_read_per_1m.toFixed(2)}</span>
             </div>
             <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px">
-              <button class="label-mono" style="color:var(--ink-2)" onclick="navigator.clipboard&&navigator.clipboard.writeText('${m.model}');showToast('Copied: ${m.model}')">${zh ? '复制 ID ⧉' : 'Copy ID ⧉'}</button>
+              <button style="font-family:var(--sans);font-size:12.5px;font-weight:500;letter-spacing:.01em;color:var(--ink-2)" onclick="navigator.clipboard&&navigator.clipboard.writeText('${m.model}');showToast('${zh ? '已复制模型 ID: ' : 'Copied: '}${m.model}')">${zh ? '复制 ID ⧉' : 'Copy ID ⧉'}</button>
               <button class="menu-pill" style="padding:5px 12px;font-size:12.5px" onclick="launchInPlayground('${m.model}')">${zh ? '实测 →' : 'Test →'}</button>
             </div>
           </div>
@@ -1644,41 +1651,41 @@
       const map = {
         'nav-product': ['产品能力', 'Product'], 'nav-plaza': ['模型广场', 'Model Plaza'], 'nav-how': ['网关架构', 'Architecture'],
         'nav-pricing': ['价格方案', 'Pricing'], 'nav-workspace': ['控制台', 'Workspace'], 'nav-cta-label': ['进入控制台', 'Open Workspace'],
-        'mm-1-t': ['模型广场 (28+ 模型)', 'Model Plaza (28+ Models)'], 'mm-1-d': ['完整收录 Claude 5.5、GPT-6.2、Gemini 4、DeepSeek V4、Grok 4.7、Kimi K3.1 与 GLM-5.4', 'Claude 5.5, GPT-6.2, Gemini 4, DeepSeek V4, Grok 4.7, Kimi K3.1 & GLM-5.4'],
+        'mm-1-t': ['28+ 前沿模型矩阵', '28+ Frontier Models'], 'mm-1-d': ['一网贯通 Claude、GPT、Gemini、DeepSeek、Grok、Kimi、Qwen 与 GLM', 'Anthropic, OpenAI, Gemini, DeepSeek, Grok, Kimi, Qwen & GLM'],
         'mm-2-t': ['OpenRouter 级工作台', 'Workspace Telemetry'], 'mm-2-d': ['实时洞察消费、首字延迟、缓存命中率与子 Key 拆分', 'Real-time spend, TTFT, cache hit rate & sub-key splitting'],
         'mm-3-t': ['站内四通道即时收款', 'In-Site Multi-Rail Billing'], 'mm-3-d': ['原生支持微信支付、支付宝、国际银行卡 (USD) 与 USDT', 'Instant WeChat Pay, Alipay, Bank Card (USD) & USDT top-ups'],
-        'hero-pill': ['新一代前沿多模型网关 · 零畸变原生透传', 'NEXT-GEN FRONTIER GATEWAY · ZERO MUTATION'],
-        'hero-title': ['澄澈无界的多模型网关', 'The future is multi-model'],
-        'hero-sub': ['如浅海透光般纯净零损耗 — 一把密钥原生直通 Claude 5.5、GPT-6.2、Gemini 4、DeepSeek V4 与 Grok 4.7，内置 0.1× 提示词缓存与 11ms 跨池容灾。', 'One crystalline, zero-mutation gateway for Claude 5.5, GPT-6.2, Gemini 4, DeepSeek V4, and Grok 4.7 — with 0.1× Prompt Caching and 11ms failover.'],
-        'hero-cta-1': ['获取 API Key', 'Get API key'], 'hero-cta-plaza': ['浏览模型广场 (28+)', 'Explore Model Plaza'], 'hero-cta-2': ['站内充值', 'Top up'],
-        'htab-1': ['核心概览', 'Overview'], 'htab-2': ['2026 最新旗舰', '2026 Flagships'], 'htab-3': ['提示词缓存', 'Prompt Caching'], 'htab-4': ['跨池容灾', 'Auto-Failover'],
-        'marquee-label': ['各厂最新一代旗舰模型，一把密钥全线贯通', 'LATEST GENERATION FLAGSHIPS ON ONE KEY'],
-        'ed-statement': ['澄澈如浅水仰望天光：拒绝有损协议转译、拒绝隐藏加价，让全系最新一代旗舰模型在同一余额池中自由流转。', 'Clear as shallow water: zero schema translation, zero hidden markup, and every 2026 flagship on one balance.'],
-        'calc-kicker': ['实时月成本与缓存省钱测算 (CLAUDE SONNET 5.5)', 'INSTANT COST & CACHE SIMULATOR (CLAUDE SONNET 5.5)'],
+        'hero-pill': ['多模型统一 API 网关 · 零畸变原生透传', 'MULTI-MODEL API GATEWAY · ZERO MUTATION'],
+        'hero-title': ['多模型时代的统一网关', 'The future is multi-model'],
+        'hero-sub': ['在一个中立、零畸变的统一平台上运行全部 AI 负载 — 原生透传 Anthropic、OpenAI 与 Gemini 协议，内置 0.1× 提示词缓存与自动容灾。', 'Run every AI workload on one neutral, zero-mutation gateway — native Anthropic, OpenAI, and Gemini pass-through with 0.1× Prompt Caching and automatic failover.'],
+        'hero-cta-1': ['获取 API Key', 'Get API key'], 'hero-cta-2': ['站内充值额度', 'Top up credits'],
+        'htab-1': ['核心概览', 'Overview'], 'htab-2': ['按模型表现', 'By AI model'], 'htab-3': ['提示词缓存', 'Prompt Caching'], 'htab-4': ['跨池容灾', 'Auto-Failover'],
+        'marquee-label': ['一把密钥贯通全部前沿引擎', 'ONE KEY ACROSS EVERY FRONTIER ENGINE'],
+        'ed-statement': ['告别繁琐的多厂商账单后台、突发 429 限流悬崖，以及破坏思考链与缓存头的有损格式转换。', 'Stop juggling five provider billing consoles, rate-limit cliffs, and brittle schema translators.'],
+        'calc-kicker': ['实时月成本与缓存省钱测算', 'INSTANT COST & CACHE SIMULATOR'],
         'calc-l-vol': ['月调用 Token 总量', 'Monthly Volume'], 'calc-l-hit': ['缓存命中率 (0.1×)', 'Cache Hit Rate (0.1×)'], 'calc-l-est': ['折算月成本', 'EST. MONTHLY'],
-        'dir-kicker': ['首页精选旗舰矩阵', 'CURATED FLAGSHIP LINEUP'], 'dir-title': ['五大前沿实验室，各选最新三款', 'Top three flagships from every frontier lab'],
-        'dir-sub': ['首页仅精选各头部实验室最新一代的三款主力档位；Kimi K3.1、Qwen4、GLM-5.4 等全系 28+ 模型请前往独立「模型广场」。', 'Only the latest three flagship tiers per lab on the front page. Explore all 28+ models — including Qwen4, Kimi K3.1, and GLM-5.4 — in the Model Plaza.'],
-        'dir-cta': ['进入模型广场（全部 28+ 模型）', 'Enter Model Plaza (28+ Models)'],
-        'plz-kicker': ['MOLIPLY 独立模型广场 · 8 大厂商', 'MOLIPLY MODEL PLAZA · 8 PROVIDERS'],
-        'plz-title': ['全系前沿与专精模型广场', 'Full Frontier & Specialized Directory'],
-        'plz-sub': ['完整收录 Anthropic、OpenAI、Google、DeepSeek、xAI、Qwen、Moonshot Kimi 与智谱 GLM 共 28+ 款模型，支持一键复制 ID 或直达演练场实测。', 'Browse all 28+ models across Anthropic, OpenAI, Google, DeepSeek, xAI, Qwen, Moonshot Kimi, and Zhipu GLM — click any model to copy its ID or test live.'],
-        'plz-back': ['← 返回首页', '← Home'], 'plz-get-key': ['获取 API Key', 'Get API key'],
+        'dir-kicker': ['模型费率目录', 'MODEL DIRECTORY'], 'dir-title': ['全系前沿模型，一目了然', 'Every frontier model, side by side'],
+        'dir-sub': ['全系 28+ 模型按百万 Token 透明计费 — 首页展示各家最新三款旗舰，更多模型请前往模型广场。', 'Transparent per-million token pricing across all 28+ models — latest three per lab below, or browse all in Model Plaza.'],
+        'dir-cta-plaza': ['模型广场', 'Model Plaza'], 'dir-cta': ['前往演练场实测', 'Test in Playground'],
+        'plz-kicker': ['模型费率目录 · 模型广场', 'MODEL DIRECTORY · MODEL PLAZA'],
+        'plz-title': ['全系前沿模型，一目了然', 'Every frontier model, side by side'],
+        'plz-sub': ['全系 28+ 模型按百万 Token 透明计费 — 支持按厂商筛选、搜索模型 ID 或直达演练场实测。', 'Transparent per-million token pricing across all 28+ models — filter by provider, copy model IDs, or test live.'],
+        'plz-back': ['← 返回首页', '← Back to Home'], 'plz-get-key': ['获取 API Key', 'Get API key'],
         'plz-v-cards': ['卡片视图', 'Cards'], 'plz-v-table': ['表格视图', 'Table'],
         'qa-kicker': ['全链路路由透视', 'INTERACTIVE ROUTING TRACE'], 'qa-title': ['每一次请求，清晰可溯', 'Ask any model, inspect every hop'],
-        'qa-sub': ['点击下方场景，直观查看 MOLIPLY 如何调度 Claude 5.5、GPT-6.2 与 Gemini 4 请求。', 'See how MOLIPLY dispatches Claude 5.5, GPT-6.2, and Gemini 4 requests with sticky cache affinity and 11ms failover.'],
+        'qa-sub': ['点击下方场景，直观查看 MOLIPLY 如何执行零畸变透传、黏性缓存命中与 11ms 自动容灾。', 'See how MOLIPLY dispatches requests with sticky cache affinity, zero payload mutation, and atomic token settlement.'],
         'bento-kicker': ['六大工程保障', 'ENGINEERING GUARANTEES'], 'bento-title': ['每一项指标，皆有据可依', 'Every figure, explained'],
         'bento-sub': ['支撑每一次生产级 Agent 调用的六项底层核心能力。', 'Six concrete architectural guarantees behind every request flowing through MOLIPLY.'],
         'how-kicker': ['接入流程', 'HOW IT WORKS'], 'how-title': ['30 秒完成生产接入', 'Live in under thirty seconds'],
         'how-sub': ['无需学习任何私有 SDK，只需把现有 OpenAI、Anthropic 或 Gemini 客户端指向 MOLIPLY 即可上线。', 'No proprietary SDKs to learn. Point your existing OpenAI, Anthropic, or Gemini client at MOLIPLY and ship.'],
         'how-cta': ['免费注册账户', 'Create free account'],
         'pr-kicker': ['透明定价', 'PRICING'], 'pr-title': ['适配独立开发者与工程团队', 'Plans for one developer or fifty'],
-        'pr-sub': ['站内原生支持微信支付、支付宝、国际银行卡 (USD) 与 USDT，实时自动到账，全系 28+ 模型通用。', 'Instant in-site settlement via WeChat Pay, Alipay, Bank Card (USD), or USDT. Credits never expire across all 28+ models.'],
+        'pr-sub': ['站内原生支持微信支付、支付宝、国际银行卡 (USD) 与 USDT，实时自动到账，额度永不过期。', 'Instant in-site settlement via WeChat Pay, Alipay, Bank Card (USD), or USDT. Credits never expire across all 28+ models.'],
         'faq-kicker': ['常见问题', 'FAQ'], 'faq-title': ['你想了解的细节', 'Questions, answered'],
-        'faq-cta-1': ['打开控制台', 'Open Workspace'], 'faq-cta-2': ['浏览模型广场', 'Model Plaza'],
-        'cl-kicker': ['立即潜入', 'READY TO DIVE IN'], 'cl-title': ['一把密钥，连接全系最新旗舰', 'One key. Every 2026 flagship.'],
-        'cl-sub': ['几秒内签发工作台密钥，在同一余额池上畅行调用 Claude 5.5、GPT-6.2、Gemini 4、DeepSeek V4 与 Grok 4.7。', 'Mint your workspace key in seconds and run Claude 5.5, GPT-6.2, Gemini 4, DeepSeek V4, and Grok 4.7 on one unified balance.'],
+        'faq-cta-1': ['打开控制台', 'Open Workspace'], 'faq-cta-2': ['站内充值', 'Top up credits'],
+        'cl-kicker': ['立即启程', 'READY TO SHIP'], 'cl-title': ['一把密钥，连接所有前沿智能', 'One key. Every frontier model.'],
+        'cl-sub': ['几秒内签发工作台密钥，在同一余额池上畅行调用 Claude、GPT、Gemini、DeepSeek 与 Grok。', 'Mint your workspace key in seconds and run Claude, GPT, Gemini, DeepSeek, and Grok on one unified balance.'],
         'cl-cta': ['获取 API Key', 'Get API key'],
-        'ws-back-lbl': ['← 返回首页', '← Back to Home'], 'ws-go-plaza': ['模型广场 (28+) ↗', 'Model Plaza (28+) ↗'],
+        'ws-back-lbl': ['← 返回首页', '← Back to Home'], 'ws-go-plaza': ['模型广场 ↗', 'Model Plaza ↗'],
         'ws-n-activity': ['活跃概览', 'Activity'], 'ws-n-logs': ['请求日志', 'Logs'],
         'ws-n-keys': ['密钥管理', 'Keys'], 'ws-n-billing': ['站内充值', 'Billing'], 'ws-n-guardrails': ['预算风控', 'Guardrails'],
         'ws-n-byok': ['自有密钥 BYOK', 'BYOK'], 'ws-n-routing': ['智能路由', 'Routing'], 'ws-n-presets': ['预设模板', 'Presets'],
@@ -1691,12 +1698,12 @@
         'ws-pr-h1': ['预设模板', 'Presets'], 'ws-ob-h1': ['可观测性指标', 'Observability'], 'ws-pg-h1': ['多模型在线演练场', 'Playground'], 'ws-set-h1': ['账户设置', 'Settings'],
         'pg-btn-send': ['发送', 'Send'], 'hero-copy-btn': ['复制 →', 'Copy →'], 'demo-replay-btn': ['↻ 重播', '↻ Replay'],
         'opt-30d': ['近 30 天', 'Past 30 days'], 'opt-7d': ['近 7 天', 'Past 7 days'], 'opt-24h': ['近 24 小时', 'Past 24 hours'],
-        'ws-first-desc': ['签发 sk-moli-... 密钥并站内充值额度，即可一键调用全系最新旗舰模型。', 'Mint an sk-moli-... key and top up credits in-site to call any 2026 flagship model.'],
+        'ws-first-desc': ['签发 sk-moli-... 密钥并站内充值额度，即可一键调用全系前沿模型。', 'Mint an sk-moli-... key and top up credits in-site to call any frontier model.'],
         'ws-bill-sub': ['支持微信支付 · 支付宝 · 国际银行卡 (USD) · USDT', 'WeChat Pay · Alipay · Bank Card (USD) · USDT'],
         'ws-bill-btn-topup': ['立即充值额度', 'Top up credits'],
-        'ft-tag': ['澄澈、中立、零畸变的 AI API 统一网关与多模型工作台。', 'Neutral zero-mutation AI API relay and multi-model workspace.'],
+        'ft-tag': ['中立、零畸变的 AI API 统一网关与多模型工作台。', 'Neutral zero-mutation AI API relay and multi-model workspace.'],
         'ft-c1': ['产品', 'PRODUCT'], 'ft-c2': ['工作台', 'WORKSPACE'], 'ft-c3': ['充值方案', 'BILLING'], 'ft-c4': ['系统状态', 'SYSTEM'],
-        'ftl-1': ['模型广场 (28+)', 'Model Plaza (28+)'], 'ftl-2': ['网关架构', 'Architecture'], 'ftl-3': ['价格方案', 'Pricing'],
+        'ftl-1': ['模型广场', 'Model Plaza'], 'ftl-2': ['网关架构', 'Architecture'], 'ftl-3': ['价格方案', 'Pricing'],
         'ftl-4': ['活跃概览', 'Activity'], 'ftl-5': ['密钥管理', 'API Keys'], 'ftl-6': ['在线演练场', 'Playground'],
         'ftl-7': ['轻量包 $5', 'Starter $5'], 'ftl-8': ['主力包 $20', 'Growth $20'], 'ftl-9': ['团队包 $100', 'Scale $100'],
         'ftl-10': ['费率 JSON', 'Pricing JSON'], 'ftl-11': ['监控指标', 'Prometheus'], 'ftl-12': ['健康检查', 'Healthz'],
