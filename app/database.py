@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Iterator
 
@@ -15,12 +16,26 @@ class Base(DeclarativeBase):
     pass
 
 
+def _resolve_effective_db_url(raw_url: str) -> str:
+    # In Linux containers where /data is mounted as a persistent Docker volume,
+    # automatically map default relative ./data path into /data so rebuilds never lose SQLite state.
+    if (
+        os.name != "nt"
+        and raw_url == "sqlite:///./data/moliply_relay.sqlite3"
+        and Path("/data").is_dir()
+        and os.access("/data", os.W_OK)
+    ):
+        return "sqlite:////data/moliply_relay.sqlite3"
+    return raw_url
+
+
 def _make_engine(url: str):
-    if url.startswith("sqlite"):
-        db_file = url.replace("sqlite:///", "", 1)
+    eff_url = _resolve_effective_db_url(url)
+    if eff_url.startswith("sqlite"):
+        db_file = eff_url.replace("sqlite:////", "/", 1) if eff_url.startswith("sqlite:////") else eff_url.replace("sqlite:///", "", 1)
         if db_file and db_file != ":memory:":
             Path(db_file).parent.mkdir(parents=True, exist_ok=True)
-        eng = create_engine(url, connect_args={"check_same_thread": False, "timeout": 10}, future=True)
+        eng = create_engine(eff_url, connect_args={"check_same_thread": False, "timeout": 15}, future=True)
 
         @event.listens_for(eng, "connect")
         def _sqlite_pragmas(dbapi_conn, _record):
@@ -28,14 +43,14 @@ def _make_engine(url: str):
             try:
                 cur.execute("PRAGMA journal_mode=WAL")
                 cur.execute("PRAGMA synchronous=NORMAL")
-                cur.execute("PRAGMA busy_timeout=5000")
+                cur.execute("PRAGMA busy_timeout=8000")
             except Exception:  # noqa: BLE001
                 pass
             finally:
                 cur.close()
 
         return eng
-    return create_engine(url, pool_pre_ping=True, pool_size=15, max_overflow=30, future=True)
+    return create_engine(eff_url, pool_pre_ping=True, pool_size=20, max_overflow=40, future=True)
 
 
 engine = _make_engine(settings.database_url)

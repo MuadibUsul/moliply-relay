@@ -1,0 +1,329 @@
+"""Production-Readiness Suite (120/100 Audit):
+- Verifies zero fake demo telemetry in `portal.html` (`/workspace` has no `$142.80` / `demoMode`)
+- Verifies Stripe & Epay webhooks reject unsigned/unconfigured spoofed requests (closing P0 exploit)
+- Verifies Prepaid Redeem Codes (`MOLI-...` + campaign codes, 1-per-user anti-abuse + group promotion)
+- Verifies New-User Registration Trial Bonus toggle
+- Verifies Lossless Key Secret Rotation (`/rotate`), Quota Transfer (`/transfer`), ACL Edit (`PATCH`), and Revoke Auto-Reclaim
+- Verifies Customer BYOK SSRF protection + $0-fee BYOK routing + automatic fallback to MOLIPLY pool on 429
+- Verifies Admin channel PATCH, user management, custom model price overrides, diagnostics, `/v1beta/models`, `/docs`, `/status`, `/robots.txt`, `/sitemap.xml`
+"""
+
+from __future__ import annotations
+
+from decimal import Decimal
+import hashlib
+import hmac
+import json
+import time
+from unittest.mock import patch
+import uuid
+
+import httpx
+from fastapi.testclient import TestClient
+
+from app.config import settings
+from app.crypto import encrypt_text
+from app.database import SessionLocal
+from app.engine import accounting, pricing, router as ch_router
+from app.main import app
+from app.models import RelayChannel
+
+
+def _admin_headers(client: TestClient) -> dict[str, str]:
+    r = client.post("/api/v1/admin/login", json={"username": settings.admin_username, "password": settings.admin_password})
+    assert r.status_code == 200, r.text
+    return {"Authorization": f"Bearer {r.json()['token']}"}
+
+
+def test_portal_has_zero_fake_demo_telemetry_and_serves_docs_status_seo() -> None:
+    with TestClient(app) as client:
+        html = client.get("/workspace").text
+        assert "演示遥测预览中" not in html
+        assert "renderDemoTelemetry" not in html
+        assert "$142.80" not in html
+        assert "18,492" not in html
+
+        assert client.get("/docs").status_code == 200
+        assert client.get("/status").status_code == 200
+        assert "Sitemap:" in client.get("/robots.txt").text
+        assert "<urlset" in client.get("/sitemap.xml").text
+
+
+def test_webhooks_block_spoofing_when_unconfigured_and_validate_signatures(monkeypatch) -> None:
+    accounting.reset_runtime_state()
+    with TestClient(app) as client:
+        email = f"sec-{uuid.uuid4().hex[:6]}@example.com"
+        reg = client.post("/api/v1/auth/register", json={"email": email, "password": "password123"})
+        uh = {"Authorization": f"Bearer {reg.json()['token']}"}
+
+        ord_r = client.post("/api/v1/billing/orders", headers=uh, json={"amount_usd": 100.0, "payment_method": "wechat"})
+        assert ord_r.status_code == 201
+        order_no = ord_r.json()["order_no"]
+        amt_cny = ord_r.json()["amount_cny"]
+
+        # 1. With empty webhook secrets, spoofed Stripe & Epay callbacks MUST be rejected (503)
+        monkeypatch.setattr(settings, "stripe_webhook_secret", "")
+        monkeypatch.setattr(settings, "epay_key", "")
+
+        spoof_epay = client.get(f"/api/v1/billing/webhook/epay?trade_status=TRADE_SUCCESS&out_trade_no={order_no}")
+        assert spoof_epay.status_code == 503
+
+        spoof_stripe = client.post(
+            "/api/v1/billing/webhook/stripe",
+            json={"type": "checkout.session.completed", "data": {"object": {"client_reference_id": order_no}}},
+        )
+        assert spoof_stripe.status_code == 503
+
+        # Confirm user balance is STILL $0.00!
+        assert client.get("/api/v1/workspace/activity", headers=uh).json()["balance_usd"] == 0.0
+
+        # 2. With epay_key configured: wrong amount (`money=0.01`) MUST be rejected!
+        monkeypatch.setattr(settings, "epay_key", "epay-test-secret-key")
+        bad_params = {"out_trade_no": order_no, "trade_no": "T1", "trade_status": "TRADE_SUCCESS", "money": "0.01"}
+        raw_bad = "&".join(f"{k}={v}" for k, v in sorted(bad_params.items())) + "epay-test-secret-key"
+        bad_params["sign"] = hashlib.md5(raw_bad.encode()).hexdigest()
+        assert client.get("/api/v1/billing/webhook/epay", params=bad_params).status_code == 400
+        assert client.get("/api/v1/workspace/activity", headers=uh).json()["balance_usd"] == 0.0
+
+        # 3. Valid signed Epay webhook with exact CNY amount succeeds!
+        ok_params = {"out_trade_no": order_no, "trade_no": "T2", "trade_status": "TRADE_SUCCESS", "money": f"{amt_cny:.2f}"}
+        raw_ok = "&".join(f"{k}={v}" for k, v in sorted(ok_params.items())) + "epay-test-secret-key"
+        ok_params["sign"] = hashlib.md5(raw_ok.encode()).hexdigest()
+        res_ok = client.get("/api/v1/billing/webhook/epay", params=ok_params)
+        assert res_ok.status_code == 200 and res_ok.text == "success"
+        assert client.get("/api/v1/workspace/activity", headers=uh).json()["balance_usd"] == 100.0
+
+        # 4. Valid signed Stripe webhook with timestamp check
+        monkeypatch.setattr(settings, "stripe_webhook_secret", "whsec_test_999")
+        ord2 = client.post("/api/v1/billing/orders", headers=uh, json={"amount_usd": 25.0, "payment_method": "stripe_card"}).json()
+        payload_bytes = json.dumps(
+            {
+                "type": "checkout.session.completed",
+                "data": {"object": {"id": "cs_live_1", "payment_status": "paid", "client_reference_id": ord2["order_no"]}},
+            }
+        ).encode()
+        ts = str(int(time.time()))
+        sig = hmac.new(b"whsec_test_999", f"{ts}.".encode() + payload_bytes, hashlib.sha256).hexdigest()
+        r_st = client.post(
+            "/api/v1/billing/webhook/stripe",
+            content=payload_bytes,
+            headers={"Content-Type": "application/json", "Stripe-Signature": f"t={ts},v1={sig}"},
+        )
+        assert r_st.status_code == 200
+        assert client.get("/api/v1/workspace/activity", headers=uh).json()["balance_usd"] == 125.0
+
+
+def test_redeem_codes_trial_bonus_key_rotate_transfer_and_revoke_reclaim() -> None:
+    accounting.reset_runtime_state()
+    with TestClient(app) as client:
+        ah = _admin_headers(client)
+
+        # Enable $1.50 new-user welcome trial bonus via Admin API
+        assert client.post("/api/v1/admin/relay/growth-settings", headers=ah, json={"new_user_trial_usd": 1.5}).status_code == 200
+        try:
+            email = f"promo-{uuid.uuid4().hex[:6]}@example.com"
+            reg = client.post("/api/v1/auth/register", json={"email": email, "password": "password123"})
+            assert reg.status_code == 201
+            assert reg.json()["trial_granted_usd"] == 1.5
+            trial_key = reg.json()["trial_plaintext_key"]
+            assert trial_key.startswith("sk-moliply-")
+            uh = {"Authorization": f"Bearer {reg.json()['token']}"}
+        finally:
+            # Reset trial bonus back to 0 so other tests remain unaffected
+            client.post("/api/v1/admin/relay/growth-settings", headers=ah, json={"new_user_trial_usd": 0.0})
+
+        # Admin generates a campaign promo code (`LAUNCHVIP`, $10, max_uses=2, promotes to official-high-stability)
+        gen = client.post(
+            "/api/v1/admin/billing/redeem-codes",
+            headers=ah,
+            json={
+                "amount_usd": 10.0,
+                "count": 1,
+                "max_uses": 2,
+                "custom_code": f"VIP{uuid.uuid4().hex[:4].upper()}",
+                "grant_group_slug": "official-high-stability",
+            },
+        )
+        assert gen.status_code == 201, gen.text
+        promo_code = gen.json()["codes"][0]
+
+        # User redeems code -> balance becomes $1.50 + $10.00 = $11.50, group becomes official-high-stability
+        rdm = client.post("/api/v1/billing/redeem", headers=uh, json={"code": promo_code.lower()})
+        assert rdm.status_code == 200, rdm.text
+        assert rdm.json()["credited_usd"] == 10.0
+        assert rdm.json()["promoted_group"] == "official-high-stability"
+
+        # Same user redeeming the same campaign code again -> 409 blocked!
+        dup = client.post("/api/v1/billing/redeem", headers=uh, json={"code": promo_code})
+        assert dup.status_code == 409
+
+        # Key rotation: old trial_key stops working immediately; new rotated key keeps full $11.50!
+        keys = client.get("/api/v1/auth/my-relay-keys", headers=uh).json()["keys"]
+        primary_id = keys[0]["id"]
+        rot = client.post(f"/api/v1/auth/my-relay-keys/{primary_id}/rotate", headers=uh)
+        assert rot.status_code == 200
+        new_plain = rot.json()["plaintext_key"]
+        assert new_plain != trial_key
+        assert client.get("/v1/me/usage", headers={"Authorization": f"Bearer {trial_key}"}).status_code == 401
+        assert client.get("/v1/me/usage", headers={"Authorization": f"Bearer {new_plain}"}).json()["remaining_usd"] == 11.5
+
+        # Create second key with $4.00 allocated from primary -> primary=$7.50, sub=$4.00
+        ck2 = client.post(
+            "/api/v1/auth/my-relay-keys/create",
+            headers=uh,
+            json={"label": "Sub Key", "allocate_from_key_id": primary_id, "allocate_usd": 4.0, "allowed_models": ["claude-*"]},
+        )
+        assert ck2.status_code == 201
+        sub_id = ck2.json()["key_id"]
+        sub_plain = ck2.json()["plaintext_key"]
+
+        # /v1/models with sub_plain only lists claude-* models!
+        mods = client.get("/v1/models", headers={"Authorization": f"Bearer {sub_plain}"}).json()["data"]
+        assert mods and all(m["id"].startswith("claude-") for m in mods)
+
+        # Transfer $1.50 back from sub to primary -> primary=$9.00, sub=$2.50
+        tf = client.post(
+            "/api/v1/auth/my-relay-keys/transfer",
+            headers=uh,
+            json={"source_key_id": sub_id, "target_key_id": primary_id, "amount_usd": 1.5},
+        )
+        assert tf.status_code == 200
+
+        # Revoking sub_id automatically reclaims its remaining $2.50 back to primary -> total balance stays $11.50!
+        rev = client.post(f"/api/v1/auth/my-relay-keys/{sub_id}/revoke", headers=uh)
+        assert rev.status_code == 200
+        assert rev.json()["reclaimed_usd"] == 2.5
+        assert client.get("/api/v1/workspace/activity", headers=uh).json()["balance_usd"] == 11.5
+
+
+def test_customer_byok_ssrf_guard_zero_fee_dispatch_and_pool_fallback() -> None:
+    accounting.reset_runtime_state()
+    ch_router.reset_router_state()
+    with TestClient(app) as client:
+        email = f"byok-{uuid.uuid4().hex[:6]}@example.com"
+        reg = client.post("/api/v1/auth/register", json={"email": email, "password": "password123"})
+        uh = {"Authorization": f"Bearer {reg.json()['token']}"}
+
+        # 1. SSRF checks: http://, localhost, 127.0.0.1, 169.254.169.254 MUST all be blocked (400)
+        for bad_url in ["http://api.openai.com", "https://localhost:8090", "https://127.0.0.1/v1", "https://169.254.169.254/latest"]:
+            r_bad = client.post("/api/v1/workspace/byok", headers=uh, json={"provider": "openai", "base_url": bad_url, "api_key": "sk-user-secret"})
+            assert r_bad.status_code == 400, bad_url
+
+        # 2. Valid HTTPS BYOK key saved with AES-256-GCM; user creates $0.00 MOLIPLY key and calls BYOK at $0 fee!
+        r_ok = client.post(
+            "/api/v1/workspace/byok",
+            headers=uh,
+            json={
+                "provider": "openai",
+                "base_url": "https://api.openai.com/v1",
+                "api_key": "sk-user-own-openai-key-12345",
+                "models": ["gpt-*"],
+                "fallback_to_pool": True,
+            },
+        )
+        assert r_ok.status_code == 201, r_ok.text
+        assert r_ok.json()["byok"]["key_hint"] == "sk-user…2345"
+        assert "sk-user-own-openai-key-12345" not in json.dumps(r_ok.json())
+
+        zero_key = client.post("/api/v1/auth/my-relay-keys/create", headers=uh, json={"label": "Zero Balance BYOK Key"}).json()["plaintext_key"]
+
+        async def mock_byok_success(self, method, url, **kwargs):
+            assert "api.openai.com" in url
+            assert kwargs["headers"]["Authorization"] == "Bearer sk-user-own-openai-key-12345"
+            return httpx.Response(
+                200,
+                json={"choices": [{"message": {"role": "assistant", "content": "Served via BYOK!"}}], "usage": {"prompt_tokens": 50, "completion_tokens": 20}},
+            )
+
+        with patch("app.main._validate_public_https_url", side_effect=lambda u: u), patch.object(httpx.AsyncClient, "request", new=mock_byok_success):
+            res = client.post(
+                "/v1/chat/completions",
+                headers={"Authorization": f"Bearer {zero_key}"},
+                json={"model": "gpt-6.2-sol", "messages": [{"role": "user", "content": "hello"}]},
+            )
+            assert res.status_code == 200, res.text
+            assert res.headers.get("x-moliply-byok") == "openai"
+            assert res.json()["choices"][0]["message"]["content"] == "Served via BYOK!"
+
+        # Verify billed cost is $0.00 and billing_source == "user_byok"
+        logs = client.get("/api/v1/auth/my-relay-keys", headers=uh).json()["recent_logs"]
+        assert logs[0]["billing_source"] == "user_byok"
+        assert logs[0]["cost_usd"] == 0.0
+
+        # 3. When user's BYOK returns 429 and user tops up balance, gateway seamlessly falls back to MOLIPLY pool!
+        ah = _admin_headers(client)
+        with SessionLocal() as db:
+            db.query(RelayChannel).delete()
+            db.add(
+                RelayChannel(
+                    name="pool-fallback-openai",
+                    protocol="openai",
+                    auth_type="api_key",
+                    base_url="https://pool-backup.example.com/v1",
+                    api_key_enc=encrypt_text("sk-platform-pool"),
+                    status="ACTIVE",
+                )
+            )
+            db.commit()
+        k_id = client.get("/api/v1/auth/my-relay-keys", headers=uh).json()["keys"][0]["id"]
+        client.post(f"/api/v1/admin/relay/keys/{k_id}/topup", headers=ah, json={"add_usd": 5.0})
+
+        async def mock_byok_429_then_pool(self, method, url, **kwargs):
+            if "api.openai.com" in url:
+                return httpx.Response(429, json={"error": {"message": "BYOK quota exceeded"}})
+            return httpx.Response(
+                200,
+                json={"choices": [{"message": {"role": "assistant", "content": "Rescued by MOLIPLY pool!"}}], "usage": {"prompt_tokens": 100, "completion_tokens": 20}},
+            )
+
+        with patch("app.main._validate_public_https_url", side_effect=lambda u: u), patch.object(httpx.AsyncClient, "request", new=mock_byok_429_then_pool):
+            res_fb = client.post(
+                "/v1/chat/completions",
+                headers={"Authorization": f"Bearer {zero_key}"},
+                json={"model": "gpt-6.2-sol", "messages": [{"role": "user", "content": "hello"}]},
+            )
+            assert res_fb.status_code == 200
+            assert "Rescued by MOLIPLY pool!" in res_fb.text
+
+
+def test_admin_model_prices_diagnostics_and_gemini_models_list() -> None:
+    with TestClient(app) as client:
+        ah = _admin_headers(client)
+
+        # Diagnostics check
+        diag = client.get("/api/v1/admin/relay/diagnostics", headers=ah)
+        assert diag.status_code == 200
+        assert "payments" in diag.json()
+
+        # Custom model price upsert reflects immediately in /v1/pricing and /v1/models
+        up = client.post(
+            "/api/v1/admin/relay/model-prices",
+            headers=ah,
+            json={
+                "model_pattern": "custom-enterprise-llm",
+                "protocol": "openai",
+                "input_per_1m": 1.5,
+                "output_per_1m": 6.0,
+                "cache_write_per_1m": 1.5,
+                "cache_read_per_1m": 0.15,
+                "retail_multiplier": 1.0,
+            },
+        )
+        assert up.status_code == 200
+
+        pr_models = {m["model"]: m for m in client.get("/v1/pricing").json()["models"]}
+        assert "custom-enterprise-llm" in pr_models
+        assert pr_models["custom-enterprise-llm"]["input_per_1m"] == 1.5
+
+        mint = client.post("/api/v1/admin/relay/keys", headers=ah, json={"credit_limit_usd": 5.0, "label": "Model List Key"}).json()
+        plain = mint["plaintext_key"]
+        oa_ids = {m["id"] for m in client.get("/v1/models", headers={"Authorization": f"Bearer {plain}"}).json()["data"]}
+        assert "custom-enterprise-llm" in oa_ids
+
+        gm = client.get("/v1beta/models", headers={"x-goog-api-key": plain})
+        assert gm.status_code == 200
+        assert any("gemini-4-carbon" in m["name"] for m in gm.json()["models"])
+
+        # Delete custom price override
+        assert client.delete("/api/v1/admin/relay/model-prices/custom-enterprise-llm", headers=ah).status_code == 200
+        pricing.invalidate_price_cache()

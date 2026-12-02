@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from decimal import Decimal
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Index, Integer, Numeric, String, Text
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
@@ -195,3 +195,57 @@ class RelayTopupOrder(Base):
     issued_key_plaintext_once: Mapped[str] = mapped_column(String(128), nullable=False, default="")
     paid_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow, index=True)
+
+
+class RelayRedeemCode(Base):
+    """Prepaid gift cards & multi-use promotional campaign codes (1 redemption per user)."""
+
+    __tablename__ = "relay_redeem_codes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    code: Mapped[str] = mapped_column(String(64), nullable=False, unique=True, index=True)
+    batch_tag: Mapped[str] = mapped_column(String(64), nullable=False, default="", index=True)
+    amount_usd: Mapped[Decimal] = mapped_column(Numeric(14, 6), nullable=False, default=Decimal("5.000000"))
+    grant_group_slug: Mapped[str] = mapped_column(String(48), nullable=False, default="")
+    max_uses: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    used_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="ACTIVE", index=True)
+    note: Mapped[str] = mapped_column(String(160), nullable=False, default="")
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
+
+
+class RelayRedeemLog(Base):
+    """Audit trail preventing duplicate per-user redemptions on campaign codes."""
+
+    __tablename__ = "relay_redeem_logs"
+    __table_args__ = (UniqueConstraint("code_id", "user_email", name="uq_redeem_code_user"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    code_id: Mapped[int] = mapped_column(Integer, ForeignKey("relay_redeem_codes.id"), nullable=False, index=True)
+    code_str: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    user_email: Mapped[str] = mapped_column(String(160), nullable=False, index=True)
+    target_key_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("relay_api_keys.id"), nullable=True)
+    amount_usd: Mapped[Decimal] = mapped_column(Numeric(14, 6), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
+
+
+class RelayUserByokKey(Base):
+    """Customer-owned encrypted upstream API keys (Bring Your Own Key)."""
+
+    __tablename__ = "relay_user_byok_keys"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_email: Mapped[str] = mapped_column(String(160), nullable=False, index=True)
+    provider: Mapped[str] = mapped_column(String(32), nullable=False, default="openai")
+    protocol: Mapped[str] = mapped_column(String(24), nullable=False, default="openai", index=True)
+    label: Mapped[str] = mapped_column(String(96), nullable=False, default="")
+    base_url: Mapped[str] = mapped_column(String(256), nullable=False)
+    api_key_enc: Mapped[str] = mapped_column(Text, nullable=False)
+    key_hint: Mapped[str] = mapped_column(String(32), nullable=False, default="")
+    models_json: Mapped[list] = mapped_column(JSON, nullable=False, default=lambda: ["*"])
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    fallback_to_pool: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    last_status: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)

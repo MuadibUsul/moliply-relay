@@ -258,6 +258,31 @@ def revoke_key(db: Session, key_id: int) -> bool:
     return True
 
 
+def rotate_relay_key(db: Session, key_id: int, *, owner_email: str | None = None) -> tuple[RelayApiKey, str] | None:
+    """Atomically rotate an API key's secret while preserving its balance, group, and usage logs."""
+    q = db.query(RelayApiKey).filter(RelayApiKey.id == key_id)
+    if owner_email is not None:
+        q = q.filter(RelayApiKey.owner_email == owner_email)
+    row = q.first()
+    if row is None or row.status in {"REVOKED", "FROZEN_RISK"}:
+        return None
+
+    old_hash = row.key_hash
+    raw_secret = secrets.token_urlsafe(24).replace("-", "").replace("_", "")[:32]
+    plaintext = f"{KEY_PREFIX}{raw_secret}"
+    new_hash = hash_api_key(plaintext)
+
+    row.key_prefix = plaintext[:18]
+    row.key_hash = new_hash
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+
+    _REVOKED_HASHES.add(old_hash)
+    _REVOKED_HASHES.discard(new_hash)
+    return row, plaintext
+
+
 def revoke_keys_by_order(db: Session, order_no: str) -> int:
     """Revoke all RelayApiKeys issued for a refunded/revoked storefront order."""
     cleaned = (order_no or "").strip()

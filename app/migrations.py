@@ -187,10 +187,84 @@ def _down_0003(conn) -> None:
     _drop_col_if_present(conn, "relay_usage_logs", "request_id")
 
 
+def _up_0004(conn) -> None:
+    auto_pk = "SERIAL PRIMARY KEY" if conn.dialect.name == "postgresql" else "INTEGER PRIMARY KEY AUTOINCREMENT"
+    if not _has_table(conn, "relay_redeem_codes"):
+        conn.execute(
+            text(
+                f"""
+                CREATE TABLE relay_redeem_codes (
+                    id {auto_pk},
+                    code VARCHAR(64) NOT NULL UNIQUE,
+                    batch_tag VARCHAR(64) NOT NULL DEFAULT '',
+                    amount_usd NUMERIC(14, 6) NOT NULL DEFAULT 5.000000,
+                    grant_group_slug VARCHAR(48) NOT NULL DEFAULT '',
+                    max_uses INTEGER NOT NULL DEFAULT 1,
+                    used_count INTEGER NOT NULL DEFAULT 0,
+                    status VARCHAR(24) NOT NULL DEFAULT 'ACTIVE',
+                    note VARCHAR(160) NOT NULL DEFAULT '',
+                    expires_at TIMESTAMP NULL,
+                    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )
+                """
+            )
+        )
+    if not _has_table(conn, "relay_redeem_logs"):
+        conn.execute(
+            text(
+                f"""
+                CREATE TABLE relay_redeem_logs (
+                    id {auto_pk},
+                    code_id INTEGER NOT NULL,
+                    code_str VARCHAR(64) NOT NULL,
+                    user_email VARCHAR(160) NOT NULL,
+                    target_key_id INTEGER NULL,
+                    amount_usd NUMERIC(14, 6) NOT NULL DEFAULT 0,
+                    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    UNIQUE (code_id, user_email)
+                )
+                """
+            )
+        )
+    if not _has_table(conn, "relay_user_byok_keys"):
+        conn.execute(
+            text(
+                f"""
+                CREATE TABLE relay_user_byok_keys (
+                    id {auto_pk},
+                    user_email VARCHAR(160) NOT NULL,
+                    provider VARCHAR(32) NOT NULL DEFAULT 'openai',
+                    protocol VARCHAR(24) NOT NULL DEFAULT 'openai',
+                    label VARCHAR(96) NOT NULL DEFAULT '',
+                    base_url VARCHAR(256) NOT NULL,
+                    api_key_enc TEXT NOT NULL,
+                    key_hint VARCHAR(32) NOT NULL DEFAULT '',
+                    models_json JSON NOT NULL DEFAULT '["*"]',
+                    enabled BOOLEAN NOT NULL DEFAULT TRUE,
+                    fallback_to_pool BOOLEAN NOT NULL DEFAULT TRUE,
+                    last_status VARCHAR(64) NOT NULL DEFAULT '',
+                    last_used_at TIMESTAMP NULL,
+                    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )
+                """
+            )
+        )
+
+
+def _down_0004(conn) -> None:
+    if _has_table(conn, "relay_user_byok_keys"):
+        conn.execute(text("DROP TABLE relay_user_byok_keys"))
+    if _has_table(conn, "relay_redeem_logs"):
+        conn.execute(text("DROP TABLE relay_redeem_logs"))
+    if _has_table(conn, "relay_redeem_codes"):
+        conn.execute(text("DROP TABLE relay_redeem_codes"))
+
+
 MIGRATIONS: tuple[tuple[str, Callable, Callable], ...] = (
     ("0001_groups_and_isolation", _up_0001, _down_0001),
     ("0002_channel_ha_patrol", _up_0002, _down_0002),
     ("0003_usage_audit_and_reconcile", _up_0003, _down_0003),
+    ("0004_redeem_codes_and_user_byok", _up_0004, _down_0004),
 )
 
 

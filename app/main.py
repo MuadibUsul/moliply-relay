@@ -1,32 +1,37 @@
-"""MOLIPLY.COM — Standalone FastAPI application (Data Plane + Illoca/Gijinka Portal)."""
+"""MOLIPLY.COM — Standalone FastAPI application (Data Plane + Customer Portal + Admin)."""
 
 from __future__ import annotations
 
 import asyncio
-import json
-import time
-import uuid
 from contextlib import asynccontextmanager
 from datetime import timedelta
 from decimal import Decimal
+import json
+import logging
 from pathlib import Path
+import time
 from typing import Any, AsyncIterator
+import uuid
 
 import httpx
 from fastapi import Depends, FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.admin_routes import admin_router, bridge_router
-from app.auth_routes import router as auth_router
+from app.auth_routes import _validate_public_https_url, router as auth_router
 from app.billing_routes import billing_router
 from app.config import settings
+from app.crypto import decrypt_text
 from app.database import SessionLocal, get_db, init_db
 from app.engine import accounting, adapters, credentials, patrol, pricing, risk, router as ch_router, session_fp, status_api
 from app.engine.state_store import state_store
-from app.models import RelayApiKey, RelayChannel, RelayUsageLog, utcnow
+from app.models import RelayApiKey, RelayChannel, RelayUsageLog, RelayUserByokKey, utcnow
+
+logger = logging.getLogger(__name__)
 
 BASE_DIR = Path(__file__).resolve().parents[1]
 PORTAL_HTML = Path(__file__).with_name("portal.html")
@@ -36,47 +41,81 @@ STATIC_DIR = BASE_DIR / "static"
 _RETRYABLE = frozenset({429, 500, 502, 503, 504, 529})
 
 _MODEL_META: dict[str, dict[str, Any]] = {
-    # Anthropic — Top 3 Flagships (Claude 5.5) + Plaza
+    # Anthropic — Top 3 Flagships (Claude 5.5) + Production Series
     "claude-opus-5-5": {"provider": "Anthropic", "avatar": "/static/characters/claude.webp", "context": 1000000, "featured": True, "rank": 1, "tags": ["Flagship", "1M Context", "Cache 0.1x"], "desc": "Frontier agentic coding, deep architecture & long-horizon reasoning", "desc_zh": "前沿智能体工程、复杂系统架构与超长周期深度推理旗舰"},
     "claude-sonnet-5-5": {"provider": "Anthropic", "avatar": "/static/characters/claude.webp", "context": 1000000, "featured": True, "rank": 2, "tags": ["Coding #1", "1M Context", "Cache 0.1x"], "desc": "Optimal speed & intelligence balance for Claude Code and Cursor", "desc_zh": "速度与智力的黄金平衡，Claude Code 与 Cursor 首选主力"},
     "claude-haiku-5-5": {"provider": "Anthropic", "avatar": "/static/characters/claude.webp", "context": 1000000, "featured": True, "rank": 3, "tags": ["Sub-Second", "High-RPM"], "desc": "Ultra-low latency 1M-context model for high-volume agent loops", "desc_zh": "亚秒级响应百万上下文轻量旗舰，专为高频 Agent 循环优化"},
-    "claude-fable-5-2": {"provider": "Anthropic", "avatar": "/static/characters/claude.webp", "context": 1000000, "featured": False, "rank": 11, "tags": ["Synthesis", "1M Context"], "desc": "Long-horizon creative & analytical synthesis specialist", "desc_zh": "超长篇幅创作、深度研报综合与多源语料凝练专家"},
-    "claude-sonnet-4": {"provider": "Anthropic", "avatar": "/static/characters/claude.webp", "context": 200000, "featured": False, "rank": 12, "tags": ["Classic", "Cache 0.1x"], "desc": "Previous-generation production workhorse", "desc_zh": "成熟稳定的上一代企业生产主力模型"},
-    # OpenAI — Top 3 Flagships (GPT-6.2 / GPT-6) + Plaza
+    "claude-fable-5-2": {"provider": "Anthropic", "avatar": "/static/characters/claude.webp", "context": 1000000, "featured": False, "rank": 16, "tags": ["Synthesis", "1M Context"], "desc": "Long-horizon creative & analytical synthesis specialist", "desc_zh": "超长篇幅创作、深度研报综合与多源语料凝练专家"},
+    "claude-opus-4-5": {"provider": "Anthropic", "avatar": "/static/characters/claude.webp", "context": 200000, "featured": False, "rank": 17, "tags": ["Claude 4.5", "Cache 0.1x"], "desc": "Claude Opus 4.5 high-precision engineering & research model", "desc_zh": "Claude Opus 4.5 高精度复杂工程与深度推理模型"},
+    "claude-sonnet-4-5": {"provider": "Anthropic", "avatar": "/static/characters/claude.webp", "context": 200000, "featured": False, "rank": 18, "tags": ["Claude 4.5", "Coding"], "desc": "Claude Sonnet 4.5 widely-adopted coding agent model", "desc_zh": "Claude Sonnet 4.5 广泛兼容的生产级代码与工具调用模型"},
+    "claude-haiku-4-5": {"provider": "Anthropic", "avatar": "/static/characters/claude.webp", "context": 200000, "featured": False, "rank": 19, "tags": ["Claude 4.5", "Fast"], "desc": "Fast, cost-efficient Claude Haiku 4.5 endpoint", "desc_zh": "高吞吐低延迟 Claude Haiku 4.5 实时任务节点"},
+    "claude-opus-4": {"provider": "Anthropic", "avatar": "/static/characters/claude.webp", "context": 200000, "featured": False, "rank": 30, "tags": ["Classic", "Cache 0.1x"], "desc": "Claude Opus 4 enterprise reasoning model", "desc_zh": "Claude Opus 4 企业级深度推理模型"},
+    "claude-sonnet-4": {"provider": "Anthropic", "avatar": "/static/characters/claude.webp", "context": 200000, "featured": False, "rank": 31, "tags": ["Classic", "Cache 0.1x"], "desc": "Previous-generation production workhorse", "desc_zh": "成熟稳定的企业生产主力模型"},
+    "claude-3-7-sonnet": {"provider": "Anthropic", "avatar": "/static/characters/claude.webp", "context": 200000, "featured": False, "rank": 32, "tags": ["Extended Thinking", "Compat"], "desc": "Claude 3.7 Sonnet hybrid reasoning compatibility ID", "desc_zh": "Claude 3.7 Sonnet 混合思维链兼容模型"},
+    "claude-3-5-sonnet": {"provider": "Anthropic", "avatar": "/static/characters/claude.webp", "context": 200000, "featured": False, "rank": 33, "tags": ["SDK Default", "Compat"], "desc": "Legacy SDK default Claude 3.5 Sonnet model", "desc_zh": "兼容各类存量客户端默认配置的 Claude 3.5 Sonnet"},
+    # OpenAI — Top 3 Flagships (GPT-6.2 / GPT-6) + GPT-4.1 / GPT-4o / o-Series / Embeddings
     "gpt-6.2-astra": {"provider": "OpenAI", "avatar": "/static/characters/gpt.webp", "context": 1000000, "featured": True, "rank": 4, "tags": ["Flagship", "Deep Research"], "desc": "Top-tier multi-step autonomous research, STEM & system engineering", "desc_zh": "OpenAI 顶级自主深度研究、理工推演与复杂系统工程旗舰"},
     "gpt-6.2-sol": {"provider": "OpenAI", "avatar": "/static/characters/gpt.webp", "context": 1000000, "featured": True, "rank": 5, "tags": ["Balanced", "1M Context"], "desc": "Everyday flagship intelligence for full-stack coding & tool calls", "desc_zh": "全栈代码生成、多步工具调用与日常研发全能主力"},
     "gpt-6-luna": {"provider": "OpenAI", "avatar": "/static/characters/gpt.webp", "context": 512000, "featured": True, "rank": 6, "tags": ["Ultra-Fast", "Low-Cost"], "desc": "Fastest, lowest-cost GPT-6 tier for realtime routing & extraction", "desc_zh": "极速低成本 GPT-6 轻量模型，适合实时路由与结构化抽取"},
-    "gpt-6.1-terra": {"provider": "OpenAI", "avatar": "/static/characters/gpt.webp", "context": 1000000, "featured": False, "rank": 13, "tags": ["Multimodal", "Value"], "desc": "Reliable multimodal visual and structured document workflows", "desc_zh": "高性价比多模态视觉解析与结构化文档流水线模型"},
-    "o4-mini": {"provider": "OpenAI", "avatar": "/static/characters/gpt.webp", "context": 200000, "featured": False, "rank": 14, "tags": ["Reasoning", "Compact"], "desc": "Compact chain-of-thought STEM reasoning", "desc_zh": "精悍高效的原生思维链数理与算法推理模型"},
-    # Google — Top 3 Flagships (Gemini 4 / 3.8) + Plaza
+    "gpt-6.1-terra": {"provider": "OpenAI", "avatar": "/static/characters/gpt.webp", "context": 1000000, "featured": False, "rank": 20, "tags": ["Multimodal", "Value"], "desc": "Reliable multimodal visual and structured document workflows", "desc_zh": "高性价比多模态视觉解析与结构化文档流水线模型"},
+    "gpt-4.1": {"provider": "OpenAI", "avatar": "/static/characters/gpt.webp", "context": 1000000, "featured": False, "rank": 34, "tags": ["1M Context", "Coding"], "desc": "GPT-4.1 1M-context instruction-following & diff coding model", "desc_zh": "GPT-4.1 百万上下文精准指令遵循与代码补丁模型"},
+    "gpt-4.1-mini": {"provider": "OpenAI", "avatar": "/static/characters/gpt.webp", "context": 1000000, "featured": False, "rank": 35, "tags": ["1M Context", "Fast"], "desc": "High-speed 1M-context GPT-4.1 Mini workhorse", "desc_zh": "高速高性价比百万上下文 GPT-4.1 Mini 节点"},
+    "gpt-4o": {"provider": "OpenAI", "avatar": "/static/characters/gpt.webp", "context": 128000, "featured": False, "rank": 36, "tags": ["Multimodal", "Standard"], "desc": "Universal OpenAI multimodal chat completion baseline", "desc_zh": "通用客户端标准兼容的 GPT-4o 多模态模型"},
+    "gpt-4o-mini": {"provider": "OpenAI", "avatar": "/static/characters/gpt.webp", "context": 128000, "featured": False, "rank": 37, "tags": ["Lightweight", "High-RPM"], "desc": "Ultra-economical lightweight OpenAI model", "desc_zh": "轻量级高频翻译、分类与批处理经济模型"},
+    "o3": {"provider": "OpenAI", "avatar": "/static/characters/gpt.webp", "context": 200000, "featured": False, "rank": 38, "tags": ["Reasoning", "STEM"], "desc": "OpenAI o3 deep reasoning model for math, science & architecture", "desc_zh": "OpenAI o3 深度数理逻辑与架构推演模型"},
+    "o4-mini": {"provider": "OpenAI", "avatar": "/static/characters/gpt.webp", "context": 200000, "featured": False, "rank": 39, "tags": ["Reasoning", "Compact"], "desc": "Compact chain-of-thought STEM reasoning", "desc_zh": "精悍高效的原生思维链数理与算法推理模型"},
+    "o3-mini": {"provider": "OpenAI", "avatar": "/static/characters/gpt.webp", "context": 200000, "featured": False, "rank": 40, "tags": ["Reasoning", "Fast"], "desc": "Fast STEM chain-of-thought reasoning endpoint", "desc_zh": "快速思维链代码与理科推理模型"},
+    "text-embedding-3-large": {"provider": "OpenAI", "avatar": "/static/characters/gpt.webp", "context": 8192, "featured": False, "rank": 60, "tags": ["Embeddings", "3072-dim"], "desc": "High-dimensional vector embeddings for RAG & semantic retrieval", "desc_zh": "3072 维高精度向量检索与企业知识库 RAG 嵌入模型"},
+    "text-embedding-3-small": {"provider": "OpenAI", "avatar": "/static/characters/gpt.webp", "context": 8192, "featured": False, "rank": 61, "tags": ["Embeddings", "1536-dim"], "desc": "Low-cost vector embeddings for high-volume indexing", "desc_zh": "超低成本大规模文档索引向量嵌入模型"},
+    # Google — Top 3 Flagships (Gemini 4 / 3.8) + 2.5 Series
     "gemini-4-carbon": {"provider": "Google", "avatar": "/static/characters/gemini.webp", "context": 2000000, "featured": True, "rank": 7, "tags": ["Flagship", "2M Context"], "desc": "Highest-capability Gemini 4 deep reasoning & full-repo synthesis", "desc_zh": "Gemini 4 最强旗舰，支持 2M 超长上下文全仓代码与深度推理"},
     "gemini-4-neon": {"provider": "Google", "avatar": "/static/characters/gemini.webp", "context": 2000000, "featured": True, "rank": 8, "tags": ["2M Context", "Multimodal"], "desc": "High-efficiency deep analysis across massive multimodal contexts", "desc_zh": "兼顾高吞吐与 2M 原生多模态理解的高效能主力模型"},
     "gemini-3.8-flash": {"provider": "Google", "avatar": "/static/characters/gemini.webp", "context": 1000000, "featured": True, "rank": 9, "tags": ["Ultra-Fast", "Agentic"], "desc": "High-throughput low-cost agentic coding & tool execution", "desc_zh": "高并发低延迟 Agent 编排与高频工具执行首选"},
-    "gemini-4-hydrogen": {"provider": "Google", "avatar": "/static/characters/gemini.webp", "context": 1000000, "featured": False, "rank": 15, "tags": ["General", "Fast"], "desc": "Streamlined general-purpose Gemini 4 tier", "desc_zh": "轻快通用的 Gemini 4 日常对话与批处理节点"},
-    # DeepSeek — Top 3 Flagships (V4)
+    "gemini-4-hydrogen": {"provider": "Google", "avatar": "/static/characters/gemini.webp", "context": 1000000, "featured": False, "rank": 21, "tags": ["General", "Fast"], "desc": "Streamlined general-purpose Gemini 4 tier", "desc_zh": "轻快通用的 Gemini 4 日常对话与批处理节点"},
+    "gemini-2.5-pro": {"provider": "Google", "avatar": "/static/characters/gemini.webp", "context": 1000000, "featured": False, "rank": 41, "tags": ["1M Context", "Thinking"], "desc": "Gemini 2.5 Pro multimodal reasoning & coding model", "desc_zh": "Gemini 2.5 Pro 百万上下文多模态思考与代码模型"},
+    "gemini-2.5-flash": {"provider": "Google", "avatar": "/static/characters/gemini.webp", "context": 1000000, "featured": False, "rank": 42, "tags": ["1M Context", "Fast"], "desc": "Gemini 2.5 Flash low-latency multimodal model", "desc_zh": "Gemini 2.5 Flash 高速多模态实时处理模型"},
+    # DeepSeek — Top 3 Flagships (V4) + Standard Official IDs
     "deepseek-v4-pro": {"provider": "DeepSeek", "avatar": "/static/characters/deepseek.webp", "context": 256000, "featured": True, "rank": 10, "tags": ["Flagship", "Reasoning"], "desc": "DeepSeek V4 Pro flagship for math, code & deep chain-of-thought", "desc_zh": "DeepSeek V4 Pro 旗舰，专精算法竞赛、硬核工程与深度思维链"},
     "deepseek-flash": {"provider": "DeepSeek", "avatar": "/static/characters/deepseek.webp", "context": 256000, "featured": True, "rank": 11, "tags": ["V4.1 Flash", "Ultra-Value"], "desc": "DeepSeek V4.1 Flash high-speed inference at minimal cost", "desc_zh": "DeepSeek V4.1 Flash 极速推理，极致性价比大规模调用首选"},
     "deepseek-r1": {"provider": "DeepSeek", "avatar": "/static/characters/deepseek.webp", "context": 128000, "featured": True, "rank": 12, "tags": ["Open-Weights", "CoT"], "desc": "Classic open-weights reinforcement reasoning checkpoint", "desc_zh": "经典开源强化学习长思维链推理模型"},
+    "deepseek-reasoner": {"provider": "DeepSeek", "avatar": "/static/characters/deepseek.webp", "context": 128000, "featured": False, "rank": 43, "tags": ["Official ID", "CoT"], "desc": "Standard DeepSeek Reasoner official SDK model ID", "desc_zh": "兼容官方 SDK 的 deepseek-reasoner 深度思考端点"},
+    "deepseek-chat": {"provider": "DeepSeek", "avatar": "/static/characters/deepseek.webp", "context": 128000, "featured": False, "rank": 44, "tags": ["Official ID", "Value"], "desc": "Standard DeepSeek Chat official SDK model ID", "desc_zh": "兼容官方 SDK 的 deepseek-chat 高性价比对话端点"},
     # xAI — Top 3 Flagships (Grok 4.7 / 4.6 / 4.5)
     "grok-4.7": {"provider": "xAI", "avatar": "/static/characters/grok.webp", "context": 512000, "featured": True, "rank": 13, "tags": ["Flagship", "Realtime"], "desc": "xAI flagship reasoning, code synthesis & unfiltered analysis", "desc_zh": "xAI 最新旗舰，强悍代码生成、深度推理与敏锐实时洞察"},
     "grok-4.6": {"provider": "xAI", "avatar": "/static/characters/grok.webp", "context": 512000, "featured": True, "rank": 14, "tags": ["Balanced", "Coding"], "desc": "High-compute Grok 4.6 general engineering model", "desc_zh": "高算力均衡工程模型，适配复杂重构与技术架构问答"},
     "grok-4.5": {"provider": "xAI", "avatar": "/static/characters/grok.webp", "context": 256000, "featured": True, "rank": 15, "tags": ["Fast", "Default"], "desc": "Low-latency Grok 4.5 developer session model", "desc_zh": "低延迟交互式开发辅助与快速问答主力"},
     # Extended Plaza Families (Qwen 4 / Kimi K3.1 / GLM 5.4)
-    "qwen4-max": {"provider": "Qwen", "avatar": "/static/characters/qwen.webp", "context": 512000, "featured": False, "rank": 20, "tags": ["Flagship", "Bilingual"], "desc": "Alibaba Qwen4 Max flagship bilingual reasoning & code", "desc_zh": "通义千问 Qwen4 Max 旗舰，中英双语复杂推理与代码能力拔群"},
-    "qwen3.5-flash": {"provider": "Qwen", "avatar": "/static/characters/qwen.webp", "context": 256000, "featured": False, "rank": 21, "tags": ["Fast", "Value"], "desc": "High-speed Qwen 3.5 Flash inference", "desc_zh": "千问 3.5 Flash 高速低延迟批处理与轻量化服务节点"},
-    "qwen3-vl-plus": {"provider": "Qwen", "avatar": "/static/characters/qwen.webp", "context": 256000, "featured": False, "rank": 22, "tags": ["Vision", "Multimodal"], "desc": "Vision-language UI & document understanding", "desc_zh": "高精度视觉语言模型，擅长 UI 截图识别与复杂图表解析"},
-    "kimi-k3.1-pro": {"provider": "Moonshot", "avatar": "/static/characters/kimi.webp", "context": 1000000, "featured": False, "rank": 23, "tags": ["1M Context", "3T MoE"], "desc": "Moonshot 3T-class 1M-context multimodal agentic flagship", "desc_zh": "月之暗面 3T 级混合专家百万上下文多模态 Agent 旗舰"},
-    "kimi-k3.1-pro-highspeed": {"provider": "Moonshot", "avatar": "/static/characters/kimi.webp", "context": 1000000, "featured": False, "rank": 24, "tags": ["Highspeed", "1M Context"], "desc": "Accelerated low-TTFT Kimi K3.1 Pro endpoint", "desc_zh": "首字极速加速版 Kimi K3.1 Pro 百万上下文专线"},
-    "kimi-k2.7-code": {"provider": "Moonshot", "avatar": "/static/characters/kimi.webp", "context": 256000, "featured": False, "rank": 25, "tags": ["Coding", "Agentic"], "desc": "Dedicated repository-scale coding specialist", "desc_zh": "面向仓库级重构与自动化单元测试的代码专精模型"},
-    "glm-5.4": {"provider": "Zhipu", "avatar": "/static/characters/glm.webp", "context": 256000, "featured": False, "rank": 26, "tags": ["Loop-Transformer", "Coding"], "desc": "Zhipu GLM-5.4 flagship loop-transformer for agentic engineering", "desc_zh": "智谱 GLM-5.4 循环 Transformer 架构旗舰，深耕智能体工程"},
-    "glm-5.3": {"provider": "Zhipu", "avatar": "/static/characters/glm.webp", "context": 256000, "featured": False, "rank": 27, "tags": ["Reasoning", "Tool-Use"], "desc": "Enterprise function-calling & structured reasoning", "desc_zh": "企业级高可靠 Function Calling 与结构化推演模型"},
-    "glm-5.3-flash": {"provider": "Zhipu", "avatar": "/static/characters/glm.webp", "context": 256000, "featured": False, "rank": 28, "tags": ["Ultra-Fast", "Multimodal"], "desc": "Lightweight high-concurrency multimodal GLM", "desc_zh": "超轻量高并发多模态实时推理节点"},
+    "qwen4-max": {"provider": "Qwen", "avatar": "/static/characters/qwen.webp", "context": 512000, "featured": False, "rank": 22, "tags": ["Flagship", "Bilingual"], "desc": "Alibaba Qwen4 Max flagship bilingual reasoning & code", "desc_zh": "通义千问 Qwen4 Max 旗舰，中英双语复杂推理与代码能力拔群"},
+    "qwen3.5-flash": {"provider": "Qwen", "avatar": "/static/characters/qwen.webp", "context": 256000, "featured": False, "rank": 23, "tags": ["Fast", "Value"], "desc": "High-speed Qwen 3.5 Flash inference", "desc_zh": "千问 3.5 Flash 高速低延迟批处理与轻量化服务节点"},
+    "qwen3-vl-plus": {"provider": "Qwen", "avatar": "/static/characters/qwen.webp", "context": 256000, "featured": False, "rank": 24, "tags": ["Vision", "Multimodal"], "desc": "Vision-language UI & document understanding", "desc_zh": "高精度视觉语言模型，擅长 UI 截图识别与复杂图表解析"},
+    "kimi-k3.1-pro": {"provider": "Moonshot", "avatar": "/static/characters/kimi.webp", "context": 1000000, "featured": False, "rank": 25, "tags": ["1M Context", "3T MoE"], "desc": "Moonshot 3T-class 1M-context multimodal agentic flagship", "desc_zh": "月之暗面 3T 级混合专家百万上下文多模态 Agent 旗舰"},
+    "kimi-k3.1-pro-highspeed": {"provider": "Moonshot", "avatar": "/static/characters/kimi.webp", "context": 1000000, "featured": False, "rank": 26, "tags": ["Highspeed", "1M Context"], "desc": "Accelerated low-TTFT Kimi K3.1 Pro endpoint", "desc_zh": "首字极速加速版 Kimi K3.1 Pro 百万上下文专线"},
+    "kimi-k2.7-code": {"provider": "Moonshot", "avatar": "/static/characters/kimi.webp", "context": 256000, "featured": False, "rank": 27, "tags": ["Coding", "Agentic"], "desc": "Dedicated repository-scale coding specialist", "desc_zh": "面向仓库级重构与自动化单元测试的代码专精模型"},
+    "glm-5.4": {"provider": "Zhipu", "avatar": "/static/characters/glm.webp", "context": 256000, "featured": False, "rank": 28, "tags": ["Loop-Transformer", "Coding"], "desc": "Zhipu GLM-5.4 flagship loop-transformer for agentic engineering", "desc_zh": "智谱 GLM-5.4 循环 Transformer 架构旗舰，深耕智能体工程"},
+    "glm-5.3": {"provider": "Zhipu", "avatar": "/static/characters/glm.webp", "context": 256000, "featured": False, "rank": 29, "tags": ["Reasoning", "Tool-Use"], "desc": "Enterprise function-calling & structured reasoning", "desc_zh": "企业级高可靠 Function Calling 与结构化推演模型"},
+    "glm-5.3-flash": {"provider": "Zhipu", "avatar": "/static/characters/glm.webp", "context": 256000, "featured": False, "rank": 45, "tags": ["Ultra-Fast", "Multimodal"], "desc": "Lightweight high-concurrency multimodal GLM", "desc_zh": "超轻量高并发多模态实时推理节点"},
 }
+
+
+def get_production_security_warnings() -> list[str]:
+    warnings: list[str] = []
+    if settings.secret_key in {"dev-moliply-relay-secret-change-in-production", "change-me-to-random-64-char-secret"} or len(settings.secret_key) < 24:
+        warnings.append("SECRET_KEY 仍为默认或弱密钥，请在 .env 中配置至少 32 位随机强密钥")
+    if settings.admin_password in {"admin123456", "change-me-strong-password"} or len(settings.admin_password) < 10:
+        warnings.append("ADMIN_PASSWORD 仍为默认密码或少于 10 位，请立即修改强密码")
+    if settings.relay_internal_secret in {"dev-internal-bridge-secret", "change-me-shared-secret-with-moliply-shop"}:
+        warnings.append("RELAY_INTERNAL_SECRET 仍为默认密钥，如启用商城互通请配置高强度共享密钥")
+    if not settings.master_aes_key.strip():
+        warnings.append("MASTER_AES_KEY 未单独设置（当前派生自 SECRET_KEY），生产环境建议独立配置 32 字节 Base64 密钥")
+    return warnings
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     init_db()
+    if settings.app_env.strip().lower() == "production":
+        for w in get_production_security_warnings():
+            logger.warning("[SECURITY] %s", w)
     stop_event = asyncio.Event()
     patrol_task = asyncio.create_task(patrol.background_patrol_loop(SessionLocal, stop_event))
     try:
@@ -91,7 +130,26 @@ async def lifespan(_: FastAPI):
         await adapters.close_all_clients()
 
 
-app = FastAPI(title="MOLIPLY.COM AI Relay", lifespan=lifespan)
+app = FastAPI(title="MOLIPLY.COM AI Relay", lifespan=lifespan, docs_url="/openapi-docs", redoc_url=None)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["*"],
+    expose_headers=[
+        "X-Request-Id",
+        "Retry-After",
+        "X-RateLimit-Scope",
+        "X-RateLimit-Metric",
+        "X-RateLimit-Limit",
+        "x-moliply-channel",
+        "x-moliply-group",
+        "x-moliply-session-fp",
+        "x-moliply-byok",
+    ],
+)
 
 if STATIC_DIR.is_dir():
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
@@ -108,6 +166,9 @@ async def _req_id_mw(request: Request, call_next):
     request.state.req_id = rid
     resp = await call_next(request)
     resp.headers["X-Request-Id"] = rid
+    resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+    resp.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+    resp.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
     return resp
 
 
@@ -134,6 +195,159 @@ def _log_usage(**kw) -> None:
         db.commit()
 
 
+async def _try_dispatch_user_byok(
+    request: Request,
+    db: Session,
+    *,
+    byok_row: RelayUserByokKey,
+    api_key_id: int,
+    eff_group: str,
+    sess_fp: str,
+    protocol: str,
+    path: str,
+    model: str,
+    is_stream: bool,
+    send_body: bytes,
+    req_id: str,
+    t0: float,
+) -> Response | None:
+    """Attempt zero-fee pass-through using the customer's own encrypted BYOK credential.
+    Returns `Response` on definitive completion, or `None` if `fallback_to_pool` should take over.
+    """
+    try:
+        safe_base = _validate_public_https_url(byok_row.base_url)
+        secret = decrypt_text(byok_row.api_key_enc).strip()
+    except Exception:  # noqa: BLE001
+        return None if byok_row.fallback_to_pool else JSONResponse(
+            adapters.protocol_error_response(protocol, 502, "Invalid BYOK configuration", "byok_error"),
+            status_code=502,
+        )
+
+    scheme = "x-api-key" if protocol == "anthropic" else ("x-goog-api-key" if protocol == "gemini" else "bearer")
+    cred = credentials.ResolvedCredential(secret=secret, auth_scheme=scheme)
+    headers = adapters.build_upstream_headers(dict(request.headers), cred)
+    url = _upstream_url(safe_base, path, request.url.query)
+    client = adapters.get_upstream_client(-int(byok_row.id), None)
+
+    try:
+        if is_stream:
+            req_obj = client.build_request(
+                request.method,
+                url,
+                headers=headers,
+                content=send_body,
+                timeout=httpx.Timeout(connect=10.0, read=settings.stream_read_timeout_sec, write=60.0, pool=10.0),
+            )
+            resp = await asyncio.wait_for(client.send(req_obj, stream=True), timeout=settings.default_first_byte_timeout_sec)
+        else:
+            resp = await asyncio.wait_for(client.request(request.method, url, headers=headers, content=send_body), timeout=45.0)
+    except (httpx.HTTPError, asyncio.TimeoutError) as exc:
+        byok_row.last_status = f"Error: {type(exc).__name__}"
+        db.add(byok_row)
+        db.commit()
+        if byok_row.fallback_to_pool:
+            return None
+        return JSONResponse(
+            adapters.protocol_error_response(protocol, 502, f"BYOK upstream network error: {type(exc).__name__}", "byok_upstream_error"),
+            status_code=502,
+        )
+
+    if resp.status_code >= 400 and byok_row.fallback_to_pool and resp.status_code in (_RETRYABLE | {401, 402, 403}):
+        sc = resp.status_code
+        await resp.aclose()
+        byok_row.last_status = f"Fallback (HTTP {sc})"
+        db.add(byok_row)
+        db.commit()
+        return None
+
+    byok_row.last_used_at = utcnow()
+    byok_row.last_status = f"HTTP {resp.status_code}"
+    db.add(byok_row)
+    db.commit()
+
+    if is_stream:
+        out_h = {k: v for k, v in resp.headers.items() if k.lower() not in {"content-length", "transfer-encoding", "connection"}}
+        out_h["x-moliply-byok"] = byok_row.provider
+        out_h["x-moliply-group"] = eff_group
+        out_h["x-moliply-session-fp"] = sess_fp
+
+        async def _byok_gen(r=resp, m=model, kid=api_key_id, rid=req_id, g_slug=eff_group) -> AsyncIterator[bytes]:
+            usage = adapters.UsageSummary()
+            ttft, buf = 0, ""
+            try:
+                async for chunk in r.aiter_bytes():
+                    if ttft == 0:
+                        ttft = int((time.monotonic() - t0) * 1000)
+                    buf += chunk.decode("utf-8", errors="ignore")
+                    while "\n" in buf:
+                        line, buf = buf.split("\n", 1)
+                        adapters.update_usage_from_sse_line(protocol, line, usage)
+                    yield chunk
+            finally:
+                if buf.strip():
+                    adapters.update_usage_from_sse_line(protocol, buf, usage)
+                await r.aclose()
+                state_store.release_slot(f"grp:{g_slug}", rid)
+                _log_usage(
+                    request_id=rid,
+                    api_key_id=kid,
+                    channel_id=None,
+                    group_slug=g_slug,
+                    protocol=protocol,
+                    model=m,
+                    is_stream=True,
+                    status_code=r.status_code,
+                    input_tokens=usage.input_tokens,
+                    output_tokens=usage.output_tokens,
+                    cache_creation_tokens=usage.cache_creation_tokens + usage.cache_creation_1h_tokens,
+                    cache_read_tokens=usage.cache_read_tokens,
+                    cost_usd=Decimal("0"),
+                    upstream_cost_usd=Decimal("0"),
+                    group_multiplier=Decimal("0"),
+                    billing_source="user_byok",
+                    ttft_ms=ttft,
+                    total_ms=int((time.monotonic() - t0) * 1000),
+                )
+
+        return StreamingResponse(_byok_gen(), status_code=resp.status_code, media_type=resp.headers.get("content-type", "text/event-stream"), headers=out_h)
+
+    content, sc = resp.content, resp.status_code
+    state_store.release_slot(f"grp:{eff_group}", req_id)
+    usage = adapters.UsageSummary()
+    if sc < 400:
+        try:
+            usage = adapters.extract_usage_from_json(protocol, json.loads(content))
+        except ValueError:
+            pass
+    ms = int((time.monotonic() - t0) * 1000)
+    _log_usage(
+        request_id=req_id,
+        api_key_id=api_key_id,
+        channel_id=None,
+        group_slug=eff_group,
+        protocol=protocol,
+        model=model,
+        is_stream=False,
+        status_code=sc,
+        input_tokens=usage.input_tokens,
+        output_tokens=usage.output_tokens,
+        cache_creation_tokens=usage.cache_creation_tokens + usage.cache_creation_1h_tokens,
+        cache_read_tokens=usage.cache_read_tokens,
+        cost_usd=Decimal("0"),
+        upstream_cost_usd=Decimal("0"),
+        group_multiplier=Decimal("0"),
+        billing_source="user_byok",
+        ttft_ms=ms,
+        total_ms=ms,
+    )
+    return Response(
+        content=content,
+        status_code=sc,
+        media_type=resp.headers.get("content-type", "application/json"),
+        headers={"x-moliply-byok": byok_row.provider, "x-moliply-group": eff_group, "x-moliply-session-fp": sess_fp},
+    )
+
+
 async def _proxy(request: Request, db: Session, *, protocol: str, path: str, model_hint: str = "", stream_hint: bool = False) -> Response:
     t0 = time.monotonic()
     req_id = getattr(request.state, "req_id", "") or uuid.uuid4().hex[:16]
@@ -142,7 +356,7 @@ async def _proxy(request: Request, db: Session, *, protocol: str, path: str, mod
         return JSONResponse(adapters.protocol_error_response(protocol, 401, "Invalid or revoked MOLIPLY API key", "authentication_error"), status_code=401)
 
     raw_body = await request.body()
-    _, det_model, det_stream = adapters.maybe_remap_model(raw_body, None, protocol=protocol, path=path)
+    byok_send_body, det_model, det_stream = adapters.maybe_remap_model(raw_body, None, protocol=protocol, path=path)
     model = det_model or model_hint or "unknown"
     is_stream = det_stream or stream_hint
     est_in_tok, req_max_tok = adapters.estimate_input_tokens_from_body(raw_body)
@@ -177,6 +391,38 @@ async def _proxy(request: Request, db: Session, *, protocol: str, path: str, mod
             status_code=429,
             headers={"Retry-After": "2"},
         )
+
+    # Optional Customer BYOK zero-fee route (prioritized when user configured an active matching BYOK key)
+    if owner_email:
+        byok_candidates = (
+            db.query(RelayUserByokKey)
+            .filter(
+                RelayUserByokKey.user_email == owner_email,
+                RelayUserByokKey.protocol == protocol,
+                RelayUserByokKey.enabled.is_(True),
+            )
+            .order_by(RelayUserByokKey.id.asc())
+            .all()
+        )
+        matched_byok = next((b for b in byok_candidates if risk._model_matches_acl(b.models_json, model)), None)
+        if matched_byok is not None:
+            byok_resp = await _try_dispatch_user_byok(
+                request,
+                db,
+                byok_row=matched_byok,
+                api_key_id=api_key.id,
+                eff_group=eff_group,
+                sess_fp=sess_fp,
+                protocol=protocol,
+                path=path,
+                model=model,
+                is_stream=is_stream,
+                send_body=byok_send_body,
+                req_id=req_id,
+                t0=t0,
+            )
+            if byok_resp is not None:
+                return byok_resp
 
     reserve = pricing.estimate_preauth_reserve_usd(
         model=model,
@@ -435,6 +681,7 @@ async def _proxy(request: Request, db: Session, *, protocol: str, path: str, mod
 @app.get("/models", response_class=HTMLResponse)
 @app.get("/pricing", response_class=HTMLResponse)
 @app.get("/docs", response_class=HTMLResponse)
+@app.get("/status", response_class=HTMLResponse)
 async def home() -> HTMLResponse:
     return HTMLResponse(PORTAL_HTML.read_text(encoding="utf-8"))
 
@@ -442,6 +689,21 @@ async def home() -> HTMLResponse:
 @app.get("/admin", response_class=HTMLResponse)
 async def admin_console() -> HTMLResponse:
     return HTMLResponse(ADMIN_HTML.read_text(encoding="utf-8"))
+
+
+@app.get("/robots.txt", response_class=PlainTextResponse)
+async def robots_txt() -> PlainTextResponse:
+    base = settings.public_base_url.rstrip("/")
+    return PlainTextResponse(f"User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /api/\nDisallow: /internal/\nSitemap: {base}/sitemap.xml\n")
+
+
+@app.get("/sitemap.xml")
+async def sitemap_xml() -> Response:
+    base = settings.public_base_url.rstrip("/")
+    urls = ["/", "/models", "/docs", "/status", "/workspace"]
+    items = "".join(f"<url><loc>{base}{u}</loc><changefreq>daily</changefreq></url>" for u in urls)
+    xml = f'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{items}</urlset>'
+    return Response(content=xml, media_type="application/xml")
 
 
 @app.get("/healthz")
@@ -459,9 +721,48 @@ def public_status(db: Session = Depends(get_db)) -> dict[str, Any]:
 def metrics(db: Session = Depends(get_db)) -> PlainTextResponse:
     since = utcnow() - timedelta(hours=24)
     active_ch = db.query(func.count(RelayChannel.id)).filter(RelayChannel.status == "ACTIVE").scalar() or 0
+    open_ch = db.query(func.count(RelayChannel.id)).filter(RelayChannel.status == "CIRCUIT_OPEN").scalar() or 0
     active_k = db.query(func.count(RelayApiKey.id)).filter(RelayApiKey.status == "ACTIVE").scalar() or 0
     req_24h = db.query(func.count(RelayUsageLog.id)).filter(RelayUsageLog.created_at >= since).scalar() or 0
-    return PlainTextResponse(f"moliply_relay_channels_active {active_ch}\nmoliply_relay_keys_active {active_k}\nmoliply_relay_requests_24h {req_24h}\n")
+    err_24h = db.query(func.count(RelayUsageLog.id)).filter(RelayUsageLog.created_at >= since, RelayUsageLog.status_code >= 500).scalar() or 0
+    lines = [
+        "# HELP moliply_relay_channels_active Active healthy upstream channels",
+        "# TYPE moliply_relay_channels_active gauge",
+        f"moliply_relay_channels_active {active_ch}",
+        "# HELP moliply_relay_channels_circuit_open Channels currently in circuit-breaker cooldown",
+        "# TYPE moliply_relay_channels_circuit_open gauge",
+        f"moliply_relay_channels_circuit_open {open_ch}",
+        "# HELP moliply_relay_keys_active Active customer API keys",
+        "# TYPE moliply_relay_keys_active gauge",
+        f"moliply_relay_keys_active {active_k}",
+        "# HELP moliply_relay_requests_24h Gateway requests served over the past 24 hours",
+        "# TYPE moliply_relay_requests_24h gauge",
+        f"moliply_relay_requests_24h {req_24h}",
+        "# HELP moliply_relay_5xx_24h Gateway 5xx responses over the past 24 hours",
+        "# TYPE moliply_relay_5xx_24h gauge",
+        f"moliply_relay_5xx_24h {err_24h}",
+        "",
+    ]
+    return PlainTextResponse("\n".join(lines))
+
+
+def _avatar_for_protocol(protocol: str, model_id: str) -> str:
+    m = model_id.lower()
+    if "deepseek" in m:
+        return "/static/characters/deepseek.webp"
+    if "grok" in m:
+        return "/static/characters/grok.webp"
+    if "qwen" in m:
+        return "/static/characters/qwen.webp"
+    if "kimi" in m or "moonshot" in m:
+        return "/static/characters/kimi.webp"
+    if "glm" in m:
+        return "/static/characters/glm.webp"
+    if protocol == "gemini" or "gemini" in m:
+        return "/static/characters/gemini.webp"
+    if protocol == "openai" or "gpt" in m or m.startswith(("o1", "o3", "o4")):
+        return "/static/characters/gpt.webp"
+    return "/static/characters/claude.webp"
 
 
 @app.get("/v1/pricing")
@@ -470,22 +771,23 @@ def public_pricing(db: Session = Depends(get_db)) -> dict[str, Any]:
     return {
         "currency": "USD",
         "unit": "per_1m_tokens",
+        "api_base": settings.public_base_url.rstrip("/"),
         "models": [
             {
                 "model": s.model_pattern,
                 "protocol": s.protocol,
                 "provider": _MODEL_META.get(s.model_pattern, {}).get("provider", s.protocol.title()),
-                "avatar": _MODEL_META.get(s.model_pattern, {}).get("avatar", "/static/characters/claude.webp"),
+                "avatar": _MODEL_META.get(s.model_pattern, {}).get("avatar", _avatar_for_protocol(s.protocol, s.model_pattern)),
                 "context_length": _MODEL_META.get(s.model_pattern, {}).get("context", 256000),
                 "featured": bool(_MODEL_META.get(s.model_pattern, {}).get("featured", False)),
                 "rank": int(_MODEL_META.get(s.model_pattern, {}).get("rank", 99)),
                 "tags": _MODEL_META.get(s.model_pattern, {}).get("tags", []),
                 "description": _MODEL_META.get(s.model_pattern, {}).get("desc", "Zero-mutation pass-through frontier model"),
-                "description_zh": _MODEL_META.get(s.model_pattern, {}).get("desc_zh", ""),
-                "input_per_1m": float(s.input_per_1m),
-                "output_per_1m": float(s.output_per_1m),
-                "cache_write_per_1m": float(s.cache_write_per_1m),
-                "cache_read_per_1m": float(s.cache_read_per_1m),
+                "description_zh": _MODEL_META.get(s.model_pattern, {}).get("desc_zh", "零畸变原生透传模型"),
+                "input_per_1m": float(s.input_per_1m * s.retail_multiplier),
+                "output_per_1m": float(s.output_per_1m * s.retail_multiplier),
+                "cache_write_per_1m": float(s.cache_write_per_1m * s.retail_multiplier),
+                "cache_read_per_1m": float(s.cache_read_per_1m * s.retail_multiplier),
             }
             for s in sorted(specs, key=lambda x: (_MODEL_META.get(x.model_pattern, {}).get("rank", 99), x.model_pattern))
         ],
@@ -494,9 +796,49 @@ def public_pricing(db: Session = Depends(get_db)) -> dict[str, Any]:
 
 @app.get("/v1/models")
 def list_models(request: Request, db: Session = Depends(get_db)) -> Response:
-    if accounting.authenticate_key(db, _extract_key(request)) is None:
+    k = accounting.authenticate_key(db, _extract_key(request))
+    if k is None:
         return JSONResponse(adapters.protocol_error_response("openai", 401, "Invalid API key", "authentication_error"), status_code=401)
-    return JSONResponse({"object": "list", "data": [{"id": p.model_pattern, "object": "model", "owned_by": "moliply"} for p in pricing.DEFAULT_PRICES]})
+    allowed_protos = {str(p).lower() for p in (k.allowed_protocols or ["anthropic", "openai", "gemini"])}
+    specs = pricing._load_prices(db)
+    data = []
+    for p in sorted(specs, key=lambda x: (_MODEL_META.get(x.model_pattern, {}).get("rank", 99), x.model_pattern)):
+        if "*" not in allowed_protos and p.protocol.lower() not in allowed_protos:
+            continue
+        if not risk._model_matches_acl(k.allowed_models, p.model_pattern):
+            continue
+        prov = _MODEL_META.get(p.model_pattern, {}).get("provider", "moliply").lower()
+        data.append(
+            {
+                "id": p.model_pattern,
+                "object": "model",
+                "created": 1735689600,
+                "owned_by": prov,
+            }
+        )
+    return JSONResponse({"object": "list", "data": data})
+
+
+@app.get("/v1beta/models")
+def list_gemini_models(request: Request, db: Session = Depends(get_db)) -> Response:
+    k = accounting.authenticate_key(db, _extract_key(request))
+    if k is None:
+        return JSONResponse(adapters.protocol_error_response("gemini", 401, "Invalid API key", "UNAUTHENTICATED"), status_code=401)
+    specs = [s for s in pricing._load_prices(db) if s.protocol == "gemini" and risk._model_matches_acl(k.allowed_models, s.model_pattern)]
+    return JSONResponse(
+        {
+            "models": [
+                {
+                    "name": f"models/{s.model_pattern}",
+                    "displayName": s.model_pattern,
+                    "inputTokenLimit": _MODEL_META.get(s.model_pattern, {}).get("context", 1000000),
+                    "outputTokenLimit": 65536,
+                    "supportedGenerationMethods": ["generateContent", "streamGenerateContent", "countTokens"],
+                }
+                for s in specs
+            ]
+        }
+    )
 
 
 @app.get("/v1/me/usage")
@@ -504,9 +846,30 @@ def self_usage(request: Request, db: Session = Depends(get_db)) -> Response:
     k = accounting.authenticate_key(db, _extract_key(request))
     if k is None:
         return JSONResponse(adapters.protocol_error_response("openai", 401, "Invalid API key", "authentication_error"), status_code=401)
-    agg = db.query(func.count(RelayUsageLog.id), func.coalesce(func.sum(RelayUsageLog.cache_read_tokens), 0)).filter(RelayUsageLog.api_key_id == k.id).first()
+    agg = db.query(
+        func.count(RelayUsageLog.id),
+        func.coalesce(func.sum(RelayUsageLog.cache_read_tokens), 0),
+        func.coalesce(func.sum(RelayUsageLog.input_tokens), 0),
+        func.coalesce(func.sum(RelayUsageLog.output_tokens), 0),
+    ).filter(RelayUsageLog.api_key_id == k.id).first()
     rem = max(Decimal("0"), Decimal(k.credit_limit_usd) - Decimal(k.used_usd))
-    return JSONResponse({"key_prefix": k.key_prefix, "status": k.status, "credit_limit_usd": float(k.credit_limit_usd), "used_usd": float(k.used_usd), "remaining_usd": float(rem), "requests_total": int(agg[0] or 0) if agg else 0, "cache_read_tokens_total": int(agg[1] or 0) if agg else 0})
+    return JSONResponse(
+        {
+            "key_prefix": k.key_prefix,
+            "label": k.label,
+            "status": k.status,
+            "credit_limit_usd": float(k.credit_limit_usd),
+            "used_usd": float(k.used_usd),
+            "reserved_usd": float(k.reserved_usd),
+            "remaining_usd": float(rem),
+            "rpm_limit": k.rpm_limit,
+            "tpm_limit": k.tpm_limit,
+            "requests_total": int(agg[0] or 0) if agg else 0,
+            "cache_read_tokens_total": int(agg[1] or 0) if agg else 0,
+            "input_tokens_total": int(agg[2] or 0) if agg else 0,
+            "output_tokens_total": int(agg[3] or 0) if agg else 0,
+        }
+    )
 
 
 @app.post("/v1/messages")

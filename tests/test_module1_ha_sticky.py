@@ -38,22 +38,25 @@ def test_reversible_migrations_upgrade_and_downgrade(tmp_path) -> None:
         conn.execute(text("CREATE TABLE relay_usage_logs (id INTEGER PRIMARY KEY, api_key_id INTEGER)"))
 
     applied = upgrade(eng)
-    assert len(applied) == 3
+    assert len(applied) == 4
     cols_ch = {c["name"] for c in inspect(eng).get_columns("relay_channels")}
     assert {"group_slug", "allowed_groups_json", "first_byte_timeout_sec", "health_check_enabled"}.issubset(cols_ch)
     assert "relay_groups" in inspect(eng).get_table_names()
     assert "relay_reconciliation_reports" in inspect(eng).get_table_names()
+    assert "relay_redeem_codes" in inspect(eng).get_table_names()
+    assert "relay_user_byok_keys" in inspect(eng).get_table_names()
 
     reverted = downgrade(eng, target="base")
-    assert len(reverted) == 3
+    assert len(reverted) == 4
     cols_after = {c["name"] for c in inspect(eng).get_columns("relay_channels")}
     assert "group_slug" not in cols_after
     assert "first_byte_timeout_sec" not in cols_after
     assert "relay_groups" not in inspect(eng).get_table_names()
+    assert "relay_redeem_codes" not in inspect(eng).get_table_names()
 
     # Re-apply cleanly
     reapplied = upgrade(eng)
-    assert len(reapplied) == 3
+    assert len(reapplied) == 4
     eng.dispose()
 
 

@@ -1,28 +1,39 @@
-# MOLIPLY.COM — Standalone AI Model Routing & Transparent Relay Platform
+# MOLIPLY.COM — Production Multi-Model AI API Gateway & Workspace
 
-Independent, zero-mutation AI API gateway (`https://moliply.com` / `https://api.moliply.com`) designed in the **Illoca Architectural Blueprint × AI Gijinka** visual language.
+Independent, zero-mutation commercial AI API gateway (`https://moliply.com` / `https://api.moliply.com`) built with FastAPI, SQLAlchemy 2.0, Redis/Lua distributed state, and a bilingual Shallow-Water Editorial customer workspace.
 
-## Architecture
+## Core Production Capabilities
 - **Native Zero-Mutation Pass-Through**:
-  - Anthropic (`/v1/messages`, `/v1/messages/count_tokens`) — preserves Prompt Caching (0.1x read / 1.25x write), Extended Thinking, Tool Use.
-  - OpenAI (`/v1/chat/completions`, `/v1/responses`, `/v1/embeddings`, `/v1/models`).
-  - Google Gemini (`/v1beta/models/*`).
-- **Dual-Mode Upstream Pool**: Commercial API Keys (`api_key`), OAuth Subscription Reverse-Proxy (`oauth_token` with single-flight refresh lock & `AUTH_EXPIRED` alerts), and CCE Pool Bridge (`cce_pool`), each with isolated sticky egress proxy, `max_concurrency`, `rpm_limit`, sticky session affinity, and 3-failure circuit breaker.
-- **Customer Portal (`https://moliply.com/`)**: Email Register/Login, Google & GitHub OAuth2, Models Directory with AI Gijinka portraits & interactive Cost Calculator, Streaming SSE Playground, Self-Service Sub-Key Split & Instant Revoke, Zero-Content Activity Ledger, and built-in Admin Console.
-- **Storefront Bridge (`/internal/keys/*`)**: Clean internal API authenticated by `RELAY_INTERNAL_SECRET` so `moliply.shop` can auto-mint API keys on order payment and revoke them on refund.
+  - **Anthropic** (`/v1/messages`, `/v1/messages/count_tokens`) — preserves Prompt Caching (`0.1×` read / `1.25×` 5m write / `2.0×` 1h write), Extended Thinking, and Tool Use.
+  - **OpenAI** (`/v1/chat/completions`, `/v1/responses`, `/v1/embeddings`, `/v1/models`) — auto-injects `stream_options.include_usage=true` and normalizes disjoint cached tokens.
+  - **Google Gemini** (`/v1beta/models/*`, `GET /v1beta/models`) — native streaming and thoughts token accounting.
+- **High-Availability Sticky Routing & Pool Isolation**:
+  - 4 built-in isolation tiers (`default`, `official-high-stability`, `budget-pool`, `enterprise`), prefix-hash session affinity (`session_fp`), single-flight Half-Open circuit breaker, and active background health patrol.
+- **100% Real-Data Customer Workspace (`/workspace`, `/models`, `/docs`, `/status`)**:
+  - Email + OAuth2 + Turnstile anti-abuse auth, API key issuance, lossless secret rotation, sub-key quota splitting/transfers, per-key RPM/TPM & model whitelists, AES-256-GCM Customer BYOK (`$0` gateway fee + pool fallback), CSV ledger export, and 3-protocol SSE Streaming Playground.
+- **5-Rail Commercial Billing + Instant Redeem Codes**:
+  - Signed Stripe Checkout (USD), signed Epay WeChat/Alipay (CNY), USDT wallet checkout, **Prepaid Redeem & Campaign Codes (`MOLI-XXXX-...`)**, and `moliply.shop` internal bridge (`/internal/*`).
+- **Executive Admin Cockpit (`/admin`)**:
+  - 1-click upstream provider templates, `model_map` remapping, order confirmation, batch redeem-code generator, new-user trial bonus toggle, user group assignment, live model pricing overrides, daily financial reconciliation, and production readiness diagnostics.
 
-## Quick Start (Local)
+## Quick Start (Local Development)
 ```bash
 python -m venv .venv
-.venv/Scripts/activate  # or source .venv/bin/activate
+.venv/Scripts/activate  # Linux/macOS: source .venv/bin/activate
 pip install -r requirements.txt
 uvicorn app.main:app --reload --port 8090
 ```
 
-## Production Deploy (`moliply.com`)
+## Production Launch (`moliply.com`)
 ```bash
-cp .env.example .env
-# Edit .env with POSTGRES_PASSWORD, MASTER_AES_KEY, ADMIN_PASSWORD, RELAY_INTERNAL_SECRET
+# 1. Generate .env with fresh 256-bit cryptographic secrets & strong admin password:
+python3 scripts/preflight_check.py --init-env
+
+# 2. Edit .env to set PUBLIC_BASE_URL (and optional Stripe / Epay / OAuth / S3 keys)
+# 3. Build and launch Redis + Gateway containers (persisted in Docker /data volume):
 docker compose up -d --build
+
+# 4. Verify readiness:
+docker exec moliply-relay-relay-1 python scripts/preflight_check.py
 ```
-Then append `deploy/Caddyfile.snippet` to `/opt/caddy/sites-enabled/40-moliply-relay.caddy` and reload Caddy.
+Then add `deploy/Caddyfile.snippet` to `/opt/caddy/sites-enabled/40-moliply-relay.caddy` and reload Caddy.

@@ -62,7 +62,8 @@ class Settings(BaseSettings):
     backup_s3_region: str = "auto"
     backup_retention_days: int = 14
 
-    # In-site Billing & Payment Rails (WeChat / Alipay / Stripe Card USD / USDT)
+    # In-site Billing, Growth & Payment Rails (WeChat / Alipay / Stripe Card USD / USDT / Redeem)
+    new_user_trial_usd: float = 0.0
     usd_to_cny_rate: float = 7.25
     stripe_secret_key: str = ""
     stripe_webhook_secret: str = ""
@@ -71,6 +72,7 @@ class Settings(BaseSettings):
     epay_key: str = ""
     usdt_trc20_address: str = ""
     usdt_erc20_address: str = ""
+    support_contact: str = ""
 
 
 settings = Settings()
