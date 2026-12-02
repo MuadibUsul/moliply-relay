@@ -246,16 +246,17 @@ def issue_and_send_otp(
     action_zh = "注册账户验证" if purpose == "register" else ("重置登录密码" if purpose == "reset_password" else "发信连通性测试")
     subject = f"[MOLIPLY] 您的验证码：{code}（{action_zh}）"
     text_body = (
-        f"您好，\n\n您正在 MOLIPLY AI 网关进行【{action_zh}】，本次 6 位安全验证码为：{code}\n"
-        f"验证码有效期 10 分钟，请勿泄露给他人。如非本人操作请忽略本邮件。\n\n— MOLIPLY.COM"
+        f"您好，\n\n您正在 MOLIPLY AI 网关（Mosiken LLC 旗下平台）进行【{action_zh}】，本次 6 位安全验证码为：{code}\n"
+        f"验证码有效期 10 分钟，请勿泄露给他人。如非本人操作请忽略本邮件。\n\n— © 2026 Mosiken LLC · MOLIPLY.COM"
     )
     html_body = f"""
     <div style="font-family:system-ui,-apple-system,'PingFang SC',sans-serif;max-width:520px;margin:20px auto;padding:28px;border-radius:18px;background:#F4FAFD;border:1px solid #BCE0EE;color:#062338">
-      <div style="font-size:12px;letter-spacing:0.08em;color:#517A95;font-weight:600">MOLIPLY AI API GATEWAY</div>
+      <div style="font-size:12px;letter-spacing:0.08em;color:#517A95;font-weight:600">MOLIPLY AI API GATEWAY · MOSIKEN LLC</div>
       <h2 style="margin:10px 0 8px;font-size:21px">{action_zh}</h2>
       <p style="font-size:14px;color:#2E5670;line-height:1.6">您好，您正在使用邮箱 <b>{norm_email}</b> 进行验证，请在页面输入以下 6 位数字验证码：</p>
       <div style="margin:20px 0;padding:16px;text-align:center;background:#FFFFFF;border-radius:14px;border:1px solid #BCE0EE;font-family:monospace;font-size:32px;font-weight:700;letter-spacing:8px;color:#072D47">{code}</div>
-      <p style="font-size:12.5px;color:#517A95;margin:0">该验证码 10 分钟内有效（输错 5 次自动失效）。如非您本人发起，请直接忽略此邮件。</p>
+      <p style="font-size:12.5px;color:#517A95;margin:0 0 14px">该验证码 10 分钟内有效（输错 5 次自动失效）。如非您本人发起，请直接忽略此邮件。</p>
+      <div style="padding-top:12px;border-top:1px solid #D5ECF6;font-size:11.5px;color:#6D9BB8">© 2026 Mosiken LLC · All rights reserved · https://moliply.com</div>
     </div>
     """
     try:

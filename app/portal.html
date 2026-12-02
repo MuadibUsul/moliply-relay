@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>MOLIPLY — Multi-Model AI API Gateway &amp; Workspace</title>
-  <meta name="description" content="MOLIPLY 零畸变多模型 AI API 统一网关 — 原生直通 Anthropic Claude、OpenAI GPT、Google Gemini、DeepSeek 与 Grok，支持 0.1× Prompt Caching、黏性会话路由与站内即时充值。" />
-  <meta property="og:title" content="MOLIPLY — Multi-Model AI API Gateway &amp; Workspace" />
-  <meta property="og:description" content="Zero-mutation pass-through AI API gateway for Claude, GPT, Gemini, DeepSeek &amp; Grok with 0.1x Prompt Caching and automatic failover." />
+  <title>MOLIPLY by Mosiken LLC — Multi-Model AI API Gateway &amp; Workspace</title>
+  <meta name="description" content="MOLIPLY (by Mosiken LLC) 零畸变多模型 AI API 统一网关 — 原生直通 Anthropic Claude、OpenAI GPT、Google Gemini、DeepSeek 与 Grok，支持 0.1× Prompt Caching、黏性会话路由与站内即时充值。" />
+  <meta property="og:title" content="MOLIPLY by Mosiken LLC — Multi-Model AI API Gateway &amp; Workspace" />
+  <meta property="og:description" content="Operated by Mosiken LLC. Zero-mutation pass-through AI API gateway for Claude, GPT, Gemini, DeepSeek &amp; Grok with 0.1x Prompt Caching and automatic failover." />
   <meta property="og:type" content="website" />
   <meta name="author" content="Mosiken LLC" />
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"Organization","name":"MOLIPLY","legalName":"Mosiken LLC","url":"https://moliply.com","sameAs":["https://moliply.shop"]}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"Organization","name":"MOLIPLY","legalName":"Mosiken LLC","parentOrganization":{"@type":"Organization","name":"Mosiken LLC"},"url":"https://moliply.com","sameAs":["https://moliply.shop"]}</script>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23072D47'%3E%3Cpath d='M3 7.5 7.5 3h3.2L3 10.7V7.5zm0 6.2L13.7 3h3.2L3 16.9v-3.2zM4.8 21 21 4.8V8L8 21H4.8zm6.2 0L21 11v3.2L14.2 21H11zm6.3 0L21 17.3V21h-3.7z'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -336,6 +336,34 @@
     @media (max-width: 880px) { .notch-bar { gap: 8px; padding: 0 12px; height: 58px; } }
 
     .solais-brand { display: inline-flex; align-items: center; gap: 9px; font-weight: 600; font-size: 16px; letter-spacing: 0.04em; cursor: pointer; white-space: nowrap; }
+    .corp-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-family: var(--mono);
+      font-size: 9.5px;
+      font-weight: 500;
+      letter-spacing: 0.08em;
+      padding: 2px 7px;
+      border-radius: 999px;
+      border: 1px solid var(--line);
+      background: var(--panel-2);
+      color: var(--ink-2);
+    }
+    @media (max-width: 520px) { .corp-badge { display: none; } }
+    .subview-corp-footer {
+      max-width: 1400px;
+      margin: 26px auto 34px;
+      padding: 16px 24px;
+      border-top: 1px solid var(--line);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+      color: var(--ink-3);
+      font-size: 12.5px;
+    }
     .notch-nav { display: flex; align-items: center; gap: 2px; }
     .mobile-menu-btn { display: none; }
     @media (max-width: 880px) {
@@ -766,11 +794,12 @@
     <svg class="notch-ear right" viewBox="0 0 50 50"><path fill="currentColor" d="M0 0h50C22.4 0 0 22.4 0 50V0z"/></svg>
 
     <div class="notch-bar">
-      <div class="solais-brand" onclick="switchView('landing')">
+      <div class="solais-brand" onclick="switchView('landing')" title="MOLIPLY · A Mosiken LLC Product">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
           <path d="M3 7.5 7.5 3h3.2L3 10.7V7.5zm0 6.2L13.7 3h3.2L3 16.9v-3.2zM4.8 21 21 4.8V8L8 21H4.8zm6.2 0L21 11v3.2L14.2 21H11zm6.3 0L21 17.3V21h-3.7z"/>
         </svg>
         <span>MOLIPLY</span>
+        <span class="corp-badge">MOSIKEN LLC</span>
       </div>
 
       <nav class="notch-nav">
@@ -817,7 +846,7 @@
       <canvas id="caustics-canvas"></canvas>
 
       <div class="hero-copy">
-        <span class="pill-tag label-mono reveal-blur" id="hero-pill" style="color:inherit;margin-bottom:22px;background:rgba(255,255,255,0.28)">MULTI-MODEL API GATEWAY · ZERO MUTATION</span>
+        <span class="pill-tag label-mono reveal-blur" id="hero-pill" style="color:inherit;margin-bottom:22px;background:rgba(255,255,255,0.28)">MOSIKEN LLC · MULTI-MODEL API GATEWAY · ZERO MUTATION</span>
         <h1 class="page-title reveal-blur reveal-d1" id="hero-title">The future is multi-model</h1>
         <p class="lead reveal-blur reveal-d2" id="hero-sub">在一个中立、零畸变的统一平台上运行全部 AI 负载 — 原生透传 Anthropic、OpenAI 与 Gemini 协议，内置 0.1× 提示词缓存与自动容灾。</p>
         <div class="hero-ctas reveal-blur reveal-d3">
@@ -1045,9 +1074,13 @@
             <span>MOLIPLY</span>
           </div>
           <div style="margin-bottom:12px">
-            <span class="label-mono" style="display:inline-flex;align-items:center;padding:3px 10px;border-radius:999px;border:1px solid rgba(125,211,252,0.25);background:rgba(125,211,252,0.08);color:#BAE6FD;font-size:10.5px;letter-spacing:0.08em">A MOSIKEN LLC PRODUCT</span>
+            <span class="label-mono" style="display:inline-flex;align-items:center;gap:6px;padding:4px 11px;border-radius:999px;border:1px solid rgba(125,211,252,0.32);background:rgba(125,211,252,0.1);color:#BAE6FD;font-size:10.5px;letter-spacing:0.08em">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polygon points="12 2 22 8.5 22 15.5 12 22 2 15.5 2 8.5 12 2"/><circle cx="12" cy="12" r="3"/></svg>
+              MOSIKEN LLC · CORPORATE ENTITY
+            </span>
           </div>
-          <p style="font-size:14px;color:#8AB6D0;max-width:260px;line-height:1.55" id="ft-tag">中立、零畸变的 AI API 统一网关与多模型工作台。</p>
+          <p style="font-size:14px;color:#8AB6D0;max-width:270px;line-height:1.55" id="ft-tag">中立、零畸变的 AI API 统一网关与多模型工作台。</p>
+          <p style="font-size:12px;color:#6D9BB8;margin-top:8px;max-width:270px;line-height:1.5" id="ft-corp-entity">由 Mosiken LLC 独立研发与全球商业化运营。</p>
         </div>
         <div class="ft-col"><div class="label-mono" style="margin-bottom:10px;color:#7DD3FC" id="ft-c1">产品</div><a id="ftl-1" href="/models" onclick="switchView('models');return false;">模型广场</a><a id="ftl-2" href="/docs" onclick="switchView('docs');return false;">接入文档</a><a id="ftl-3" href="#pricing" onclick="goLandingSection('pricing');return false;">价格方案</a></div>
         <div class="ft-col"><div class="label-mono" style="margin-bottom:10px;color:#7DD3FC" id="ft-c2">工作台</div><a id="ftl-4" href="/workspace" onclick="switchView('workspace');return false;">活跃概览</a><a id="ftl-5" href="/workspace" onclick="switchView('workspace');setWsTab('keys');return false;">密钥管理</a><a id="ftl-6" href="/workspace" onclick="switchView('workspace');setWsTab('playground');return false;">在线演练场</a></div>
@@ -1146,6 +1179,13 @@
       <button class="ws-item" data-ws="presets" onclick="setWsTab('presets')"><span id="ws-n-presets">预设模板</span></button>
       <button class="ws-item" data-ws="observability" onclick="setWsTab('observability')"><span id="ws-n-observability">实时可观测</span></button>
       <button class="ws-item" data-ws="settings" onclick="setWsTab('settings')"><span id="ws-n-settings">账户设置</span></button>
+      <div style="margin-top:14px;padding:12px 12px 4px;border-top:1px solid var(--line)">
+        <div class="label-mono" style="display:flex;align-items:center;gap:6px;font-size:10.5px;color:var(--ink-2)">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 22 8.5 22 15.5 12 22 2 15.5 2 8.5 12 2"/><circle cx="12" cy="12" r="3"/></svg>
+          <strong>MOSIKEN LLC</strong>
+        </div>
+        <div style="font-size:11.5px;color:var(--ink-3);margin-top:3px;line-height:1.45" id="ws-corp-lbl">企业级 AI 基础设施运营主体</div>
+      </div>
     </aside>
 
     <div class="ws-content">
@@ -1414,6 +1454,20 @@
     </div>
   </section>
 
+  <!-- PERSISTENT CORPORATE FOOTER ON SUB-VIEWS (/workspace, /models, /docs, /status) -->
+  <footer id="subview-corp-footer" class="subview-corp-footer hidden">
+    <div style="display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color:var(--ink-2)"><polygon points="12 2 22 8.5 22 15.5 12 22 2 15.5 2 8.5 12 2"/><circle cx="12" cy="12" r="3"/></svg>
+      <strong style="color:var(--ink-2);font-family:var(--mono);font-size:11.5px;letter-spacing:0.06em">MOSIKEN LLC</strong>
+      <span>·</span>
+      <span id="sub-corp-copy">© 2026 Mosiken LLC 版权所有 · MOLIPLY 零内容留存企业级 AI 网关</span>
+    </div>
+    <div class="label-mono" style="display:inline-flex;align-items:center;gap:14px;font-size:11px">
+      <a href="/docs" onclick="switchView('docs');return false;" style="color:var(--ink-2)">API DOCS</a>
+      <a href="/status" onclick="switchView('status');return false;" style="color:var(--ok-green)">● SYSTEM STATUS</a>
+    </div>
+  </footer>
+
   <!-- ======================== MODALS ======================== -->
   <!-- 1. AUTH MODAL (WITH DYNAMIC TURNSTILE & TRIAL BADGE) -->
   <div id="auth-modal" class="modal-backdrop hidden" onclick="if(event.target===this)closeAuthModal()">
@@ -1448,6 +1502,7 @@
         </button>
       </form>
       <div id="auth-oauth-box" class="hidden" style="margin-top:14px;padding-top:14px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:8px"></div>
+      <div style="margin-top:14px;padding-top:10px;border-top:1px dashed var(--line);text-align:center;font-size:11.5px;color:var(--ink-3)" id="auth-corp-note">© 2026 Mosiken LLC · 企业级零内容留存隐私安全保障</div>
     </div>
   </div>
 
@@ -1588,6 +1643,7 @@
         <div id="redeem-result-box" class="tone-mint hidden" style="padding:14px;border-radius:14px;margin-bottom:12px;font-size:13.5px"></div>
         <button class="btn-main" style="width:100%" onclick="submitRedeemCode()">立即激活到账 →</button>
       </div>
+      <div style="margin-top:14px;padding-top:10px;border-top:1px dashed var(--line);text-align:center;font-size:11.5px;color:var(--ink-3)" id="co-corp-note">结算与服务主体：Mosiken LLC · 全链路加密实时核销</div>
     </div>
   </div>
 
@@ -2224,6 +2280,12 @@
         'pg-btn-send': ['发送', 'Send'], 'pg-btn-clear': ['清空对话', 'Clear'], 'hero-copy-btn': ['复制 →', 'Copy →'], 'demo-replay-btn': ['↻ 重播', '↻ Replay'],
         'opt-30d': ['近 30 天', 'Past 30 days'], 'opt-7d': ['近 7 天', 'Past 7 days'], 'opt-24h': ['近 24 小时', 'Past 24 hours'],
         'ft-tag': ['中立、零畸变的 AI API 统一网关与多模型工作台。', 'Neutral zero-mutation AI API relay and multi-model workspace.'],
+        'ft-corp-entity': ['由 Mosiken LLC 独立研发与全球商业化运营。', 'Engineered & operated globally by Mosiken LLC.'],
+        'ws-corp-lbl': ['企业级 AI 基础设施运营主体', 'Enterprise AI Infrastructure Operator'],
+        'sub-corp-copy': ['© 2026 Mosiken LLC 版权所有 · MOLIPLY 零内容留存企业级 AI 网关', '© 2026 Mosiken LLC. All rights reserved. · MOLIPLY Zero-Content Logging AI Gateway'],
+        'auth-corp-note': ['© 2026 Mosiken LLC · 企业级零内容留存隐私安全保障', '© 2026 Mosiken LLC · Enterprise Zero-Content Logging Privacy'],
+        'co-corp-note': ['结算与服务主体：Mosiken LLC · 全链路加密实时核销', 'Merchant & Operator: Mosiken LLC · Encrypted Instant Settlement'],
+        'hero-pill': ['MOSIKEN LLC · 多模型 AI 统一网关 · 零畸变协议直通', 'MOSIKEN LLC · MULTI-MODEL API GATEWAY · ZERO MUTATION'],
         'ft-c1': ['产品', 'PRODUCT'], 'ft-c2': ['工作台', 'WORKSPACE'], 'ft-c3': ['充值与卡密', 'BILLING'], 'ft-c4': ['系统可观测', 'SYSTEM'],
         'ftl-1': ['模型广场', 'Model Plaza'], 'ftl-2': ['接入文档', 'Docs'], 'ftl-3': ['价格方案', 'Pricing'],
         'ftl-4': ['活跃概览', 'Activity'], 'ftl-5': ['密钥管理', 'API Keys'], 'ftl-6': ['在线演练场', 'Playground'],
@@ -2285,6 +2347,8 @@
       document.getElementById('nav-status').classList.toggle('active', v === 'status');
       document.getElementById('nav-workspace').classList.toggle('active', v === 'workspace');
       document.getElementById('nav-cta-btn').classList.toggle('hidden', v === 'workspace');
+      const subFt = document.getElementById('subview-corp-footer');
+      if (subFt) subFt.classList.toggle('hidden', v === 'landing');
       document.getElementById('mega-drawer').classList.add('hidden');
       window.scrollTo({ top: 0, behavior: 'instant' });
 
