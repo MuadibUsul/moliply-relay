@@ -3,139 +3,167 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>MOLIPLY — Multi-Model AI API Gateway &amp; Workspace</title>
+  <title>MOLIPLY — Multi-Model AI API Gateway &amp; Model Plaza</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=Noto+Sans+SC:wght@300;400;500;600&family=Share+Tech+Mono&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@500;600;700&family=Outfit:wght@300;400;500;600&display=swap" rel="stylesheet" />
   <style>
-    /* ======================== 1:1 SOLAIS.AI DESIGN TOKENS ======================== */
+    /* ======================== SUNLIT SHALLOW-WATER ICE-BLUE × SOLAIS DESIGN SYSTEM ======================== */
     :root {
-      --page: #eeece5;
-      --ws: #eeece5;
-      --panel: #f8f7f2;
-      --panel-2: #ece9e1;
-      --fold-hover: #e3dfd4;
-      --ink: #0b0b0b;
-      --ink-2: #4f4f49;
-      --ink-3: #62625b;
-      --line: #dad7cd;
-      --bar: #c9c5b9;
-      --accent: #0b0b0b;
-      --accent-ink: #f8f7f2;
-      --accent-soft: #e3dfd4;
-      --mint: #dce5d8;
-      --olive: #b8ad28;
-      --olive-ink: #8a7d00;
-      --lilac: #beb5d4;
-      --flame: #ff5733;
-      --status-good: #0f7a45;
-      --danger: #c8372a;
+      --page: #E6F4F9;
+      --ws: #E6F4F9;
+      --panel: #F5FCFF;
+      --panel-2: #D8EEF7;
+      --fold-hover: #C8E6F3;
+      --ink: #062338;
+      --ink-2: #2E5670;
+      --ink-3: #517A95;
+      --line: #BCE0EE;
+      --bar: #9ACBE0;
+      --accent: #072D47;
+      --accent-ink: #F4FBFF;
+      --accent-soft: #CDE9F5;
+      --mint: #CEEFFB;
+      --olive: #B8F0EC;
+      --olive-ink: #38BDF8;
+      --lilac: #D8E8FD;
+      --flame: #7DD3FC;
+      --status-good: #0284C7;
+      --danger: #E11D48;
       --r-pill: 999px;
       --r-panel: 28px;
       --r-menu: 22px;
       --r-item: 14px;
       --r-field: 12px;
-      --font: 'Inter', 'Noto Sans SC', system-ui, -apple-system, sans-serif;
-      --mono: 'Share Tech Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+      --font-display: 'Instrument Serif', 'Noto Serif SC', Georgia, serif;
+      --font: 'Outfit', 'Noto Sans SC', system-ui, -apple-system, sans-serif;
+      --mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
     }
 
     :root[data-theme="dark"] {
-      --page: #000000;
-      --ws: #000000;
-      --panel: #121211;
-      --panel-2: #1c1c1a;
-      --fold-hover: #252522;
-      --ink: #edede6;
-      --ink-2: #a8a8a1;
-      --ink-3: #8a8a83;
-      --line: #2b2b28;
-      --bar: #353531;
-      --accent: #edede6;
-      --accent-ink: #0b0b0b;
-      --accent-soft: #2a2a27;
-      --olive-ink: #c8bc3a;
-      --danger: #ff6b5c;
+      --page: #03111C;
+      --ws: #03111C;
+      --panel: #081E2F;
+      --panel-2: #0D2B42;
+      --fold-hover: #133652;
+      --ink: #E8F7FE;
+      --ink-2: #9AC3DB;
+      --ink-3: #6896B2;
+      --line: #163C58;
+      --bar: #1F4E70;
+      --accent: #7DD3FC;
+      --accent-ink: #041624;
+      --accent-soft: #11324B;
+      --olive-ink: #7DD3FC;
+      --danger: #FB7185;
     }
 
-    ::selection { background: #dce5d8; color: #0b0b0b; }
+    ::selection { background: #BAE6FD; color: #062338; }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html { scroll-behavior: smooth; font-size: 16px; }
     body {
       background: var(--page);
       color: var(--ink);
-      font: 400 16px/1.5 var(--font);
+      font: 400 16px/1.55 var(--font);
       -webkit-font-smoothing: antialiased;
       -moz-osx-font-smoothing: grayscale;
       overflow-x: hidden;
-      transition: background-color 0.25s ease, color 0.25s ease;
+      transition: background-color 0.28s ease, color 0.28s ease;
     }
     a { color: inherit; text-decoration: none; }
     button { font: inherit; color: inherit; cursor: pointer; background: none; border: 0; }
     .hidden { display: none !important; }
 
-    /* Semantic Tones (solais.ai signature cards) */
-    .tone-mint { background: var(--mint); color: #0b0b0b; --ink: #0b0b0b; --ink-2: rgba(11,11,11,0.78); --ink-3: rgba(11,11,11,0.66); --line: rgba(11,11,11,0.18); --accent: #0b0b0b; --accent-ink: #f8f7f2; }
-    .tone-olive { background: var(--olive); color: #0b0b0b; --ink: #0b0b0b; --ink-2: rgba(11,11,11,0.8); --ink-3: rgba(11,11,11,0.68); --line: rgba(11,11,11,0.2); }
-    .tone-lilac { background: var(--lilac); color: #0b0b0b; --ink: #0b0b0b; --ink-2: rgba(11,11,11,0.8); --ink-3: rgba(11,11,11,0.68); --line: rgba(11,11,11,0.2); }
-    .tone-flame { background: var(--flame); color: #0b0b0b; --ink: #0b0b0b; --ink-2: rgba(11,11,11,0.82); --ink-3: rgba(11,11,11,0.72); --line: rgba(11,11,11,0.22); }
-    .tone-inverse {
-      background: #0b0b0b;
-      color: #edede6;
-      --ink: #edede6;
-      --ink-2: #a8a8a1;
-      --ink-3: #8a8a83;
-      --line: #2b2b28;
-      --panel: #161614;
-      --panel-2: #22221f;
-      --accent: #edede6;
-      --accent-ink: #0b0b0b;
+    /* Shallow-Water Crystalline Card Tones */
+    .tone-mint {
+      background: linear-gradient(145deg, #D3F1FC 0%, #BCE8F8 100%);
+      color: #062338;
+      --ink: #062338; --ink-2: rgba(6,35,56,0.78); --ink-3: rgba(6,35,56,0.64); --line: rgba(6,35,56,0.15);
+      --accent: #062338; --accent-ink: #F4FBFF;
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.75);
     }
-    :root[data-theme="dark"] .tone-inverse { background: #121211; border: 1px solid #2b2b28; }
+    .tone-olive {
+      background: linear-gradient(145deg, #C0F3EF 0%, #A2E9E3 100%);
+      color: #062338;
+      --ink: #062338; --ink-2: rgba(6,35,56,0.78); --ink-3: rgba(6,35,56,0.64); --line: rgba(6,35,56,0.15);
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.75);
+    }
+    .tone-lilac {
+      background: linear-gradient(145deg, #DCEBFE 0%, #C5DDFC 100%);
+      color: #062338;
+      --ink: #062338; --ink-2: rgba(6,35,56,0.78); --ink-3: rgba(6,35,56,0.64); --line: rgba(6,35,56,0.15);
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.75);
+    }
+    .tone-flame {
+      background: linear-gradient(145deg, #93DDFD 0%, #62CBFA 100%);
+      color: #052034;
+      --ink: #052034; --ink-2: rgba(5,32,52,0.82); --ink-3: rgba(5,32,52,0.68); --line: rgba(5,32,52,0.18);
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.65);
+    }
+    .tone-inverse {
+      background: linear-gradient(180deg, #072338 0%, #041726 100%);
+      color: #ECF8FE;
+      --ink: #ECF8FE;
+      --ink-2: #9BC4DC;
+      --ink-3: #6D9BB8;
+      --line: #143B57;
+      --panel: #0A2940;
+      --panel-2: #0F3450;
+      --accent: #7DD3FC;
+      --accent-ink: #041726;
+      border: 1px solid rgba(125, 211, 252, 0.16);
+    }
 
-    /* Typography Primitives */
+    /* Sculptural Editorial Typography */
     .label-mono {
       font-family: var(--mono);
       text-transform: uppercase;
-      letter-spacing: 0.04em;
-      font-size: 12px;
-      line-height: 1.3;
+      letter-spacing: 0.06em;
+      font-size: 11.5px;
+      line-height: 1.35;
       color: var(--ink-3);
+      font-variant-ligatures: none;
     }
     .page-title {
-      font-size: clamp(48px, 7.4vw, 108px);
-      line-height: 0.92;
-      letter-spacing: -0.045em;
-      font-weight: 400;
+      font-family: var(--font-display);
+      font-size: clamp(48px, 7.2vw, 104px);
+      line-height: 0.98;
+      letter-spacing: -0.025em;
+      font-weight: 500;
       text-wrap: balance;
     }
     .section-title {
-      font-size: clamp(34px, 4.8vw, 68px);
-      line-height: 0.98;
-      letter-spacing: -0.035em;
-      font-weight: 400;
+      font-family: var(--font-display);
+      font-size: clamp(34px, 4.6vw, 64px);
+      line-height: 1.06;
+      letter-spacing: -0.02em;
+      font-weight: 500;
       text-wrap: balance;
     }
     .card-title {
-      font-size: clamp(24px, 2.3vw, 32px);
-      line-height: 1.06;
-      letter-spacing: -0.025em;
-      font-weight: 400;
+      font-family: var(--font-display);
+      font-size: clamp(23px, 2.2vw, 31px);
+      line-height: 1.14;
+      letter-spacing: -0.015em;
+      font-weight: 500;
     }
     .figure-lg {
+      font-family: var(--font-display);
       font-size: clamp(58px, 6.6vw, 96px);
-      line-height: 0.84;
-      letter-spacing: -0.05em;
+      line-height: 0.88;
+      letter-spacing: -0.03em;
       font-weight: 400;
     }
     .figure-md {
-      font-size: clamp(42px, 4.4vw, 64px);
-      line-height: 0.88;
-      letter-spacing: -0.04em;
+      font-family: var(--font-display);
+      font-size: clamp(44px, 4.6vw, 68px);
+      line-height: 0.9;
+      letter-spacing: -0.03em;
       font-weight: 400;
     }
     .lead {
-      font-size: clamp(16.5px, 1.35vw, 19.5px);
-      line-height: 1.48;
+      font-size: clamp(16.5px, 1.35vw, 19px);
+      line-height: 1.55;
       color: var(--ink-2);
     }
 
@@ -149,13 +177,12 @@
       background: var(--accent);
       color: var(--accent-ink);
       border-radius: var(--r-pill);
-      font: 500 15px/1 var(--font);
-      letter-spacing: -0.01em;
-      padding: 0.72em 1.35em 0.76em;
+      font: 500 14.5px/1 var(--font);
+      padding: 0.74em 1.38em 0.78em;
       white-space: nowrap;
-      transition: opacity 0.2s, transform 0.2s;
+      transition: transform 0.2s, filter 0.2s;
     }
-    .btn-main:hover { opacity: 0.86; }
+    .btn-main:hover { filter: brightness(1.12); transform: translateY(-1px); }
     .btn-main .go, .btn-line .go { display: inline-block; transition: transform 0.24s cubic-bezier(.2,.8,.2,1); }
     .btn-main:hover .go, .btn-line:hover .go { transform: translate(2px, -2px); }
 
@@ -165,11 +192,12 @@
       justify-content: center;
       gap: 8px;
       border: 1.5px solid currentColor;
-      background: transparent;
+      background: rgba(255,255,255,0.22);
+      backdrop-filter: blur(6px);
       color: var(--ink);
       border-radius: var(--r-pill);
-      font: 400 15px/1 var(--font);
-      padding: 0.72em 1.35em 0.76em;
+      font: 500 14.5px/1 var(--font);
+      padding: 0.74em 1.38em 0.78em;
       white-space: nowrap;
       transition: background-color 0.2s;
     }
@@ -179,27 +207,31 @@
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      border: 1.5px solid var(--ink);
+      border: 1.5px solid var(--line);
+      background: rgba(255,255,255,0.35);
       border-radius: var(--r-pill);
-      padding: 8px 16px 9px;
-      font-size: 14.5px;
+      padding: 8px 15px 9px;
+      font-size: 14px;
+      font-weight: 500;
       line-height: 1;
       white-space: nowrap;
-      transition: background-color 0.18s;
+      transition: all 0.18s;
     }
-    .menu-pill:hover { background: var(--accent-soft); }
+    :root[data-theme="dark"] .menu-pill, :root[data-theme="dark"] .btn-line { background: rgba(255,255,255,0.04); }
+    .menu-pill:hover { border-color: var(--ink); background: var(--accent-soft); }
 
     .round-btn {
-      width: 40px;
-      height: 40px;
+      width: 38px; height: 38px;
       border-radius: var(--r-pill);
-      border: 1.5px solid var(--ink);
+      border: 1.5px solid var(--line);
+      background: rgba(255,255,255,0.35);
       display: inline-grid;
       place-items: center;
       flex-shrink: 0;
-      transition: background-color 0.18s;
+      transition: all 0.18s;
     }
-    .round-btn:hover { background: var(--accent-soft); }
+    :root[data-theme="dark"] .round-btn { background: rgba(255,255,255,0.04); }
+    .round-btn:hover { border-color: var(--ink); background: var(--accent-soft); }
 
     .pill-tag {
       display: inline-flex;
@@ -208,8 +240,8 @@
       border: 1.5px solid currentColor;
       border-radius: var(--r-pill);
       padding: 4px 12px 5px;
-      font-size: 13px;
-      line-height: 1.1;
+      font-size: 12.5px;
+      line-height: 1.15;
       white-space: nowrap;
     }
 
@@ -219,23 +251,23 @@
       border-radius: var(--r-field);
       background: var(--panel-2);
       color: var(--ink);
-      padding: 11px 14px;
-      font: 400 15px/1.4 var(--font);
+      padding: 10px 14px;
+      font: 400 14.5px/1.4 var(--font);
       outline: none;
       transition: border-color 0.18s;
     }
-    .field:focus { border-color: var(--ink); }
+    .field:focus { border-color: var(--status-good); }
 
     .container { width: 100%; max-width: 1240px; margin-left: auto; margin-right: auto; padding-left: 38px; padding-right: 38px; }
     @media (max-width: 680px) { .container { padding-left: 20px; padding-right: 20px; } }
 
-    /* ======================== PERSISTENT 10PX VIEWPORT BEZEL & CONCAVE CORNERS ======================== */
+    /* ======================== PERSISTENT 10PX BEZEL & CONCAVE CORNERS ======================== */
     .site-frame-top, .site-frame-bottom, .site-frame-left, .site-frame-right {
       position: fixed;
       background: var(--ws);
       z-index: 9990;
       pointer-events: none;
-      transition: background-color 0.25s ease;
+      transition: background-color 0.28s ease;
     }
     .site-frame-top { top: 0; left: 0; right: 0; height: 10px; }
     .site-frame-bottom { bottom: 0; left: 0; right: 0; height: 10px; }
@@ -243,12 +275,11 @@
     .site-frame-right { top: 0; bottom: 0; right: 0; width: 10px; }
     .site-corner {
       position: fixed;
-      width: 36px;
-      height: 36px;
+      width: 36px; height: 36px;
       color: var(--ws);
       z-index: 9989;
       pointer-events: none;
-      transition: color 0.25s ease;
+      transition: color 0.28s ease;
     }
     .site-corner.tl { top: 10px; left: 10px; }
     .site-corner.tr { top: 10px; right: 10px; transform: rotate(90deg); }
@@ -258,7 +289,7 @@
       .site-frame-top, .site-frame-bottom, .site-frame-left, .site-frame-right, .site-corner { display: none; }
     }
 
-    /* ======================== FLOATING TOP-CENTER NOTCH HEADER (SOLAIS 1:1) ======================== */
+    /* ======================== FLOATING NOTCH HEADER ======================== */
     .notch-header {
       position: fixed;
       top: 10px;
@@ -269,45 +300,21 @@
       max-width: calc(100% - 32px);
       background: var(--ws);
       border-radius: 0 0 28px 28px;
-      box-shadow: 0 22px 44px -30px rgba(0, 0, 0, 0.55);
-      transition: background-color 0.25s ease;
+      box-shadow: 0 22px 44px -28px rgba(6, 35, 56, 0.34);
+      transition: background-color 0.28s ease;
     }
     @media (max-width: 850px) {
       .notch-header { top: 8px; border-radius: 24px; border: 1px solid var(--line); }
       .notch-ear { display: none; }
     }
-    .notch-ear {
-      position: absolute;
-      top: 0;
-      width: 36px;
-      height: 36px;
-      color: var(--ws);
-      pointer-events: none;
-      transition: color 0.25s ease;
-    }
+    .notch-ear { position: absolute; top: 0; width: 36px; height: 36px; color: var(--ws); pointer-events: none; transition: color 0.28s ease; }
     .notch-ear.left { left: -35px; transform: rotate(90deg); }
     .notch-ear.right { right: -35px; }
 
-    .notch-bar {
-      height: 64px;
-      padding: 0 18px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 16px;
-    }
+    .notch-bar { height: 64px; padding: 0 18px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
     @media (max-width: 820px) { .notch-bar { gap: 10px; padding: 0 12px; height: 58px; } }
 
-    .solais-brand {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      font-weight: 600;
-      font-size: 16px;
-      letter-spacing: 0.03em;
-      cursor: pointer;
-      white-space: nowrap;
-    }
+    .solais-brand { display: inline-flex; align-items: center; gap: 9px; font-weight: 600; font-size: 16px; letter-spacing: 0.04em; cursor: pointer; white-space: nowrap; }
     .notch-nav { display: flex; align-items: center; gap: 2px; }
     .mobile-menu-btn { display: none; }
     @media (max-width: 820px) {
@@ -318,93 +325,61 @@
       display: inline-flex;
       align-items: center;
       gap: 4px;
-      padding: 7px 11px;
+      padding: 7px 12px;
       border-radius: var(--r-pill);
       border: 1.5px solid transparent;
       font-size: 14px;
+      font-weight: 500;
       white-space: nowrap;
       color: var(--ink);
-      transition: border-color 0.18s, background-color 0.18s;
+      transition: all 0.18s;
     }
-    .nav-word:hover, .nav-word[aria-expanded="true"] { border-color: var(--ink); }
+    .nav-word:hover, .nav-word.active, .nav-word[aria-expanded="true"] { border-color: var(--line); background: rgba(255,255,255,0.45); }
+    :root[data-theme="dark"] .nav-word:hover, :root[data-theme="dark"] .nav-word.active { background: rgba(255,255,255,0.06); }
     .nav-word .chev { font-size: 11px; opacity: 0.65; transition: transform 0.2s; }
     .nav-word[aria-expanded="true"] .chev { transform: rotate(180deg); }
-
     .notch-actions { display: flex; align-items: center; gap: 8px; }
 
-    /* Expandable Mega-Menu inside Notch */
-    .mega-drawer {
-      border-top: 1px solid var(--line);
-      padding: 16px 20px 20px;
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 220px));
-      gap: 8px;
-    }
+    .mega-drawer { border-top: 1px solid var(--line); padding: 16px 20px 20px; display: grid; grid-template-columns: repeat(3, minmax(0, 220px)); gap: 8px; }
     @media (max-width: 820px) { .mega-drawer { grid-template-columns: 1fr; } }
-    .mega-item {
-      padding: 12px 14px;
-      border-radius: 16px;
-      text-align: left;
-      transition: background-color 0.16s;
-    }
+    .mega-item { padding: 12px 14px; border-radius: 16px; text-align: left; transition: background-color 0.16s; }
     .mega-item:hover { background: var(--panel-2); }
-    .mega-item b { display: block; font-weight: 500; font-size: 15.5px; margin-bottom: 2px; }
-    .mega-item span { display: block; font-size: 13px; color: var(--ink-2); line-height: 1.35; }
+    .mega-item b { display: block; font-weight: 600; font-size: 15px; margin-bottom: 3px; }
+    .mega-item span { display: block; font-size: 13px; color: var(--ink-2); line-height: 1.38; }
 
-    /* ======================== SECTION 0: SCENIC HERO + MINT APP DEMO + MARQUEE ======================== */
+    /* ======================== SECTION 0: SUNLIT SHALLOW-WATER LOOKING UPWARD HERO ======================== */
     .hero-wrap {
       position: relative;
       margin: 10px;
       border-radius: 28px;
       overflow: hidden;
-      padding: 148px 20px 56px;
+      padding: 144px 20px 54px;
+      /* Looking up from shallow crystal water into sunlit surface zenith */
       background:
-        radial-gradient(ellipse 66% 42% at 50% 24%, rgba(248, 247, 242, 0.92) 0%, rgba(235, 240, 232, 0.78) 46%, rgba(44, 62, 46, 0.88) 84%, #151d15 100%);
-      color: #0b0b0b;
+        radial-gradient(ellipse 68% 46% at 50% 10%, #FFFFFF 0%, #E0F7FF 30%, #9BE5FA 58%, #288FB4 84%, #072A42 100%);
+      color: #052034;
     }
     :root[data-theme="dark"] .hero-wrap {
       background:
-        radial-gradient(ellipse 68% 44% at 50% 22%, #243124 0%, #131b14 54%, #080b08 100%);
-      color: #f8f7f2;
+        radial-gradient(ellipse 70% 48% at 50% 8%, #1C5B7E 0%, #0B334D 44%, #051A2B 78%, #020C15 100%);
+      color: #ECF8FE;
     }
-    @media (max-width: 850px) { .hero-wrap { margin: 0; border-radius: 0 0 28px 28px; padding-top: 112px; } }
+    @media (max-width: 850px) { .hero-wrap { margin: 0; border-radius: 0 0 28px 28px; padding-top: 110px; } }
 
-    /* Subtle atmospheric horizon silhouette bands (solais valley mood) */
-    .hero-wrap::before {
-      content: "";
+    #caustics-canvas {
       position: absolute;
-      left: -10%; right: -10%; bottom: 0; height: 52%;
-      background:
-        radial-gradient(ellipse 70% 60% at 24% 100%, rgba(20, 30, 20, 0.92) 0%, transparent 70%),
-        radial-gradient(ellipse 75% 65% at 80% 100%, rgba(16, 24, 17, 0.95) 0%, transparent 72%),
-        linear-gradient(180deg, transparent 0%, rgba(15, 21, 15, 0.94) 68%, #0e140e 100%);
+      inset: 0;
+      width: 100%;
+      height: 100%;
       pointer-events: none;
-      z-index: 0;
+      z-index: 1;
+      opacity: 0.65;
     }
 
-    .hero-copy {
-      position: relative;
-      z-index: 2;
-      max-width: 940px;
-      margin: 0 auto;
-      text-align: center;
-    }
-    .hero-copy .lead {
-      max-width: 640px;
-      margin: 22px auto 28px;
-      color: inherit;
-      opacity: 0.82;
-    }
-    .hero-ctas {
-      display: flex;
-      justify-content: center;
-      align-items: center;
-      gap: 10px;
-      flex-wrap: wrap;
-      margin-bottom: 14px;
-    }
+    .hero-copy { position: relative; z-index: 2; max-width: 940px; margin: 0 auto; text-align: center; }
+    .hero-copy .lead { max-width: 650px; margin: 20px auto 28px; color: inherit; opacity: 0.84; }
+    .hero-ctas { display: flex; justify-content: center; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
 
-    /* Word blur-to-clear entrance animation */
     @keyframes blur-in {
       from { opacity: 0; filter: blur(10px); transform: translateY(8px); }
       to { opacity: 1; filter: blur(0); transform: translateY(0); }
@@ -414,36 +389,27 @@
     .reveal-d2 { animation-delay: 0.16s; }
     .reveal-d3 { animation-delay: 0.24s; }
 
-    /* Embedded Solais App Card (.bg-ws rounded-[34px] -> inner .tone-mint) */
+    /* Embedded Frosted-Ice Solais App Card */
     .hero-app-shell {
       position: relative;
       z-index: 2;
       max-width: 1020px;
-      margin: 52px auto 56px;
-      background: var(--ws);
+      margin: 48px auto 52px;
+      background: rgba(238, 248, 253, 0.92);
+      backdrop-filter: blur(18px);
       color: var(--ink);
+      border: 1px solid rgba(255, 255, 255, 0.78);
       border-radius: 34px;
       padding: 18px;
-      box-shadow: 0 40px 120px -40px rgba(0, 0, 0, 0.68);
+      box-shadow: 0 40px 110px -36px rgba(4, 28, 46, 0.55);
     }
+    :root[data-theme="dark"] .hero-app-shell { background: rgba(7, 27, 43, 0.90); border-color: rgba(125,211,252,0.18); }
     @media (max-width: 680px) { .hero-app-shell { padding: 12px; border-radius: 24px; } }
-    .app-topbar {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 12px;
-      flex-wrap: wrap;
-      padding: 4px 8px 14px;
-    }
+
+    .app-topbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; padding: 4px 8px 14px; }
     .app-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 14px; padding: 0 4px; }
-    .app-tab {
-      padding: 7px 15px 8px;
-      border-radius: var(--r-pill);
-      border: 1.5px solid transparent;
-      font-size: 14px;
-      color: var(--ink-2);
-    }
-    .app-tab.active { background: var(--ink); color: var(--ws); font-weight: 500; }
+    .app-tab { padding: 7px 15px 8px; border-radius: var(--r-pill); font-size: 14px; font-weight: 500; color: var(--ink-2); }
+    .app-tab.active { background: var(--accent); color: var(--accent-ink); }
 
     .mint-stage {
       border-radius: 24px;
@@ -457,21 +423,15 @@
 
     .meter-row { margin-bottom: 13px; width: 100%; }
     .meter-head { display: flex; justify-content: space-between; font-size: 13.5px; margin-bottom: 5px; }
-    .meter-track { width: 100%; height: 10px; background: rgba(11,11,11,0.10); border-radius: var(--r-pill); overflow: hidden; }
-    .meter-fill {
-      height: 100%;
-      background: #0b0b0b;
-      border-radius: var(--r-pill);
-      transform-origin: left;
-      animation: demo-grow 0.7s cubic-bezier(.2,.8,.2,1) both;
-    }
+    .meter-track { width: 100%; height: 9px; background: rgba(6,35,56,0.10); border-radius: var(--r-pill); overflow: hidden; }
+    .meter-fill { height: 100%; background: #072D47; border-radius: var(--r-pill); transform-origin: left; animation: demo-grow 0.7s cubic-bezier(.2,.8,.2,1) both; }
     @keyframes demo-grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 
     .sdk-strip {
       margin-top: 16px;
       padding: 10px 14px;
-      background: rgba(255,255,255,0.56);
-      border: 1px solid rgba(11,11,11,0.14);
+      background: rgba(255,255,255,0.68);
+      border: 1px solid rgba(6,35,56,0.12);
       border-radius: 16px;
       display: flex;
       justify-content: space-between;
@@ -479,328 +439,267 @@
       gap: 10px;
       flex-wrap: nowrap;
     }
-    .sdk-strip code { font-family: var(--mono); font-size: 12.5px; color: #0b0b0b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
+    .sdk-strip code { font-family: var(--mono); font-size: 12px; color: #062338; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
 
-    /* Hero Bottom Marquee over Dark Valley */
-    .hero-marquee-wrap {
-      position: relative;
-      z-index: 2;
-      text-align: center;
-      color: #f8f7f2;
-      padding-top: 8px;
-    }
+    .hero-marquee-wrap { position: relative; z-index: 2; text-align: center; color: #F0FAFF; padding-top: 6px; }
     .marquee-mask {
-      overflow: hidden;
-      margin-top: 16px;
+      overflow: hidden; margin-top: 14px;
       -webkit-mask-image: linear-gradient(90deg, transparent, #000 10%, #000 90%, transparent);
       mask-image: linear-gradient(90deg, transparent, #000 10%, #000 90%, transparent);
     }
     .marquee-track {
-      display: flex;
-      align-items: center;
-      gap: 44px;
-      width: max-content;
-      animation: solais-marquee 34s linear infinite;
-      font-size: clamp(26px, 3.1vw, 42px);
-      font-weight: 400;
-      letter-spacing: -0.03em;
-      color: rgba(248, 247, 242, 0.88);
+      display: flex; align-items: center; gap: 42px; width: max-content;
+      animation: solais-marquee 36s linear infinite;
+      font-family: var(--font-display);
+      font-size: clamp(26px, 3vw, 40px);
+      color: rgba(240, 250, 255, 0.92);
     }
-    .marquee-track i { font-style: normal; opacity: 0.42; font-size: 0.72em; }
+    .marquee-track i { font-style: normal; opacity: 0.45; font-size: 0.65em; color: #7DD3FC; }
     @keyframes solais-marquee { from { transform: translate3d(0,0,0); } to { transform: translate3d(-50%,0,0); } }
 
-    /* ======================== SECTIONS 1–8 LAYOUTS ======================== */
+    /* ======================== CURATED HOME SECTIONS ======================== */
     .sec { padding-top: 96px; padding-bottom: 96px; }
     @media (max-width: 720px) { .sec { padding-top: 68px; padding-bottom: 68px; } }
 
-    .sec-split-head {
-      display: grid;
-      grid-template-columns: 1.1fr 0.9fr;
-      gap: 48px;
-      align-items: end;
-      margin-bottom: 40px;
-    }
+    .sec-split-head { display: grid; grid-template-columns: 1.1fr 0.9fr; gap: 48px; align-items: end; margin-bottom: 38px; }
     @media (max-width: 900px) { .sec-split-head { grid-template-columns: 1fr; gap: 18px; } }
-
-    /* Solid Dark Segmented Switcher (.seg-bold) */
-    .seg-bold {
-      display: inline-flex;
-      flex-wrap: wrap;
-      gap: 4px;
-      padding: 5px;
-      background: var(--ink);
-      border-radius: var(--r-pill);
-      margin-bottom: 24px;
-    }
-    .seg-btn {
-      padding: 9px 18px 10px;
-      border-radius: var(--r-pill);
-      color: var(--ws);
-      font-size: 14.5px;
-      opacity: 0.78;
-      transition: all 0.18s;
-    }
-    .seg-btn:hover { opacity: 1; }
-    .seg-btn.active { background: var(--ws); color: var(--ink); opacity: 1; font-weight: 500; }
 
     .panel-card {
       background: var(--panel);
+      border: 1px solid var(--line);
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.85), 0 18px 44px -28px rgba(6, 35, 56, 0.14);
       border-radius: var(--r-panel);
       padding: 32px;
     }
+    :root[data-theme="dark"] .panel-card { box-shadow: none; }
     @media (max-width: 680px) { .panel-card { padding: 22px; border-radius: 22px; } }
 
-    /* Inverse Directory Table + Collector Cards */
-    .solais-table { width: 100%; border-collapse: collapse; font-size: 14.5px; }
-    .solais-table th {
-      text-align: left;
-      font-family: var(--mono);
-      font-size: 11.5px;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-      color: var(--ink-3);
-      padding: 12px 10px;
-      border-bottom: 1px solid var(--line);
+    /* Home Curated Flagship Houses (5 Houses × Latest 3 Flagship Models) */
+    .flagship-houses-grid {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 14px;
     }
-    .solais-table td {
-      padding: 14px 10px;
-      border-bottom: 1px solid var(--line);
-      vertical-align: middle;
-    }
-    .rank-num { font-family: var(--mono); color: var(--olive); font-size: 14px; width: 42px; }
-    .mod-row-cell { display: flex; align-items: center; gap: 12px; }
-    .mod-row-cell img { width: 34px; height: 34px; border-radius: 50%; object-fit: contain; background: #f8f7f2; padding: 2px; flex-shrink: 0; }
+    @media (max-width: 1120px) { .flagship-houses-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+    @media (max-width: 720px) { .flagship-houses-grid { grid-template-columns: 1fr; } }
 
-    .visual-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
-    @media (max-width: 980px) { .visual-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-    @media (max-width: 560px) { .visual-grid { grid-template-columns: 1fr; } }
-    .vis-card {
-      background: #161614;
-      border: 1px solid #2b2b28;
-      border-radius: 22px;
-      padding: 16px;
+    .house-card {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.88), 0 16px 36px -26px rgba(6,35,56,0.16);
+      border-radius: 24px;
+      padding: 18px;
       display: flex;
       flex-direction: column;
-      justify-content: space-between;
-      gap: 12px;
-      transition: border-color 0.2s, transform 0.2s;
-      cursor: pointer;
+      gap: 14px;
+      transition: transform 0.22s ease, border-color 0.22s ease;
     }
-    .vis-card:hover { border-color: var(--mint); transform: translateY(-3px); }
-    .vis-art {
-      aspect-ratio: 4 / 4.2;
+    :root[data-theme="dark"] .house-card { box-shadow: none; }
+    .house-card:hover { transform: translateY(-4px); border-color: #38BDF8; }
+    .house-art {
+      aspect-ratio: 4 / 3.9;
       border-radius: 16px;
-      background: #f8f7f2;
+      background: radial-gradient(circle at 50% 35%, #FFFFFF 0%, #E3F4FC 100%);
       padding: 10px;
       display: flex;
       align-items: center;
       justify-content: center;
+      position: relative;
+      overflow: hidden;
     }
-    .vis-art img { width: 100%; height: 100%; object-fit: contain; }
+    .house-art img { width: 100%; height: 100%; object-fit: contain; transition: transform 0.3s ease; }
+    .house-card:hover .house-art img { transform: scale(1.04); }
+    .house-head { display: flex; justify-content: space-between; align-items: baseline; }
+    .house-name { font-family: var(--font-display); font-size: 22px; font-weight: 500; }
+    .tri-list { display: flex; flex-direction: column; gap: 8px; }
+    .tri-item {
+      padding: 9px 10px;
+      border-radius: 12px;
+      background: var(--panel-2);
+      cursor: pointer;
+      transition: background-color 0.16s;
+    }
+    .tri-item:hover { background: var(--fold-hover); }
+    .tri-item strong { display: block; font-family: var(--mono); font-size: 12px; color: var(--ink); font-weight: 500; }
+    .tri-item small { display: flex; justify-content: space-between; font-family: var(--mono); font-size: 10.5px; color: var(--ink-3); margin-top: 3px; }
 
-    /* Bento 6-Card Glossary */
-    .bento-grid {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 16px;
-    }
+    /* Bento, Timeline, Pricing, FAQ & Footer */
+    .bento-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
     @media (max-width: 960px) { .bento-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
     @media (max-width: 600px) { .bento-grid { grid-template-columns: 1fr; } }
-    .bento-card {
-      border-radius: var(--r-panel);
-      padding: 30px;
-      min-height: 248px;
-      display: flex;
-      flex-direction: column;
-    }
-    .bento-card p { margin-top: auto; padding-top: 24px; font-size: 15px; line-height: 1.48; color: var(--ink-2); }
+    .bento-card { border-radius: var(--r-panel); padding: 30px; min-height: 244px; display: flex; flex-direction: column; }
+    .bento-card p { margin-top: auto; padding-top: 24px; font-size: 15px; line-height: 1.5; color: var(--ink-2); }
 
-    /* Sticky Timeline */
     .timeline-split { display: grid; grid-template-columns: 0.95fr 1.05fr; gap: 72px; align-items: start; }
     @media (max-width: 920px) { .timeline-split { grid-template-columns: 1fr; gap: 36px; } }
-    .sticky-col { position: sticky; top: 120px; }
+    .sticky-col { position: sticky; top: 116px; }
     @media (max-width: 920px) { .sticky-col { position: static; } }
     .step-list { list-style: none; position: relative; }
     .step-list::before { content: ""; position: absolute; left: 21px; top: 8px; bottom: 28px; width: 1.5px; background: var(--line); }
-    .step-item { position: relative; padding-left: 68px; padding-bottom: 56px; }
+    .step-item { position: relative; padding-left: 68px; padding-bottom: 52px; }
     .step-item:last-child { padding-bottom: 0; }
-    .step-badge {
-      position: absolute;
-      left: 0; top: 0;
-      width: 44px; height: 44px;
-      border-radius: var(--r-pill);
-      border: 1.5px solid var(--ink);
-      background: var(--page);
-      display: grid;
-      place-items: center;
-      font-family: var(--mono);
-      font-size: 13px;
-    }
+    .step-badge { position: absolute; left: 0; top: 0; width: 44px; height: 44px; border-radius: var(--r-pill); border: 1.5px solid var(--status-good); background: var(--panel); display: grid; place-items: center; font-family: var(--mono); font-size: 13px; color: var(--status-good); }
 
-    /* 3-Column Pricing (1:1 Match to final_step_61.png) */
-    .pricing-3col { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-top: 48px; }
+    .pricing-3col { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-top: 44px; }
     @media (max-width: 960px) { .pricing-3col { grid-template-columns: 1fr; } }
-    .plan-card {
-      border-radius: var(--r-panel);
-      padding: 34px 32px;
-      display: flex;
-      flex-direction: column;
-    }
+    .plan-card { border-radius: var(--r-panel); padding: 34px 30px; display: flex; flex-direction: column; }
     .plan-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; min-height: 36px; }
-    .plan-name { font-size: 25px; font-weight: 400; letter-spacing: -0.02em; white-space: nowrap; }
-    .plan-desc { font-size: 14.5px; color: var(--ink-2); min-height: 44px; margin-bottom: 24px; line-height: 1.45; }
+    .plan-name { font-family: var(--font-display); font-size: 27px; font-weight: 500; white-space: nowrap; }
+    .plan-desc { font-size: 14.5px; color: var(--ink-2); min-height: 44px; margin-bottom: 22px; line-height: 1.48; }
     .plan-cta { width: 100%; margin: 22px 0 26px; }
     .plan-features { list-style: none; border-top: 1px solid var(--line); padding-top: 22px; display: flex; flex-direction: column; gap: 12px; font-size: 14.5px; }
     .plan-features li { display: flex; gap: 10px; align-items: baseline; }
 
-    /* Smooth Accordion FAQ */
     .faq-row { border-bottom: 1px solid var(--line); }
     .faq-row:first-child { border-top: 1px solid var(--line); }
-    .faq-btn {
-      width: 100%;
-      padding: 22px 0;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 18px;
-      text-align: left;
-      font-size: clamp(18px, 1.7vw, 22px);
-      font-weight: 400;
-      letter-spacing: -0.015em;
-    }
-    .faq-plus {
-      width: 32px; height: 32px;
-      border-radius: var(--r-pill);
-      border: 1.5px solid currentColor;
-      display: grid;
-      place-items: center;
-      flex-shrink: 0;
-      font-size: 18px;
-      line-height: 1;
-      transition: transform 0.28s ease;
-    }
-    .faq-row.open .faq-plus { transform: rotate(45deg); }
+    .faq-btn { width: 100%; padding: 21px 0; display: flex; justify-content: space-between; align-items: center; gap: 18px; text-align: left; font-size: clamp(17.5px, 1.6vw, 21px); font-weight: 500; }
+    .faq-plus { width: 32px; height: 32px; border-radius: var(--r-pill); border: 1.5px solid var(--line); display: grid; place-items: center; flex-shrink: 0; font-size: 18px; line-height: 1; transition: transform 0.28s ease; }
+    .faq-row.open .faq-plus { transform: rotate(45deg); border-color: var(--status-good); color: var(--status-good); }
     .faq-body { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 0.28s ease-out; }
     .faq-row.open .faq-body { grid-template-rows: 1fr; }
     .faq-inner { overflow: hidden; }
-    .faq-inner p { padding-bottom: 22px; font-size: 15.5px; color: var(--ink-2); line-height: 1.58; max-width: 64ch; }
+    .faq-inner p { padding-bottom: 22px; font-size: 15px; color: var(--ink-2); line-height: 1.6; max-width: 64ch; }
 
-    /* Closing Atmospheric Banner + Dark Footer */
     .closing-banner {
-      position: relative;
-      border-radius: var(--r-panel);
-      overflow: hidden;
-      background: #0d110c;
-      color: #f8f7f2;
-      min-height: 440px;
-      padding: 56px;
-      display: flex;
-      align-items: center;
-      margin-bottom: 24px;
+      position: relative; border-radius: var(--r-panel); overflow: hidden;
+      background: #062236; color: #F0FAFF; min-height: 420px; padding: 54px;
+      display: flex; align-items: center; margin-bottom: 24px;
     }
-    @media (max-width: 720px) { .closing-banner { padding: 36px 24px; min-height: 360px; } }
+    @media (max-width: 720px) { .closing-banner { padding: 36px 24px; min-height: 340px; } }
     .closing-banner::before {
-      content: "";
-      position: absolute;
-      inset: 0;
+      content: ""; position: absolute; inset: 0;
       background:
-        linear-gradient(90deg, rgba(11,15,10,0.95) 0%, rgba(11,15,10,0.84) 48%, rgba(11,15,10,0.38) 100%),
+        linear-gradient(90deg, rgba(5,28,45,0.95) 0%, rgba(6,35,56,0.85) 50%, rgba(8,52,82,0.35) 100%),
         url("/static/characters/hero-banner.webp") right center / cover no-repeat;
-      opacity: 0.85;
     }
     .closing-copy { position: relative; z-index: 2; max-width: 580px; }
 
     .solais-footer {
       margin: 0 18px 18px;
-      background: #121211;
-      color: #edede6;
+      background: linear-gradient(180deg, #061F31 0%, #04131F 100%);
+      color: #E6F6FC;
       border-radius: 28px;
-      padding: 56px 44px 32px;
+      padding: 54px 44px 30px;
     }
-    @media (max-width: 850px) { .solais-footer { margin: 0; border-radius: 28px 28px 0 0; padding: 42px 22px 28px; } }
+    @media (max-width: 850px) { .solais-footer { margin: 0; border-radius: 28px 28px 0 0; padding: 40px 22px 26px; } }
     .ft-grid { display: grid; grid-template-columns: 1.4fr repeat(4, 1fr); gap: 28px; }
     @media (max-width: 960px) { .ft-grid { grid-template-columns: repeat(2, 1fr); } }
-    .ft-col a { display: block; font-size: 14.5px; color: #a8a8a1; padding: 5px 0; transition: color 0.16s; }
-    .ft-col a:hover { color: #f8f7f2; }
+    .ft-col a { display: block; font-size: 14px; color: #8AB6D0; padding: 5px 0; transition: color 0.16s; }
+    .ft-col a:hover { color: #FFFFFF; }
     .ft-watermark {
-      font-size: clamp(64px, 15.5vw, 220px);
-      font-weight: 600;
-      letter-spacing: -0.055em;
-      line-height: 0.82;
-      color: rgba(237, 237, 230, 0.11);
+      font-family: var(--font-display);
+      font-size: clamp(64px, 15vw, 210px);
+      letter-spacing: -0.03em;
+      line-height: 0.84;
+      color: rgba(125, 211, 252, 0.09);
       text-align: center;
-      margin: 48px 0 26px;
+      margin: 44px 0 24px;
       user-select: none;
     }
-    .ft-bottom { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding-top: 18px; border-top: 1px solid #2b2b28; }
+    .ft-bottom { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding-top: 18px; border-top: 1px solid #133852; }
 
-    /* ======================== WORKSPACE VIEW (SOLAIS SYSTEM) ======================== */
-    .ws-layout {
-      max-width: 1380px;
-      margin: 0 auto;
-      padding: 102px 24px 48px;
-      display: grid;
-      grid-template-columns: 236px minmax(0, 1fr);
-      gap: 20px;
-      align-items: start;
+    /* ======================== VIEW 2: DEDICATED MODEL PLAZA (/models) ======================== */
+    .plaza-wrap { max-width: 1280px; margin: 0 auto; padding: 112px 32px 64px; min-height: 100vh; }
+    @media (max-width: 680px) { .plaza-wrap { padding: 96px 18px 48px; } }
+    .plaza-hero {
+      border-radius: 28px;
+      padding: 40px 38px;
+      margin-bottom: 24px;
+      background: radial-gradient(ellipse 90% 120% at 50% 0%, #FFFFFF 0%, #D4F1FC 55%, #B4E5F8 100%);
+      color: #062338;
+      border: 1px solid rgba(255,255,255,0.85);
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 24px;
+      flex-wrap: wrap;
     }
-    @media (max-width: 960px) { .ws-layout { grid-template-columns: 1fr; padding-top: 90px; } }
-    .ws-nav-card {
-      background: var(--panel);
-      border-radius: 24px;
-      padding: 18px 12px;
-      position: sticky;
-      top: 96px;
-    }
-    .ws-item {
-      width: 100%;
+    :root[data-theme="dark"] .plaza-hero { background: linear-gradient(135deg, #0B2D45 0%, #061B2B 100%); color: #ECF8FE; border-color: #163C58; }
+
+    .plaza-toolbar {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      padding: 9px 14px;
-      border-radius: var(--r-pill);
-      font-size: 14px;
-      color: var(--ink-2);
-      margin-bottom: 2px;
-      transition: all 0.16s;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 20px;
     }
+    .plaza-pills { display: flex; gap: 6px; flex-wrap: wrap; }
+    .plaza-pill {
+      padding: 7px 14px;
+      border-radius: var(--r-pill);
+      border: 1.5px solid var(--line);
+      background: var(--panel);
+      font-size: 13.5px;
+      font-weight: 500;
+      color: var(--ink-2);
+    }
+    .plaza-pill.active { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+
+    .plaza-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; }
+    .plaza-card {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 22px;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 14px;
+      transition: transform 0.18s, border-color 0.18s;
+    }
+    .plaza-card:hover { transform: translateY(-3px); border-color: #38BDF8; }
+    .plaza-card-top { display: flex; align-items: center; gap: 12px; }
+    .plaza-card-top img { width: 46px; height: 46px; border-radius: 12px; object-fit: contain; background: #E8F6FC; padding: 3px; flex-shrink: 0; }
+
+    .solais-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    .solais-table th { text-align: left; font-family: var(--mono); font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--ink-3); padding: 12px 10px; border-bottom: 1px solid var(--line); }
+    .solais-table td { padding: 13px 10px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+    .rank-num { font-family: var(--mono); color: var(--olive-ink); font-size: 13px; width: 40px; }
+    .mod-row-cell { display: flex; align-items: center; gap: 11px; }
+    .mod-row-cell img { width: 32px; height: 32px; border-radius: 50%; object-fit: contain; background: #EBF7FC; padding: 2px; flex-shrink: 0; }
+
+    /* ======================== VIEW 3: WORKSPACE ======================== */
+    .ws-layout { max-width: 1380px; margin: 0 auto; padding: 102px 24px 48px; display: grid; grid-template-columns: 236px minmax(0, 1fr); gap: 20px; align-items: start; }
+    @media (max-width: 960px) { .ws-layout { grid-template-columns: 1fr; padding-top: 90px; } }
+    .ws-nav-card { background: var(--panel); border: 1px solid var(--line); border-radius: 24px; padding: 18px 12px; position: sticky; top: 96px; }
+    .ws-item { width: 100%; display: flex; justify-content: space-between; align-items: center; padding: 9px 14px; border-radius: var(--r-pill); font-size: 14px; color: var(--ink-2); margin-bottom: 2px; transition: all 0.16s; }
     .ws-item:hover { background: var(--panel-2); color: var(--ink); }
-    .ws-item.active { background: var(--ink); color: var(--ws); font-weight: 500; }
+    .ws-item.active { background: var(--accent); color: var(--accent-ink); font-weight: 500; }
 
     .ws-content { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
     .ws-kpi-5 { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
     @media (max-width: 960px) { .ws-kpi-5 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-    .ws-kpi { background: var(--panel); border-radius: 22px; padding: 18px 18px 16px; min-width: 0; }
-    .ws-kpi b { display: block; font-size: 26px; font-weight: 400; letter-spacing: -0.03em; margin: 6px 0 4px; white-space: nowrap; }
+    .ws-kpi { background: var(--panel); border: 1px solid var(--line); border-radius: 22px; padding: 18px; min-width: 0; }
+    .ws-kpi b { display: block; font-family: var(--font-display); font-size: 28px; font-weight: 400; margin: 4px 0; white-space: nowrap; }
     .ws-2col { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
     .pg-2col { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 16px; }
     @media (max-width: 820px) { .ws-2col, .pg-2col { grid-template-columns: 1fr; } }
 
-    /* Modals & Cashier */
-    .modal-backdrop { position: fixed; inset: 0; z-index: 9995; background: rgba(11, 11, 11, 0.56); backdrop-filter: blur(6px); display: flex; align-items: center; justify-content: center; padding: 18px; }
-    .modal-dialog { width: 100%; max-width: 480px; background: var(--panel); color: var(--ink); border-radius: var(--r-panel); padding: 30px; box-shadow: 0 36px 90px -24px rgba(0,0,0,0.6); }
+    .modal-backdrop { position: fixed; inset: 0; z-index: 9995; background: rgba(4, 20, 34, 0.52); backdrop-filter: blur(8px); display: flex; align-items: center; justify-content: center; padding: 18px; }
+    .modal-dialog { width: 100%; max-width: 480px; background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: var(--r-panel); padding: 30px; box-shadow: 0 36px 90px -24px rgba(4,24,40,0.55); }
     .pay-presets { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 10px; }
     .pay-preset { padding: 10px 6px; border-radius: var(--r-pill); border: 1.5px solid var(--line); font-size: 15px; }
-    .pay-preset.active { background: var(--ink); color: var(--ws); border-color: var(--ink); font-weight: 500; }
+    .pay-preset.active { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 500; }
     .pay-methods { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 14px; }
     .pay-method { padding: 12px 14px; border-radius: 16px; border: 1.5px solid var(--line); background: var(--panel-2); text-align: left; }
-    .pay-method.active { border-color: var(--ink); background: var(--mint); color: #0b0b0b; }
+    .pay-method.active { border-color: var(--status-good); background: var(--mint); color: #062338; }
     .pay-method strong { display: block; font-size: 13.5px; }
     .pay-method small { display: block; font-family: var(--mono); font-size: 10.5px; opacity: 0.72; margin-top: 2px; }
 
     .chat-stream { background: var(--panel-2); border-radius: 18px; min-height: 250px; max-height: 380px; overflow-y: auto; padding: 16px; margin-bottom: 12px; }
     .chat-item { display: flex; gap: 10px; margin-bottom: 12px; align-items: flex-start; }
-    .chat-item img { width: 32px; height: 32px; border-radius: 50%; object-fit: contain; background: #f8f7f2; padding: 2px; flex-shrink: 0; }
+    .chat-item img { width: 32px; height: 32px; border-radius: 50%; object-fit: contain; background: #fff; padding: 2px; flex-shrink: 0; }
     .chat-bub { background: var(--panel); padding: 10px 15px; border-radius: 18px; font-size: 14.5px; white-space: pre-wrap; max-width: 84%; }
     .chat-item.user { flex-direction: row-reverse; }
-    .chat-item.user .chat-bub { background: var(--ink); color: var(--ws); border-bottom-right-radius: 5px; }
+    .chat-item.user .chat-bub { background: var(--accent); color: var(--accent-ink); border-bottom-right-radius: 5px; }
 
-    .toast { position: fixed; right: 24px; bottom: 24px; z-index: 9999; background: var(--ink); color: var(--ws); padding: 12px 20px; border-radius: var(--r-pill); font-size: 13.5px; box-shadow: 0 18px 40px -12px rgba(0,0,0,0.5); }
+    .toast { position: fixed; right: 24px; bottom: 24px; z-index: 9999; background: var(--accent); color: var(--accent-ink); padding: 12px 20px; border-radius: var(--r-pill); font-size: 13.5px; box-shadow: 0 18px 40px -12px rgba(4,24,40,0.45); }
   </style>
 </head>
 <body>
 
-  <!-- PERSISTENT 10PX VIEWPORT BEZEL & CONCAVE CORNERS (SOLAIS 1:1) -->
+  <!-- PERSISTENT 10PX GLACIAL ICE BEZEL & CONCAVE CORNERS -->
   <div class="site-frame-top"></div>
   <div class="site-frame-bottom"></div>
   <div class="site-frame-left"></div>
@@ -827,7 +726,7 @@
         <button class="nav-word" id="nav-prod-btn" aria-expanded="false" onclick="toggleMegaMenu()">
           <span id="nav-product">Product</span><span class="chev">▾</span>
         </button>
-        <button class="nav-word" id="nav-models" onclick="goLandingSection('directory')">Models</button>
+        <button class="nav-word" id="nav-plaza" onclick="switchView('models')">Model Plaza</button>
         <button class="nav-word" id="nav-how" onclick="goLandingSection('how-it-works')">Architecture</button>
         <button class="nav-word" id="nav-pricing" onclick="goLandingSection('pricing')">Pricing</button>
         <button class="nav-word" id="nav-workspace" onclick="switchView('workspace')">Workspace</button>
@@ -835,7 +734,7 @@
 
       <div class="notch-actions">
         <button class="menu-pill mobile-menu-btn" onclick="toggleMegaMenu()"><span id="nav-mob-menu">Menu</span> ▾</button>
-        <button class="round-btn" onclick="toggleTheme()" title="Toggle Light / Dark Theme" aria-label="Theme">◐</button>
+        <button class="round-btn" onclick="toggleTheme()" title="Switch Shallow-Day / Night-Dive Theme" aria-label="Theme">◐</button>
         <button class="round-btn label-mono" id="lang-toggle-btn" onclick="toggleLang()" style="font-size:11.5px;color:var(--ink)">EN</button>
         <button class="menu-pill" id="nav-auth-btn" onclick="openAuthModal('login')">Sign in</button>
         <button class="btn-main" id="nav-cta-btn" onclick="switchView('workspace')">
@@ -845,8 +744,8 @@
     </div>
 
     <div id="mega-drawer" class="mega-drawer hidden">
-      <button class="mega-item" onclick="toggleMegaMenu();goLandingSection('directory')">
-        <b id="mm-1-t">19+ Frontier Models</b><span id="mm-1-d">Anthropic, OpenAI, Gemini, DeepSeek, Grok, Kimi, Qwen &amp; GLM</span>
+      <button class="mega-item" onclick="toggleMegaMenu();switchView('models')">
+        <b id="mm-1-t">Model Plaza (28+ Models)</b><span id="mm-1-d">Claude 5.5, GPT-6.2, Gemini 4, DeepSeek V4, Grok 4.7, Kimi K3.1 &amp; GLM-5.4</span>
       </button>
       <button class="mega-item" onclick="toggleMegaMenu();switchView('workspace')">
         <b id="mm-2-t">Workspace Telemetry</b><span id="mm-2-d">Real-time spend, TTFT, cache hit rate &amp; sub-key splitting</span>
@@ -857,23 +756,24 @@
     </div>
   </header>
 
-  <!-- ======================== VIEW 1: 1:1 SOLAIS.AI LANDING ======================== -->
+  <!-- ======================== VIEW 1: CURATED SUNLIT SHALLOW-WATER LANDING (/) ======================== -->
   <main id="view-landing">
-    <!-- SECTION 0: HERO + MINT APP CARD + ENGINE MARQUEE -->
     <section class="hero-wrap">
+      <canvas id="caustics-canvas"></canvas>
+
       <div class="hero-copy">
-        <span class="pill-tag label-mono reveal-blur" id="hero-pill" style="color:inherit;margin-bottom:22px">MULTI-MODEL API GATEWAY · ZERO MUTATION</span>
+        <span class="pill-tag label-mono reveal-blur" id="hero-pill" style="color:inherit;margin-bottom:22px;background:rgba(255,255,255,0.28)">NEXT-GEN FRONTIER GATEWAY · ZERO MUTATION</span>
         <h1 class="page-title reveal-blur reveal-d1" id="hero-title">The future is multi-model</h1>
-        <p class="lead reveal-blur reveal-d2" id="hero-sub">Run every AI workload on one neutral, zero-mutation gateway — native Anthropic, OpenAI, and Gemini pass-through with 0.1× Prompt Caching and automatic failover.</p>
+        <p class="lead reveal-blur reveal-d2" id="hero-sub">One crystalline, zero-mutation gateway for Claude 5.5, GPT-6.2, Gemini 4, DeepSeek V4, and Grok 4.7 — with 0.1× Prompt Caching and 11ms failover.</p>
         <div class="hero-ctas reveal-blur reveal-d3">
           <button class="btn-main" onclick="openQuickKeyFlow()"><span id="hero-cta-1">Get API key</span><span class="go">→</span></button>
-          <button class="btn-line" onclick="openCheckoutModal(20)"><span id="hero-cta-2">Top up credits</span></button>
-          <button class="btn-line" onclick="openCmdModal()"><span>⌘K</span></button>
+          <button class="btn-line" onclick="switchView('models')"><span id="hero-cta-plaza">Explore Model Plaza</span><span class="go">→</span></button>
+          <button class="btn-line" onclick="openCheckoutModal(20)"><span id="hero-cta-2">Top up</span></button>
         </div>
-        <div class="label-mono" id="hero-caption" style="color:inherit;opacity:.62">DROP-IN FOR CLAUDE CODE · CURSOR · OPENAI SDK · ANTHROPIC SDK</div>
+        <div class="label-mono" id="hero-caption" style="color:inherit;opacity:.68">CLAUDE CODE · CURSOR · OPENAI SDK · ANTHROPIC SDK · GEMINI /V1BETA</div>
       </div>
 
-      <!-- Embedded Interactive Solais App Demo Card -->
+      <!-- Embedded Frosted Lagoon Interactive App Card -->
       <div class="hero-app-shell">
         <div class="app-topbar">
           <div style="display:flex;align-items:center;gap:10px">
@@ -881,14 +781,14 @@
             <span class="pill-tag label-mono" style="font-size:11px;color:var(--ink)">api.moliply.com</span>
           </div>
           <div style="display:flex;align-items:center;gap:12px">
-            <span class="label-mono" id="demo-status-lbl">LIVE BENCHMARK · 99.96% SLA</span>
+            <span class="label-mono" id="demo-status-lbl">28+ FRONTIER ENGINES · 99.96% SLA</span>
             <button class="menu-pill" style="padding:5px 12px;font-size:12.5px" onclick="replayHeroMeters()" id="demo-replay-btn">↻ Replay</button>
           </div>
         </div>
 
         <div class="app-tabs">
           <button class="app-tab active" onclick="setHeroDemoTab('overview', this)" id="htab-1">Overview</button>
-          <button class="app-tab" onclick="setHeroDemoTab('models', this)" id="htab-2">By AI model</button>
+          <button class="app-tab" onclick="setHeroDemoTab('models', this)" id="htab-2">2026 Flagships</button>
           <button class="app-tab" onclick="setHeroDemoTab('caching', this)" id="htab-3">Prompt Caching</button>
           <button class="app-tab" onclick="setHeroDemoTab('failover', this)" id="htab-4">Auto-Failover</button>
         </div>
@@ -897,23 +797,23 @@
           <div style="display:flex;flex-direction:column;justify-content:space-between">
             <div>
               <div class="label-mono" id="mint-kicker">GATEWAY FIDELITY SCORE</div>
-              <div class="figure-lg" style="margin:8px 0 10px" id="mint-big-num">99.9<span style="font-size:.48em">%</span></div>
+              <div class="figure-lg" style="margin:8px 0 10px" id="mint-big-num">99.9%</div>
               <p style="font-size:14.5px;color:var(--ink-2);max-width:34ch" id="mint-desc">Native pass-through preserves extended thinking, tool schemas, and cache_control headers with 0ms mutation.</p>
             </div>
             <div style="margin-top:24px;padding-top:16px;border-top:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:8px">
               <span class="label-mono" id="mint-sdk-lbl">SELECT CLIENT</span>
-              <select class="field" id="hero-sdk-select" style="width:auto;min-width:190px;white-space:nowrap;padding:6px 12px;background:rgba(255,255,255,0.65);color:#0b0b0b;font-size:13.5px" onchange="updateHeroSdkCmd()">
-                <option value="claude">Claude Code CLI</option>
-                <option value="openai">OpenAI Python / Node SDK</option>
-                <option value="gemini">Google Gemini /v1beta</option>
+              <select class="field" id="hero-sdk-select" style="width:auto;min-width:190px;white-space:nowrap;padding:6px 12px;background:rgba(255,255,255,0.72);color:#062338;font-size:13.5px" onchange="updateHeroSdkCmd()">
+                <option value="claude">Claude Code (Opus 5.5)</option>
+                <option value="openai">OpenAI SDK (GPT-6.2)</option>
+                <option value="gemini">Google Gemini 4</option>
               </select>
             </div>
           </div>
 
-          <div style="display:flex;flex-direction:column;justify-content:space-between">
+          <div style="display:flex;flex-direction:column;justify-content:space-between;min-width:0">
             <div id="hero-meters-box"></div>
             <div class="sdk-strip">
-              <code id="hero-sdk-cmd">ANTHROPIC_BASE_URL=https://api.moliply.com ANTHROPIC_API_KEY=sk-moli-... claude</code>
+              <code id="hero-sdk-cmd">ANTHROPIC_BASE_URL=https://api.moliply.com ANTHROPIC_MODEL=claude-sonnet-5-5 claude</code>
               <button class="btn-main" style="padding:7px 14px;font-size:12.5px" onclick="copyHeroSdkCmd()" id="hero-copy-btn">Copy →</button>
             </div>
           </div>
@@ -921,100 +821,68 @@
       </div>
 
       <div class="hero-marquee-wrap">
-        <div class="label-mono" style="color:rgba(248,247,242,0.62)" id="marquee-label">ONE KEY ACROSS EVERY FRONTIER ENGINE</div>
+        <div class="label-mono" style="color:rgba(240,250,255,0.68)" id="marquee-label">LATEST GENERATION FLAGSHIPS ON ONE KEY</div>
         <div class="marquee-mask">
           <div class="marquee-track">
-            <span>Claude Opus 4</span><i>✳</i><span>GPT-4.1</span><i>✳</i><span>Gemini 2.5 Pro</span><i>✳</i><span>DeepSeek R1</span><i>✳</i><span>Grok 3</span><i>✳</i><span>Kimi K2</span><i>✳</i><span>Qwen Max</span><i>✳</i><span>GLM-4 Plus</span><i>✳</i>
-            <span>Claude Opus 4</span><i>✳</i><span>GPT-4.1</span><i>✳</i><span>Gemini 2.5 Pro</span><i>✳</i><span>DeepSeek R1</span><i>✳</i><span>Grok 3</span><i>✳</i><span>Kimi K2</span><i>✳</i><span>Qwen Max</span><i>✳</i><span>GLM-4 Plus</span><i>✳</i>
+            <span>Claude Opus 5.5</span><i>✳</i><span>GPT-6.2 Astra</span><i>✳</i><span>Gemini 4 Carbon</span><i>✳</i><span>DeepSeek V4 Pro</span><i>✳</i><span>Grok 4.7</span><i>✳</i><span>Kimi K3.1 Pro</span><i>✳</i><span>Qwen4 Max</span><i>✳</i><span>GLM-5.4</span><i>✳</i>
+            <span>Claude Opus 5.5</span><i>✳</i><span>GPT-6.2 Astra</span><i>✳</i><span>Gemini 4 Carbon</span><i>✳</i><span>DeepSeek V4 Pro</span><i>✳</i><span>Grok 4.7</span><i>✳</i><span>Kimi K3.1 Pro</span><i>✳</i><span>Qwen4 Max</span><i>✳</i><span>GLM-5.4</span><i>✳</i>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- SECTION 1: EDITORIAL STATEMENT + INTERACTIVE COST & CACHE ESTIMATOR -->
+    <!-- SECTION 1: EDITORIAL STATEMENT + COST SIMULATOR -->
     <section class="sec container" style="text-align:center">
-      <p style="font-size:clamp(30px,4.1vw,58px);line-height:1.06;letter-spacing:-0.03em;max-width:26ch;margin:0 auto 56px" id="ed-statement">
-        Stop juggling five provider billing consoles, rate-limit cliffs, and brittle schema translators.
+      <p style="font-family:var(--font-display);font-size:clamp(30px,4vw,56px);line-height:1.12;letter-spacing:-0.02em;max-width:26ch;margin:0 auto 54px" id="ed-statement">
+        Clear as shallow water: zero schema translation, zero hidden markup, and every 2026 flagship on one balance.
       </p>
 
       <div class="panel-card" style="max-width:780px;margin:0 auto;text-align:left">
         <div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px;margin-bottom:18px">
-          <span class="label-mono" id="calc-kicker">INSTANT COST &amp; CACHE SIMULATOR</span>
+          <span class="label-mono" id="calc-kicker">INSTANT COST &amp; CACHE SIMULATOR (CLAUDE SONNET 5.5)</span>
           <span class="pill-tag tone-mint" id="calc-save-pill" style="border:0;font-weight:500">Save $87.75 / mo</span>
         </div>
-        <div style="display:grid;grid-template-columns:1fr 1fr auto;gap:18px;align-items:end" class="calc-grid">
+        <div style="display:grid;grid-template-columns:1fr 1fr auto;gap:18px;align-items:end">
           <div>
             <label class="label-mono" style="display:flex;justify-content:space-between;margin-bottom:8px"><span id="calc-l-vol">Monthly Volume</span><strong id="calc-v-vol" style="color:var(--ink)">50M tok</strong></label>
-            <input type="range" id="calc-vol" min="5" max="300" step="5" value="50" style="width:100%;accent-color:var(--ink)" oninput="updateCostCalc()" />
+            <input type="range" id="calc-vol" min="5" max="300" step="5" value="50" style="width:100%;accent-color:var(--status-good)" oninput="updateCostCalc()" />
           </div>
           <div>
             <label class="label-mono" style="display:flex;justify-content:space-between;margin-bottom:8px"><span id="calc-l-hit">Cache Hit Rate (0.1×)</span><strong id="calc-v-hit" style="color:var(--ink)">65%</strong></label>
-            <input type="range" id="calc-hit" min="0" max="90" step="5" value="65" style="width:100%;accent-color:var(--ink)" oninput="updateCostCalc()" />
+            <input type="range" id="calc-hit" min="0" max="90" step="5" value="65" style="width:100%;accent-color:var(--status-good)" oninput="updateCostCalc()" />
           </div>
           <div style="min-width:150px;text-align:right">
             <div class="label-mono" id="calc-l-est">EST. MONTHLY</div>
-            <div style="font-size:36px;line-height:1;letter-spacing:-0.04em" id="calc-v-cost">$199.80</div>
+            <div style="font-family:var(--font-display);font-size:40px;line-height:1" id="calc-v-cost">$199.80</div>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- SECTION 2: DARK INVERSE MULTI-VIEW MODEL DIRECTORY (#directory) -->
-    <section class="sec container" id="directory">
+    <!-- SECTION 2: CURATED FLAGSHIP SHOWCASE (5 HOUSES × LATEST 3 MODELS EACH!) -->
+    <section class="sec container" id="flagships">
       <div class="sec-split-head">
         <div>
-          <div class="label-mono" id="dir-kicker" style="margin-bottom:10px">MODEL DIRECTORY</div>
-          <h2 class="section-title" id="dir-title">Every frontier model, side by side</h2>
+          <div class="label-mono" id="dir-kicker" style="margin-bottom:10px">CURATED FLAGSHIP LINEUP</div>
+          <h2 class="section-title" id="dir-title">Top three flagships from every frontier lab</h2>
         </div>
         <div>
-          <p class="lead" id="dir-sub" style="margin-bottom:18px">Transparent per-million token pricing across all 19+ models — inspect raw specs or browse visual family editions.</p>
-          <button class="btn-line" onclick="switchView('workspace');setWsTab('playground')"><span id="dir-cta">Test in Playground</span><span class="go">→</span></button>
+          <p class="lead" id="dir-sub" style="margin-bottom:18px">Only the latest three flagship tiers per lab on the front page. Explore all 28+ models — including Qwen4, Kimi K3.1, GLM-5.4, and specialized checkpoints — in the Model Plaza.</p>
+          <button class="btn-main" onclick="switchView('models')"><span id="dir-cta">Enter Model Plaza (28+ Models)</span><span class="go">→</span></button>
         </div>
       </div>
 
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
-        <div class="seg-bold">
-          <button class="seg-btn active" onclick="setDirFilter('all', this)" id="dtab-all">All 19 models</button>
-          <button class="seg-btn" onclick="setDirFilter('anthropic', this)">Anthropic</button>
-          <button class="seg-btn" onclick="setDirFilter('openai', this)" id="dtab-oa">OpenAI &amp; Compat</button>
-          <button class="seg-btn" onclick="setDirFilter('gemini', this)">Gemini</button>
-          <button class="seg-btn" onclick="setDirFilter('visual', this)" id="dtab-vis">Visual Editions (8)</button>
-        </div>
-        <input class="field" id="model-search" placeholder="Search model or provider..." style="max-width:250px;margin-bottom:24px" oninput="renderDirectory()" />
-      </div>
-
-      <div class="panel-card tone-inverse">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:20px">
-          <span class="pill-tag" id="dir-view-pill">Live Pricing Matrix · USD / 1M tokens</span>
-          <a class="menu-pill" href="/v1/pricing" target="_blank" rel="noopener" style="border-color:var(--line);font-size:13px">↓ JSON API</a>
-        </div>
-
-        <div id="dir-table-wrap" style="overflow-x:auto">
-          <table class="solais-table">
-            <thead>
-              <tr>
-                <th>#</th><th id="th-model">Model</th><th id="th-proto">Protocol</th><th id="th-ctx">Context</th>
-                <th id="th-in">Input / 1M</th><th id="th-out">Output / 1M</th><th id="th-cache">Cache Read</th><th id="th-act">Action</th>
-              </tr>
-            </thead>
-            <tbody id="dir-tbody"></tbody>
-          </table>
-        </div>
-
-        <div id="dir-visual-wrap" class="visual-grid hidden"></div>
-      </div>
+      <div class="flagship-houses-grid" id="home-flagships-grid"></div>
     </section>
 
-    <!-- SECTION 3: CONVERSATIONAL INTERACTIVE ROUTER DEMO (SOLAIS Q&A SECTION) -->
+    <!-- SECTION 3: INTERACTIVE ROUTING TRACE -->
     <section class="sec container">
       <div class="sec-split-head">
         <div>
           <div class="label-mono" id="qa-kicker" style="margin-bottom:10px">INTERACTIVE ROUTING TRACE</div>
           <h2 class="section-title" id="qa-title">Ask any model, inspect every hop</h2>
         </div>
-        <div>
-          <p class="lead" id="qa-sub">See how MOLIPLY dispatches requests with sticky cache affinity, zero payload mutation, and atomic token settlement.</p>
-        </div>
+        <div><p class="lead" id="qa-sub">See how MOLIPLY dispatches Claude 5.5, GPT-6.2, and Gemini 4 requests with sticky cache affinity and 11ms failover.</p></div>
       </div>
 
       <div class="panel-card tone-inverse">
@@ -1023,38 +891,34 @@
             <span class="pill-tag">api.moliply.com</span>
             <span class="label-mono" id="qa-trace-id">X-REQUEST-ID · req_9f8a21c4</span>
           </div>
-          <span class="label-mono" style="color:#4ade80">● 200 OK · 168ms TTFT</span>
+          <span class="label-mono" style="color:#7DD3FC">● 200 OK · 158ms TTFT</span>
         </div>
 
         <div style="padding:26px 0;display:flex;flex-direction:column;gap:18px">
-          <div style="align-self:flex-end;background:var(--accent);color:var(--accent-ink);padding:12px 18px;border-radius:22px 22px 6px 22px;max-width:540px;font-size:15px" id="qa-q-bubble"></div>
+          <div style="align-self:flex-end;background:var(--accent);color:var(--accent-ink);padding:12px 18px;border-radius:22px 22px 6px 22px;max-width:560px;font-size:15px" id="qa-q-bubble"></div>
           <div style="display:flex;gap:8px;flex-wrap:wrap" id="qa-checks"></div>
-          <div style="background:var(--panel-2);border-radius:22px;padding:22px;font-size:15px;line-height:1.6;color:var(--ink)" id="qa-a-box"></div>
+          <div style="background:var(--panel-2);border-radius:22px;padding:22px;font-size:15px;line-height:1.62;color:var(--ink)" id="qa-a-box"></div>
         </div>
 
         <div style="padding-top:18px;border-top:1px solid var(--line);display:flex;align-items:center;gap:8px;flex-wrap:wrap">
           <span class="label-mono" style="margin-right:6px" id="qa-try-lbl">TRY SCENARIO</span>
-          <button class="menu-pill qa-pill" style="border-color:var(--line);font-size:13px" onclick="setQaDemo(0)" id="qa-p0">Claude Code + 0.1× Cache</button>
-          <button class="menu-pill qa-pill" style="border-color:var(--line);font-size:13px" onclick="setQaDemo(1)" id="qa-p1">429 Auto-Failover (11ms)</button>
-          <button class="menu-pill qa-pill" style="border-color:var(--line);font-size:13px" onclick="setQaDemo(2)" id="qa-p2">Gemini 2.5 1M Context</button>
+          <button class="menu-pill qa-pill" style="border-color:var(--line);font-size:13px" onclick="setQaDemo(0)" id="qa-p0">Claude Sonnet 5.5 + 0.1× Cache</button>
+          <button class="menu-pill qa-pill" style="border-color:var(--line);font-size:13px" onclick="setQaDemo(1)" id="qa-p1">GPT-6.2 Astra 429 Failover</button>
+          <button class="menu-pill qa-pill" style="border-color:var(--line);font-size:13px" onclick="setQaDemo(2)" id="qa-p2">Gemini 4 Carbon 2M Context</button>
         </div>
       </div>
     </section>
 
-    <!-- SECTION 4: 6-CARD COLORED BENTO GLOSSARY (SOLAIS SIGNATURE PALETTE) -->
+    <!-- SECTION 4: 6-CARD AQUATIC BENTO -->
     <section class="sec container">
       <div class="sec-split-head">
-        <div>
-          <div class="label-mono" id="bento-kicker" style="margin-bottom:10px">ENGINEERING GUARANTEES</div>
-          <h2 class="section-title" id="bento-title">Every figure, explained</h2>
-        </div>
+        <div><div class="label-mono" id="bento-kicker" style="margin-bottom:10px">ENGINEERING GUARANTEES</div><h2 class="section-title" id="bento-title">Every figure, explained</h2></div>
         <div><p class="lead" id="bento-sub">Six concrete architectural guarantees behind every request flowing through MOLIPLY.</p></div>
       </div>
-
       <div class="bento-grid" id="bento-grid"></div>
     </section>
 
-    <!-- SECTION 5: STICKY SPLIT 4-STEP TIMELINE (#how-it-works) -->
+    <!-- SECTION 5: STICKY SPLIT 4-STEP TIMELINE -->
     <section class="sec container" id="how-it-works">
       <div class="timeline-split">
         <div class="sticky-col">
@@ -1067,18 +931,17 @@
       </div>
     </section>
 
-    <!-- SECTION 6: 3-COLUMN SOLAIS PRICING (#pricing) -->
+    <!-- SECTION 6: 3-COLUMN SOLAIS PRICING -->
     <section class="sec container" id="pricing">
       <div style="max-width:680px">
         <div class="label-mono" id="pr-kicker" style="margin-bottom:10px">PRICING</div>
         <h2 class="section-title" id="pr-title" style="margin-bottom:16px">Plans for one developer or fifty</h2>
-        <p class="lead" id="pr-sub">Instant in-site settlement via WeChat Pay, Alipay, Bank Card (USD), or USDT. Credits never expire across all 19+ models.</p>
+        <p class="lead" id="pr-sub">Instant in-site settlement via WeChat Pay, Alipay, Bank Card (USD), or USDT. Credits never expire across all 28+ models.</p>
       </div>
-
       <div class="pricing-3col" id="pricing-grid"></div>
     </section>
 
-    <!-- SECTION 7: STICKY SPLIT SMOOTH ACCORDION FAQ (#faq) -->
+    <!-- SECTION 7: FAQ -->
     <section class="sec container" id="faq">
       <div class="timeline-split">
         <div class="sticky-col">
@@ -1086,21 +949,21 @@
           <h2 class="section-title" id="faq-title" style="margin-bottom:22px">Questions, answered</h2>
           <div style="display:flex;gap:10px;flex-wrap:wrap">
             <button class="btn-main" onclick="switchView('workspace')"><span id="faq-cta-1">Open Workspace</span><span class="go">→</span></button>
-            <button class="btn-line" onclick="openCheckoutModal(20)"><span id="faq-cta-2">Top up credits</span></button>
+            <button class="btn-line" onclick="switchView('models')"><span id="faq-cta-2">Model Plaza</span></button>
           </div>
         </div>
         <div id="faq-list"></div>
       </div>
     </section>
 
-    <!-- SECTION 8: CLOSING ATMOSPHERIC BANNER + DARK FOOTER -->
+    <!-- SECTION 8: CLOSING BANNER + FOOTER -->
     <section class="container" style="padding-bottom:28px">
       <div class="closing-banner">
         <div class="closing-copy">
-          <div class="label-mono" style="color:rgba(248,247,242,0.68);margin-bottom:12px" id="cl-kicker">READY TO SHIP</div>
-          <h2 class="section-title" style="color:#f8f7f2;margin-bottom:16px" id="cl-title">One key. Every frontier model.</h2>
-          <p style="font-size:17px;color:rgba(248,247,242,0.8);margin-bottom:28px;line-height:1.5" id="cl-sub">Mint your workspace key in seconds and run Claude, GPT, Gemini, DeepSeek, and Grok on one unified balance.</p>
-          <button class="btn-main" style="background:#f8f7f2;color:#0b0b0b;border-color:#f8f7f2" onclick="openQuickKeyFlow()">
+          <div class="label-mono" style="color:#7DD3FC;margin-bottom:12px" id="cl-kicker">READY TO DIVE IN</div>
+          <h2 class="section-title" style="color:#F0FAFF;margin-bottom:16px" id="cl-title">One key. Every 2026 flagship.</h2>
+          <p style="font-size:17px;color:rgba(240,250,255,0.82);margin-bottom:28px;line-height:1.55" id="cl-sub">Mint your workspace key in seconds and run Claude 5.5, GPT-6.2, Gemini 4, DeepSeek V4, and Grok 4.7 on one unified balance.</p>
+          <button class="btn-main" style="background:#F0FAFF;color:#062338;border-color:#F0FAFF" onclick="openQuickKeyFlow()">
             <span id="cl-cta">Get API key</span><span class="go">→</span>
           </button>
         </div>
@@ -1110,26 +973,58 @@
     <footer class="solais-footer">
       <div class="ft-grid">
         <div>
-          <div class="solais-brand" style="color:#f8f7f2;margin-bottom:12px">
+          <div class="solais-brand" style="color:#F0FAFF;margin-bottom:12px">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M3 7.5 7.5 3h3.2L3 10.7V7.5zm0 6.2L13.7 3h3.2L3 16.9v-3.2zM4.8 21 21 4.8V8L8 21H4.8zm6.2 0L21 11v3.2L14.2 21H11zm6.3 0L21 17.3V21h-3.7z"/></svg>
             <span>MOLIPLY</span>
           </div>
-          <p style="font-size:14px;color:#8a8a83;max-width:260px;line-height:1.55" id="ft-tag">Neutral zero-mutation AI API relay and multi-model workspace.</p>
+          <p style="font-size:14px;color:#8AB6D0;max-width:260px;line-height:1.55" id="ft-tag">Neutral zero-mutation AI API relay and multi-model workspace.</p>
         </div>
-        <div class="ft-col"><div class="label-mono" style="margin-bottom:10px" id="ft-c1">PRODUCT</div><a id="ftl-1" href="#directory" onclick="goLandingSection('directory');return false;">Model Directory</a><a id="ftl-2" href="#how-it-works" onclick="goLandingSection('how-it-works');return false;">Architecture</a><a id="ftl-3" href="#pricing" onclick="goLandingSection('pricing');return false;">Pricing</a></div>
-        <div class="ft-col"><div class="label-mono" style="margin-bottom:10px" id="ft-c2">WORKSPACE</div><a id="ftl-4" href="/workspace" onclick="switchView('workspace');return false;">Activity</a><a id="ftl-5" href="/workspace" onclick="switchView('workspace');setWsTab('keys');return false;">API Keys</a><a id="ftl-6" href="/workspace" onclick="switchView('workspace');setWsTab('playground');return false;">Playground</a></div>
-        <div class="ft-col"><div class="label-mono" style="margin-bottom:10px" id="ft-c3">BILLING</div><a id="ftl-7" href="#pricing" onclick="openCheckoutModal(5);return false;">Starter $5</a><a id="ftl-8" href="#pricing" onclick="openCheckoutModal(20);return false;">Growth $20</a><a id="ftl-9" href="#pricing" onclick="openCheckoutModal(100);return false;">Scale $100</a></div>
-        <div class="ft-col"><div class="label-mono" style="margin-bottom:10px" id="ft-c4">SYSTEM</div><a id="ftl-10" href="/v1/pricing" target="_blank" rel="noopener">Pricing JSON</a><a id="ftl-11" href="/metrics" target="_blank" rel="noopener">Prometheus</a><a id="ftl-12" href="/healthz" target="_blank" rel="noopener">Healthz</a></div>
+        <div class="ft-col"><div class="label-mono" style="margin-bottom:10px;color:#7DD3FC" id="ft-c1">PRODUCT</div><a id="ftl-1" href="/models" onclick="switchView('models');return false;">Model Plaza (28+)</a><a id="ftl-2" href="#how-it-works" onclick="goLandingSection('how-it-works');return false;">Architecture</a><a id="ftl-3" href="#pricing" onclick="goLandingSection('pricing');return false;">Pricing</a></div>
+        <div class="ft-col"><div class="label-mono" style="margin-bottom:10px;color:#7DD3FC" id="ft-c2">WORKSPACE</div><a id="ftl-4" href="/workspace" onclick="switchView('workspace');return false;">Activity</a><a id="ftl-5" href="/workspace" onclick="switchView('workspace');setWsTab('keys');return false;">API Keys</a><a id="ftl-6" href="/workspace" onclick="switchView('workspace');setWsTab('playground');return false;">Playground</a></div>
+        <div class="ft-col"><div class="label-mono" style="margin-bottom:10px;color:#7DD3FC" id="ft-c3">BILLING</div><a id="ftl-7" href="#pricing" onclick="openCheckoutModal(5);return false;">Starter $5</a><a id="ftl-8" href="#pricing" onclick="openCheckoutModal(20);return false;">Growth $20</a><a id="ftl-9" href="#pricing" onclick="openCheckoutModal(100);return false;">Scale $100</a></div>
+        <div class="ft-col"><div class="label-mono" style="margin-bottom:10px;color:#7DD3FC" id="ft-c4">SYSTEM</div><a id="ftl-10" href="/v1/pricing" target="_blank" rel="noopener">Pricing JSON</a><a id="ftl-11" href="/metrics" target="_blank" rel="noopener">Prometheus</a><a id="ftl-12" href="/healthz" target="_blank" rel="noopener">Healthz</a></div>
       </div>
       <div class="ft-watermark">MOLIPLY</div>
-      <div class="ft-bottom label-mono">
+      <div class="ft-bottom label-mono" style="color:#6D9BB8">
         <span>© 2026 MOLIPLY · API.MOLIPLY.COM</span>
         <span>USD / CNY · WECHAT · ALIPAY · STRIPE · USDT</span>
       </div>
     </footer>
   </main>
 
-  <!-- ======================== VIEW 2: OPENROUTER WORKSPACE IN SOLAIS DESIGN ======================== -->
+  <!-- ======================== VIEW 2: DEDICATED MODEL PLAZA (/models) ======================== -->
+  <section id="view-models" class="plaza-wrap hidden">
+    <div class="plaza-hero">
+      <div>
+        <div class="label-mono" id="plz-kicker" style="margin-bottom:8px">MOLIPLY MODEL PLAZA · 8 PROVIDERS</div>
+        <h1 class="section-title" id="plz-title">Full Frontier &amp; Specialized Directory</h1>
+        <p style="font-size:15.5px;opacity:.82;margin-top:8px;max-width:60ch" id="plz-sub">Browse all 28+ models across Anthropic, OpenAI, Google, DeepSeek, xAI, Qwen, Moonshot Kimi, and Zhipu GLM — click any model to copy its ID or test live.</p>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn-line" onclick="switchView('landing')"><span id="plz-back">← Home</span></button>
+        <button class="btn-main" onclick="openQuickKeyFlow()"><span id="plz-get-key">Get API key</span><span class="go">→</span></button>
+      </div>
+    </div>
+
+    <div class="plaza-toolbar">
+      <div class="plaza-pills" id="plaza-provider-pills"></div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <input class="field" id="plaza-search" placeholder="Search model id, tag, provider..." style="width:240px;background:var(--panel)" oninput="renderPlaza()" />
+        <button class="plaza-pill active" id="plz-v-cards" onclick="setPlazaView('cards')">Cards</button>
+        <button class="plaza-pill" id="plz-v-table" onclick="setPlazaView('table')">Table</button>
+      </div>
+    </div>
+
+    <div id="plaza-cards-box" class="plaza-cards"></div>
+    <div id="plaza-table-box" class="panel-card tone-inverse hidden" style="overflow-x:auto">
+      <table class="solais-table">
+        <thead><tr><th>#</th><th>Model</th><th>Provider</th><th>Protocol</th><th>Context</th><th>Input / 1M</th><th>Output / 1M</th><th>Cache Read</th><th>Action</th></tr></thead>
+        <tbody id="plaza-tbody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ======================== VIEW 3: OPENROUTER WORKSPACE (/workspace) ======================== -->
   <section id="view-workspace" class="ws-layout hidden">
     <aside class="ws-nav-card">
       <div style="padding:4px 12px 14px;border-bottom:1px solid var(--line);margin-bottom:10px">
@@ -1137,6 +1032,7 @@
         <div style="font-size:13.5px;font-weight:500;margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" id="ws-user-label">Default Workspace</div>
       </div>
       <button class="ws-item" onclick="switchView('landing')"><span id="ws-back-lbl">← Back to Home</span></button>
+      <button class="ws-item" onclick="switchView('models')"><span id="ws-go-plaza">Model Plaza (28+) ↗</span></button>
       <button class="ws-item active" data-ws="activity" onclick="setWsTab('activity')"><span id="ws-n-activity">Activity</span></button>
       <button class="ws-item" data-ws="logs" onclick="setWsTab('logs')"><span id="ws-n-logs">Logs</span></button>
       <button class="ws-item" data-ws="keys" onclick="setWsTab('keys')"><span id="ws-n-keys">Keys</span><span class="label-mono" id="ws-keys-count">0</span></button>
@@ -1151,7 +1047,6 @@
     </aside>
 
     <div class="ws-content">
-      <!-- ACTIVITY -->
       <div id="ws-pane-activity">
         <div class="panel-card" style="margin-bottom:16px">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px">
@@ -1173,7 +1068,7 @@
           <div class="tone-mint" style="border-radius:20px;padding:20px 24px;margin-top:20px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:14px">
             <div>
               <strong style="font-size:17px;display:block" id="ws-first-title">Make your first request</strong>
-              <span style="font-size:14px;color:var(--ink-2)" id="ws-first-desc">Mint an sk-moli-... key and top up credits in-site to call any frontier model.</span>
+              <span style="font-size:14px;color:var(--ink-2)" id="ws-first-desc">Mint an sk-moli-... key and top up credits in-site to call any 2026 flagship model.</span>
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap">
               <button class="btn-main" onclick="openQuickKeyFlow()"><span id="ws-first-btn-key">Create API key</span><span class="go">→</span></button>
@@ -1202,13 +1097,11 @@
         </div>
       </div>
 
-      <!-- LOGS -->
       <div id="ws-pane-logs" class="panel-card hidden">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:18px"><h2 class="card-title" id="ws-logs-h1">Request Logs</h2><button class="menu-pill" onclick="loadWorkspaceData()">↻</button></div>
         <div style="overflow-x:auto"><table class="solais-table"><thead><tr><th id="lth-1">Time</th><th id="lth-2">Model</th><th id="lth-3">Protocol</th><th id="lth-4">Tokens</th><th id="lth-5">TTFT</th><th id="lth-6">Cost</th><th id="lth-7">Status</th></tr></thead><tbody id="ws-logs-body"></tbody></table></div>
       </div>
 
-      <!-- KEYS -->
       <div id="ws-pane-keys" class="panel-card hidden">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:18px">
           <h2 class="card-title" id="ws-keys-h1">API Keys</h2>
@@ -1217,7 +1110,6 @@
         <div id="ws-keys-list" style="overflow-x:auto"></div>
       </div>
 
-      <!-- BILLING -->
       <div id="ws-pane-billing" class="panel-card hidden">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:18px">
           <div><h2 class="card-title" id="ws-bill-h1">Billing &amp; Top Up</h2><p style="font-size:14px;color:var(--ink-2)" id="ws-bill-sub">WeChat Pay · Alipay · Bank Card (USD) · USDT</p></div>
@@ -1226,46 +1118,18 @@
         <div style="overflow-x:auto"><table class="solais-table"><thead><tr><th>Order No</th><th>Method</th><th>Amount</th><th>Status</th><th>Key</th><th>Created</th></tr></thead><tbody id="ws-billing-body"></tbody></table></div>
       </div>
 
-      <!-- GUARDRAILS -->
-      <div id="ws-pane-guardrails" class="panel-card hidden">
-        <h2 class="card-title" id="ws-gr-h1" style="margin-bottom:12px">Guardrails</h2>
-        <p style="color:var(--ink-2);max-width:62ch" id="gr-c1-p">Every request atomically reserves credit before upstream dispatch and settles exact token cost on stream completion. Split balances into isolated sub-keys with independent RPM limits.</p>
-      </div>
-
-      <!-- BYOK -->
-      <div id="ws-pane-byok" class="panel-card hidden">
-        <h2 class="card-title" id="ws-byok-h1" style="margin-bottom:12px">BYOK</h2>
-        <p style="color:var(--ink-2);margin-bottom:18px" id="byok-c1-p">Blend official provider API keys (Anthropic, OpenAI, Google, DeepSeek, xAI) with CCE OAuth subscription pools under single-flight token refresh.</p>
-        <div style="display:flex;gap:8px;flex-wrap:wrap"><span class="pill-tag">Anthropic Direct</span><span class="pill-tag">CCE OAuth Pool</span><span class="pill-tag">OpenAI Direct</span><span class="pill-tag">Google Vertex / Studio</span></div>
-      </div>
-
-      <!-- ROUTING -->
-      <div id="ws-pane-routing" class="panel-card hidden">
-        <h2 class="card-title" id="ws-rt-h1" style="margin-bottom:14px">Routing Policy</h2>
-        <ul class="plan-features" id="rt-list"></ul>
-      </div>
-
-      <!-- PRESETS -->
+      <div id="ws-pane-guardrails" class="panel-card hidden"><h2 class="card-title" id="ws-gr-h1" style="margin-bottom:12px">Guardrails</h2><p style="color:var(--ink-2);max-width:62ch" id="gr-c1-p">Every request atomically reserves credit before upstream dispatch and settles exact token cost on stream completion. Split balances into isolated sub-keys with independent RPM limits.</p></div>
+      <div id="ws-pane-byok" class="panel-card hidden"><h2 class="card-title" id="ws-byok-h1" style="margin-bottom:12px">BYOK</h2><p style="color:var(--ink-2);margin-bottom:18px" id="byok-c1-p">Blend official provider API keys (Anthropic, OpenAI, Google, DeepSeek, xAI) with CCE OAuth subscription pools under single-flight token refresh.</p><div style="display:flex;gap:8px;flex-wrap:wrap"><span class="pill-tag">Anthropic Direct</span><span class="pill-tag">CCE OAuth Pool</span><span class="pill-tag">OpenAI Direct</span><span class="pill-tag">Google Vertex / Studio</span></div></div>
+      <div id="ws-pane-routing" class="panel-card hidden"><h2 class="card-title" id="ws-rt-h1" style="margin-bottom:14px">Routing Policy</h2><ul class="plan-features" id="rt-list"></ul></div>
       <div id="ws-pane-presets" class="panel-card hidden">
         <h2 class="card-title" id="ws-pr-h1" style="margin-bottom:16px">Presets</h2>
         <div class="ws-2col">
-          <div>
-            <input class="field" id="preset-name" placeholder="Preset name" style="margin-bottom:10px" />
-            <select class="field" id="preset-model" style="margin-bottom:10px"></select>
-            <textarea class="field" id="preset-sys" rows="3" placeholder="System prompt..." style="margin-bottom:10px"></textarea>
-            <button class="btn-main" onclick="savePreset()" id="pr-btn-save">Save preset</button>
-          </div>
+          <div><input class="field" id="preset-name" placeholder="Preset name" style="margin-bottom:10px" /><select class="field" id="preset-model" style="margin-bottom:10px"></select><textarea class="field" id="preset-sys" rows="3" placeholder="System prompt..." style="margin-bottom:10px"></textarea><button class="btn-main" onclick="savePreset()" id="pr-btn-save">Save preset</button></div>
           <div id="ws-presets-list"></div>
         </div>
       </div>
+      <div id="ws-pane-observability" class="panel-card hidden"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px"><h2 class="card-title" id="ws-ob-h1">Observability</h2><button class="menu-pill" onclick="loadMetrics()">↻ /metrics</button></div><pre id="ws-metrics-pre" class="tone-inverse" style="padding:20px;border-radius:18px;font-family:var(--mono);font-size:13px;overflow-x:auto">Loading...</pre></div>
 
-      <!-- OBSERVABILITY -->
-      <div id="ws-pane-observability" class="panel-card hidden">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px"><h2 class="card-title" id="ws-ob-h1">Observability</h2><button class="menu-pill" onclick="loadMetrics()">↻ /metrics</button></div>
-        <pre id="ws-metrics-pre" class="tone-inverse" style="padding:20px;border-radius:18px;font-family:var(--mono);font-size:13px;overflow-x:auto">Loading...</pre>
-      </div>
-
-      <!-- PLAYGROUND -->
       <div id="ws-pane-playground" class="panel-card hidden">
         <h2 class="card-title" id="ws-pg-h1" style="margin-bottom:16px">Playground</h2>
         <div class="pg-2col">
@@ -1275,10 +1139,10 @@
             <label class="label-mono" id="pg-l-mod" style="display:block;margin-bottom:6px">MODEL</label>
             <select class="field" id="pg-model" style="background:var(--panel)" onchange="updatePgAvatar()"></select>
             <div style="text-align:center;margin-top:16px">
-              <div style="background:#f8f7f2;border-radius:18px;padding:10px;max-width:170px;margin:0 auto 8px;aspect-ratio:4/4.3;display:flex;align-items:center;justify-content:center">
+              <div style="background:#FFFFFF;border-radius:18px;padding:10px;max-width:170px;margin:0 auto 8px;aspect-ratio:4/4.3;display:flex;align-items:center;justify-content:center">
                 <img id="pg-avatar" src="/static/characters/claude.webp" alt="Model" style="width:100%;height:100%;object-fit:contain" />
               </div>
-              <div class="label-mono" id="pg-model-caption">claude-sonnet-4</div>
+              <div class="label-mono" id="pg-model-caption">claude-opus-5-5</div>
             </div>
           </div>
           <div style="display:flex;flex-direction:column;justify-content:space-between;min-width:0">
@@ -1294,15 +1158,11 @@
         </div>
       </div>
 
-      <!-- SETTINGS -->
-      <div id="ws-pane-settings" class="panel-card hidden">
-        <h2 class="card-title" id="ws-set-h1" style="margin-bottom:14px">Settings</h2>
-        <div id="ws-settings-body"></div>
-      </div>
+      <div id="ws-pane-settings" class="panel-card hidden"><h2 class="card-title" id="ws-set-h1" style="margin-bottom:14px">Settings</h2><div id="ws-settings-body"></div></div>
     </div>
   </section>
 
-  <!-- AUTH MODAL -->
+  <!-- MODALS -->
   <div id="auth-modal" class="modal-backdrop hidden" onclick="if(event.target===this)closeAuthModal()">
     <div class="modal-dialog">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
@@ -1319,7 +1179,6 @@
     </div>
   </div>
 
-  <!-- CREATE KEY MODAL -->
   <div id="key-modal" class="modal-backdrop hidden" onclick="if(event.target===this)closeCreateKeyModal()">
     <div class="modal-dialog">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">
@@ -1335,7 +1194,6 @@
     </div>
   </div>
 
-  <!-- IN-SITE CHECKOUT CASHIER MODAL -->
   <div id="checkout-modal" class="modal-backdrop hidden" onclick="if(event.target===this)closeCheckoutModal()">
     <div class="modal-dialog">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
@@ -1361,8 +1219,8 @@
       <div id="co-step-order" class="hidden">
         <div style="background:var(--panel-2);padding:20px;border-radius:18px;text-align:center;margin-bottom:14px">
           <div class="label-mono" id="co-ord-no">ORDER</div>
-          <div style="font-size:32px;letter-spacing:-0.03em;margin:6px 0" id="co-ord-due"></div>
-          <div class="label-mono" style="color:var(--flame);margin-bottom:12px" id="co-ord-status">PENDING</div>
+          <div style="font-family:var(--font-display);font-size:36px;margin:6px 0" id="co-ord-due"></div>
+          <div class="label-mono" style="color:var(--status-good);margin-bottom:12px" id="co-ord-status">PENDING</div>
           <div id="co-ord-action"></div>
         </div>
         <div style="display:flex;gap:8px">
@@ -1373,14 +1231,13 @@
     </div>
   </div>
 
-  <!-- CMD+K MODAL -->
   <div id="cmd-modal" class="modal-backdrop hidden" onclick="if(event.target===this)closeCmdModal()">
     <div class="modal-dialog">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
         <span class="label-mono" id="cmd-title">QUICK JUMP (⌘K)</span>
         <button class="round-btn" style="width:32px;height:32px" onclick="closeCmdModal()">×</button>
       </div>
-      <input class="field" id="cmd-input" placeholder="Search model or workspace tab..." oninput="renderCmdResults()" />
+      <input class="field" id="cmd-input" placeholder="Search 28+ models or workspace..." oninput="renderCmdResults()" />
       <div id="cmd-results" style="margin-top:12px;max-height:280px;overflow-y:auto"></div>
     </div>
   </div>
@@ -1394,7 +1251,8 @@
       token: localStorage.getItem('moli_jwt') || '',
       email: localStorage.getItem('moli_email') || '',
       heroTab: 'overview',
-      dirFilter: 'all',
+      plazaProvider: 'all',
+      plazaView: 'cards',
       qaIdx: 0,
       models: [],
       authMode: 'login',
@@ -1405,29 +1263,27 @@
       activeOrderNo: '',
     };
 
-    const FAMILIES = [
-      { key: 'Anthropic', model: 'claude-sonnet-4', img: '/static/characters/claude.webp', proto: 'anthropic' },
-      { key: 'OpenAI', model: 'gpt-4.1', img: '/static/characters/gpt.webp', proto: 'openai' },
-      { key: 'Google', model: 'gemini-2.5-pro', img: '/static/characters/gemini.webp', proto: 'gemini' },
-      { key: 'DeepSeek', model: 'deepseek-r1', img: '/static/characters/deepseek.webp', proto: 'openai' },
-      { key: 'xAI', model: 'grok-3', img: '/static/characters/grok.webp', proto: 'openai' },
-      { key: 'Moonshot', model: 'kimi-k2', img: '/static/characters/kimi.webp', proto: 'openai' },
-      { key: 'Zhipu', model: 'glm-4-plus', img: '/static/characters/glm.webp', proto: 'openai' },
-      { key: 'Qwen', model: 'qwen-max', img: '/static/characters/qwen.webp', proto: 'openai' },
+    // 5 Core Frontier Houses showcased on Home (each displays ONLY its latest 3 flagship models!)
+    const HOME_HOUSES = [
+      { provider: 'Anthropic', img: '/static/characters/claude.webp', badge: 'Claude 5.5' },
+      { provider: 'OpenAI', img: '/static/characters/gpt.webp', badge: 'GPT-6.2' },
+      { provider: 'Google', img: '/static/characters/gemini.webp', badge: 'Gemini 4' },
+      { provider: 'DeepSeek', img: '/static/characters/deepseek.webp', badge: 'V4 Pro' },
+      { provider: 'xAI', img: '/static/characters/grok.webp', badge: 'Grok 4.7' },
     ];
 
     const HERO_TABS = {
       overview: {
-        en: ['GATEWAY FIDELITY SCORE', '99.9%', 'Native pass-through preserves extended thinking, tool schemas, and cache_control headers with 0ms mutation.', [['Anthropic /v1/messages fidelity', '100%', 100], ['OpenAI /v1/responses & chat', '100%', 100], ['Gemini /v1beta native stream', '100%', 100], ['Prompt Cache sticky hit rate', '78%', 78]]],
-        zh: ['网关协议保真度评分', '99.9%', '零畸变原生透传完整保留 Extended Thinking、工具调用 Schema 与 cache_control 缓存头。', [['Anthropic /v1/messages 保真度', '100%', 100], ['OpenAI /v1/responses 与 chat', '100%', 100], ['Gemini /v1beta 原生流式', '100%', 100], ['Prompt Cache 黏性命中率', '78%', 78]]]
+        en: ['GATEWAY FIDELITY SCORE', '99.9%', 'Native pass-through preserves extended thinking, tool schemas, and cache_control headers with 0ms mutation.', [['Anthropic /v1/messages (Claude 5.5)', '100%', 100], ['OpenAI /v1/responses (GPT-6.2)', '100%', 100], ['Google /v1beta (Gemini 4)', '100%', 100], ['Prompt Cache sticky hit rate', '78%', 78]]],
+        zh: ['网关协议保真度评分', '99.9%', '零畸变原生透传完整保留自适应思考链、工具调用 Schema 与 cache_control 缓存头。', [['Anthropic /v1/messages (Claude 5.5)', '100%', 100], ['OpenAI /v1/responses (GPT-6.2)', '100%', 100], ['Google /v1beta (Gemini 4)', '100%', 100], ['Prompt Cache 黏性命中率', '78%', 78]]]
       },
       models: {
-        en: ['ACTIVE FRONTIER ENGINES', '19+', 'Switch seamlessly across Claude 4, GPT-4.1, o3, Gemini 2.5, DeepSeek R1, and Grok 3 with one key.', [['claude-sonnet-4 (TTFT 172ms)', '96/100', 96], ['gpt-4.1 (1M context)', '94/100', 94], ['gemini-2.5-pro (1M multimodal)', '92/100', 92], ['deepseek-r1 (reasoning value)', '95/100', 95]]],
-        zh: ['在线前沿模型矩阵', '19+', '一把密钥自由切换 Claude 4、GPT-4.1、o3、Gemini 2.5、DeepSeek R1 与 Grok 3。', [['claude-sonnet-4（首字 172ms）', '96/100', 96], ['gpt-4.1（100 万上下文）', '94/100', 94], ['gemini-2.5-pro（多模态旗舰）', '92/100', 92], ['deepseek-r1（深度推理性价比）', '95/100', 95]]]
+        en: ['2026 FRONTIER ROSTER', '28+', 'Latest flagship generations on one unified key — curated top-3 on Home, full 28+ catalog in Model Plaza.', [['claude-opus-5-5 (1M agentic)', '99/100', 99], ['gpt-6.2-astra (deep research)', '98/100', 98], ['gemini-4-carbon (2M reasoning)', '97/100', 97], ['deepseek-v4-pro (value king)', '96/100', 96]]],
+        zh: ['最新一代前沿模型库', '28+', '同步更迭各家最新旗舰代数 — 首页精选各厂最新三款，模型广场开放全系 28+ 模型。', [['claude-opus-5-5（1M 编码旗舰）', '99/100', 99], ['gpt-6.2-astra（深度研究旗舰）', '98/100', 98], ['gemini-4-carbon（2M 推理旗舰）', '97/100', 97], ['deepseek-v4-pro（高性价比推理）', '96/100', 96]]]
       },
       caching: {
-        en: ['CACHE READ DISCOUNT', '0.1×', 'Sticky session routing pins multi-turn agent loops to the same upstream channel for 90% input savings.', [['Cache read unit cost ($0.30/1M)', '-90%', 90], ['Multi-turn channel pin retention', '98.4%', 98], ['Claude Code session savings', '74.2%', 74], ['Zero header stripping', '100%', 100]]],
-        zh: ['提示词缓存读取折扣', '0.1×', '黏性会话亲和将多轮 Agent 循环锁定至同一上游通道，输入成本直降 90%。', [['缓存读取单价 ($0.30/1M)', '立省 90%', 90], ['多轮通道亲和保持率', '98.4%', 98], ['Claude Code 实测综合省钱率', '74.2%', 74], ['缓存控制头完整保留率', '100%', 100]]]
+        en: ['CACHE READ DISCOUNT', '0.1×', 'Sticky session routing pins multi-turn agent loops to the same upstream channel for 90% input savings.', [['Cache read unit cost ($0.30/1M)', '-90%', 90], ['Multi-turn channel pin retention', '98.4%', 98], ['Claude Code 5.5 session savings', '76.5%', 76], ['Zero header stripping', '100%', 100]]],
+        zh: ['提示词缓存读取折扣', '0.1×', '黏性会话亲和将多轮 Agent 循环锁定至同一上游通道，输入成本直降 90%。', [['缓存读取单价 ($0.30/1M)', '立省 90%', 90], ['多轮通道亲和保持率', '98.4%', 98], ['Claude Code 5.5 综合省钱率', '76.5%', 76], ['缓存控制头完整保留率', '100%', 100]]]
       },
       failover: {
         en: ['CROSS-POOL REROUTE', '11ms', 'Automatic 3-hop failover across Official API pools, CCE OAuth pools, and BYOK credentials on 429/529.', [['Official Direct Pool health', '99.9%', 99], ['CCE OAuth Pool single-flight', '99.8%', 99], ['429/529 transparent recovery', '100%', 100], ['Atomic credit settlement', '100%', 100]]],
@@ -1437,31 +1293,31 @@
 
     const QA_SCENARIOS = {
       en: [
-        ['POST /v1/messages · model="claude-sonnet-4" · 48,000 cached tokens + 1,200 new tokens', ['✓ Native Anthropic header preserved', '✓ Sticky channel #02 hit', '✓ 48K billed at $0.30/1M (0.1×)'], 'Routed directly to Anthropic channel #02 with zero JSON mutation. 48,000 prompt-cached tokens settled at $0.0144 instead of $0.1440 — saving 90% on context overhead while streaming first token in 168ms.'],
-        ['POST /v1/chat/completions · upstream channel #01 returned HTTP 429 Rate Limit', ['✓ Circuit breaker tripped #01', '✓ Rerouted to Pool #02 in 11ms', '✓ Zero client error surfaced'], 'Channel #01 hit burst RPM ceiling; MOLIPLY transparently retried on healthy Channel #02 within 11ms using single-flight credential resolution. Your application received a clean 200 SSE stream without interruption.'],
-        ['POST /v1beta/models/gemini-2.5-pro:streamGenerateContent · 420,000 context tokens', ['✓ Native /v1beta pass-through', '✓ Zero OpenAI-adapter loss', '✓ Atomic stream settlement'], 'Forwarded natively to Google /v1beta endpoint without lossy format translation. Full 420K multimodal payload streamed cleanly with exact post-stream token accounting.']
+        ['POST /v1/messages · model="claude-sonnet-5-5" · 64,000 cached tokens + 1,400 new tokens', ['✓ Native 1M Anthropic header intact', '✓ Sticky channel #02 hit', '✓ 64K billed at $0.30/1M (0.1×)'], 'Routed directly to Anthropic channel #02 with zero JSON mutation. 64,000 prompt-cached tokens settled at $0.0192 instead of $0.1920 — saving 90% on context overhead while streaming first token in 158ms.'],
+        ['POST /v1/responses · model="gpt-6.2-astra" · upstream channel #01 returned HTTP 429', ['✓ Circuit breaker tripped #01', '✓ Rerouted to Pool #02 in 11ms', '✓ Zero client error surfaced'], 'Channel #01 hit burst RPM ceiling; MOLIPLY transparently retried GPT-6.2 Astra on healthy Channel #02 within 11ms. Your agent received a clean 200 SSE stream without interruption.'],
+        ['POST /v1beta/models/gemini-4-carbon:streamGenerateContent · 1,200,000 context tokens', ['✓ Native /v1beta pass-through', '✓ Zero OpenAI-adapter loss', '✓ 2M window intact'], 'Forwarded natively to Google /v1beta endpoint without lossy format translation. Full 1.2M multimodal payload streamed cleanly with exact post-stream token accounting.']
       ],
       zh: [
-        ['POST /v1/messages · model="claude-sonnet-4" · 48,000 缓存 Token + 1,200 新增 Token', ['✓ 原生 Anthropic 请求头零修改', '✓ 命中黏性通道 #02', '✓ 48K 缓存按 $0.30/1M (0.1×) 结算'], '零 JSON 畸变直达上游通道 #02。48,000 个缓存上下文仅扣费 $0.0144（原价 $0.1440，立省 90%），首字流式响应耗时 168ms。'],
-        ['POST /v1/chat/completions · 上游通道 #01 返回 HTTP 429 突发限流', ['✓ 熔断器瞬时隔离 #01', '✓ 11ms 无感切流至备用池 #02', '✓ 客户端零报错无感续传'], '通道 #01 触发上游突发速率限制；MOLIPLY 在 11ms 内自动切换至健康通道 #02 完成重试，业务端收到完整 200 SSE 流，零中断感知。'],
-        ['POST /v1beta/models/gemini-2.5-pro:streamGenerateContent · 420,000 超长上下文', ['✓ 原生 /v1beta 协议直通', '✓ 拒绝有损格式转换', '✓ 流结束后原子精确结算'], '原样直连 Google /v1beta 原生端点，避免传统中转站转译造成的字段丢失，42 万 Token 超长上下文高速流式返回并精确核算。']
+        ['POST /v1/messages · model="claude-sonnet-5-5" · 64,000 缓存 Token + 1,400 新增 Token', ['✓ 原生 1M Anthropic 头零修改', '✓ 命中黏性通道 #02', '✓ 64K 缓存按 $0.30/1M (0.1×) 结算'], '零 JSON 畸变直达上游通道 #02。64,000 个缓存上下文仅扣费 $0.0192（原价 $0.1920，立省 90%），首字流式响应耗时 158ms。'],
+        ['POST /v1/responses · model="gpt-6.2-astra" · 上游通道 #01 返回 HTTP 429 突发限流', ['✓ 熔断器瞬时隔离 #01', '✓ 11ms 无感切流至备用池 #02', '✓ 客户端零报错无感续传'], '通道 #01 触发突发速率限制；MOLIPLY 在 11ms 内将 GPT-6.2 Astra 自动切换至健康通道 #02 完成重试，业务端收到完整 200 SSE 流。'],
+        ['POST /v1beta/models/gemini-4-carbon:streamGenerateContent · 1,200,000 超长上下文', ['✓ 原生 /v1beta 协议直通', '✓ 拒绝有损格式转换', '✓ 200 万窗口完整保留'], '原样直连 Google /v1beta 原生端点，避免传统中转站转译造成的字段丢失，120 万 Token 超长上下文高速流式返回并精确核算。']
       ]
     };
 
     const BENTO_I18N = {
       en: [
-        ['tone-olive', 'SCHEMA MUTATION', '0 ms', 'RAW PASS-THROUGH', 'Payloads reach Anthropic, OpenAI, and Gemini untouched — thinking blocks and tool calls never break.'],
-        ['tone-lilac', 'PROMPT CACHING', '0.1×', '90% INPUT SAVINGS', 'Sticky session routing maximizes cache hits on Claude Code, Cursor, and long-horizon agents.'],
+        ['tone-olive', 'SCHEMA MUTATION', '0 ms', 'RAW PASS-THROUGH', 'Payloads reach Anthropic, OpenAI, and Google untouched — adaptive thinking and tool calls never break.'],
+        ['tone-lilac', 'PROMPT CACHING', '0.1×', '90% INPUT SAVINGS', 'Sticky session routing maximizes cache hits on Claude Code 5.5, Cursor, and long-horizon agents.'],
         ['panel-card', 'AUTO-FAILOVER', '11 ms', '3-HOP RECOVERY', 'Instant retry across Official API keys, CCE OAuth pools, and BYOK credentials on 429 or 529.'],
-        ['panel-card', 'FRONTIER ROSTER', '19+', 'UNIFIED CATALOG', 'Claude 4, GPT-4.1, o3, Gemini 2.5, DeepSeek R1, Grok 3, Kimi K2, Qwen Max, and GLM-4 Plus.'],
+        ['panel-card', 'MODEL PLAZA', '28+', '2026 FLAGSHIPS', 'Claude 5.5, GPT-6.2, Gemini 4, DeepSeek V4, Grok 4.7, Kimi K3.1, Qwen4 Max, and GLM-5.4.'],
         ['tone-mint', 'OBSERVABILITY', '100%', 'TOKEN TRANSPARENCY', 'Real-time spend, TTFT latency, blended $/1M, X-Request-Id headers, and Prometheus /metrics.'],
         ['tone-flame', 'IN-SITE BILLING', '4 Rails', 'INSTANT TOP-UP', 'Pay natively inside moliply.com via WeChat Pay, Alipay, International Bank Cards (USD), or USDT.']
       ],
       zh: [
-        ['tone-olive', '协议零畸变', '0 ms', 'RAW 原生直通', 'Anthropic / OpenAI / Gemini 请求体原封不动直达上游，深度思考与工具调用永不丢字段。'],
-        ['tone-lilac', '提示词缓存折扣', '0.1×', '立省 90% 输入成本', '黏性会话路由将多轮对话锁定同一上游，最大化 Claude Code 与 Cursor 缓存命中率。'],
+        ['tone-olive', '协议零畸变', '0 ms', 'RAW 原生直通', 'Anthropic / OpenAI / Gemini 请求体原封不动直达上游，自适应思考与工具调用永不丢字段。'],
+        ['tone-lilac', '提示词缓存折扣', '0.1×', '立省 90% 输入成本', '黏性会话路由将多轮对话锁定同一上游，最大化 Claude 5.5 与 GPT-6.2 缓存命中率。'],
         ['panel-card', '跨池自动容灾', '11 ms', '3 跳无感切流', '遇 429 / 529 瞬时在官方直连池、CCE OAuth 池与 BYOK 间自动切换，业务零中断。'],
-        ['panel-card', '前沿模型覆盖', '19+', '一把密钥全通', '囊括 Claude 4、GPT-4.1、o3、Gemini 2.5、DeepSeek R1、Grok 3、Kimi K2、Qwen 与 GLM。'],
+        ['panel-card', '独立模型广场', '28+', '全系最新旗舰', '首页精选各厂最新三款，模型广场囊括 Claude 5.5、GPT-6.2、Gemini 4、DeepSeek V4、Grok 4.7、Kimi K3.1、Qwen4 与 GLM-5.4。'],
         ['tone-mint', '全链路可观测', '100%', '账单毫厘透明', '实时统计消费、TTFT 首字延迟、综合 $/1M 单价，支持子 Key 拆分与 Prometheus 指标。'],
         ['tone-flame', '站内四通道收款', '4 Rails', '秒级自动入账', '站内原生集成微信支付、支付宝、国际银行卡 (USD) 与 USDT，额度永不过期。']
       ]
@@ -1472,40 +1328,40 @@
         ['01', 'Mint your workspace key', 'Create an account in seconds and generate one or more isolated sk-moli-... keys with custom RPM caps.'],
         ['02', 'Top up via any currency rail', 'Add $5, $20, $100, or custom USD credits in-site using WeChat Pay, Alipay, Visa/Mastercard, or USDT.'],
         ['03', 'Swap one Base URL line', 'Set https://api.moliply.com in Claude Code, Cursor, or your OpenAI / Anthropic / Gemini SDK.'],
-        ['04', 'Monitor spend & cache savings live', 'Inspect per-model TTFT, cache hit ratio, and blended $/1M inside your MOLIPLY Workspace.']
+        ['04', 'Switch freely across 28+ models', 'Call Claude Opus 5.5, GPT-6.2 Astra, or Gemini 4 Carbon and monitor live savings in Workspace.']
       ],
       zh: [
         ['01', '签发工作台专属密钥', '几秒完成注册，一键生成一把或多把带独立 RPM 速率限制与额度隔离的 sk-moli-... 密钥。'],
         ['02', '站内多币种即时充值', '支持 $5 / $20 / $100 或任意自定义金额，微信、支付宝、国际银行卡 (USD) 与 USDT 秒级入账。'],
         ['03', '仅需替换一行 Base URL', '在 Claude Code、Cursor 或官方 SDK 中填入 https://api.moliply.com 即可零改代码运行。'],
-        ['04', '实时洞察用量与缓存省钱率', '在控制台随时查看各模型首字延迟、0.1× 缓存命中率、综合单价与逐笔调用日志。']
+        ['04', '畅享全系 28+ 最新旗舰', '自由切换 Claude Opus 5.5、GPT-6.2 Astra 或 Gemini 4 Carbon，实时追踪缓存省钱比例。']
       ]
     };
 
     const PRICING_I18N = {
       en: [
-        { tone: 'panel-card', pop: '', name: 'Starter', desc: 'For individual builders testing multi-model workflows and coding agents', price: '$5', usd: 5, note: 'ONE-TIME CREDIT PACK · NEVER EXPIRES', btnCls: 'btn-line', cta: 'Top up $5', items: ['Instant sk-moli-... key issuance', 'All 19+ frontier models unlocked', '60 RPM workspace rate limit', 'Full 0.1× Prompt Caching discount', 'Live Activity & request logs'] },
-        { tone: 'tone-mint', pop: 'Most popular', name: 'Growth', desc: 'For daily Claude Code, Cursor, and production multi-agent workloads', price: '$20', usd: 20, note: 'ONE-TIME CREDIT PACK · NEVER EXPIRES', btnCls: 'btn-main', cta: 'Top up $20', items: ['Priority Official + CCE dual-pool routing', '180 RPM & unlimited sub-key splitting', '11ms automatic 429/529 failover', 'WeChat / Alipay / Card (USD) / USDT', 'Blended $/1M & cache telemetry'] },
+        { tone: 'panel-card', pop: '', name: 'Starter', desc: 'For individual builders testing 2026 flagship models and coding agents', price: '$5', usd: 5, note: 'ONE-TIME CREDIT PACK · NEVER EXPIRES', btnCls: 'btn-line', cta: 'Top up $5', items: ['Instant sk-moli-... key issuance', 'All 28+ Model Plaza engines unlocked', '60 RPM workspace rate limit', 'Full 0.1× Prompt Caching discount', 'Live Activity & request logs'] },
+        { tone: 'tone-mint', pop: 'Most popular', name: 'Growth', desc: 'For daily Claude Code 5.5, Cursor, and production multi-agent workloads', price: '$20', usd: 20, note: 'ONE-TIME CREDIT PACK · NEVER EXPIRES', btnCls: 'btn-main', cta: 'Top up $20', items: ['Priority Official + CCE dual-pool routing', '180 RPM & unlimited sub-key splitting', '11ms automatic 429/529 failover', 'WeChat / Alipay / Card (USD) / USDT', 'Blended $/1M & cache telemetry'] },
         { tone: 'panel-card', pop: '', name: 'Scale & BYOK', desc: 'For engineering teams running high-concurrency pipelines and hybrid BYOK', price: '$100', usd: 100, note: 'ONE-TIME CREDIT PACK · NEVER EXPIRES', btnCls: 'btn-line', cta: 'Top up $100', items: ['Hybrid Bring Your Own Key (BYOK)', '600 RPM high-concurrency pool', 'Per-key USD guardrails & O(1) revoke', 'Prometheus /metrics & X-Request-Id', 'Priority engineering support'] }
       ],
       zh: [
-        { tone: 'panel-card', pop: '', name: 'Starter 轻量包', desc: '适合个人开发者日常体验多模型编程与 Agent 调试', price: '$5', usd: 5, note: '按量充值额度包 · 永不过期', btnCls: 'btn-line', cta: '站内充值 $5', items: ['即时签发 sk-moli-... 专属密钥', '全系 19+ 前沿大模型全部开放', '60 RPM 工作台并发速率上限', '完整享受 0.1× 提示词缓存折扣', '实时消费概览与请求日志'] },
-        { tone: 'tone-mint', pop: '最受欢迎', name: 'Growth 主力包', desc: '适合 Claude Code、Cursor 重度开发与生产环境高频调用', price: '$20', usd: 20, note: '按量充值额度包 · 永不过期', btnCls: 'btn-main', cta: '站内充值 $20', items: ['官方直连 + CCE 双池高优路由', '180 RPM 并发与无限子 Key 拆分', '429/529 异常 11ms 自动跨池容灾', '支持微信 / 支付宝 / 银行卡 / USDT', '综合 $/1M 单价与缓存命中监控'] },
+        { tone: 'panel-card', pop: '', name: 'Starter 轻量包', desc: '适合个人开发者日常体验最新一代多模型与 Agent 调试', price: '$5', usd: 5, note: '按量充值额度包 · 永不过期', btnCls: 'btn-line', cta: '站内充值 $5', items: ['即时签发 sk-moli-... 专属密钥', '模型广场全系 28+ 模型全部开放', '60 RPM 工作台并发速率上限', '完整享受 0.1× 提示词缓存折扣', '实时消费概览与请求日志'] },
+        { tone: 'tone-mint', pop: '最受欢迎', name: 'Growth 主力包', desc: '适合 Claude 5.5、GPT-6.2 重度开发与生产环境高频调用', price: '$20', usd: 20, note: '按量充值额度包 · 永不过期', btnCls: 'btn-main', cta: '站内充值 $20', items: ['官方直连 + CCE 双池高优路由', '180 RPM 并发与无限子 Key 拆分', '429/529 异常 11ms 自动跨池容灾', '支持微信 / 支付宝 / 银行卡 / USDT', '综合 $/1M 单价与缓存命中监控'] },
         { tone: 'panel-card', pop: '', name: 'Scale 团队包', desc: '适合多项目工程团队、高并发流水线与 BYOK 混合调度', price: '$100', usd: 100, note: '按量充值额度包 · 永不过期', btnCls: 'btn-line', cta: '站内充值 $100', items: ['支持 BYOK 自有上游密钥混合编排', '600 RPM 专属高并发通道池', '单 Key 美元硬上限与秒级热吊销', 'Prometheus /metrics 与链路追踪', '专属技术对接与账单支持'] }
       ]
     };
 
     const FAQS_I18N = {
       en: [
+        ['Why does the Home page show 3 models per lab while Model Plaza has 28+?', 'To keep the front page clean and focused, we curate only each major lab’s latest 3 flagship tiers on Home. Every specialized, multimodal, highspeed, and classic model lives in the dedicated Model Plaza (/models).'],
         ['How is MOLIPLY different from an OpenAI-translation proxy?', 'Traditional proxies force Anthropic and Gemini payloads through lossy OpenAI adapters. MOLIPLY forwards /v1/messages, /v1/chat/completions, /v1/responses, and /v1beta natively with zero schema mutation.'],
-        ['How does Prompt Caching save up to 90%?', 'Cache reads are billed at 0.1× standard input rates. Our router pins sessions by API key to preserve upstream cache warmth across multi-turn agent loops.'],
         ['Which payment methods work in-site?', 'WeChat Pay (CNY), Alipay (CNY), International Bank Cards / Apple Pay (USD via Stripe), and USDT (TRC20) are all built directly into moliply.com.'],
         ['Do credits expire?', 'Never. Purchased USD credits remain active in your workspace until consumed and can be split across multiple project sub-keys anytime.'],
         ['How do I configure Claude Code or Cursor?', 'Set ANTHROPIC_BASE_URL=https://api.moliply.com (or https://api.moliply.com/v1 for OpenAI-mode clients) and paste your sk-moli-... key.']
       ],
       zh: [
+        ['为什么首页每家只放三款模型，其余放在「模型广场」？', '首页聚焦各头部大厂最新一代的三大主力档位（超大杯 / 均衡杯 / 极速杯），保持界面清爽易选；而 Kimi K3.1、Qwen4、GLM-5.4、多模态及经典版本共 28+ 款模型完整收录在独立的「模型广场 (/models)」。'],
         ['MOLIPLY 与普通格式转换反代有什么本质区别？', '传统反代把所有请求强行转成 OpenAI 格式，导致思考链与缓存字段丢失。MOLIPLY 原生直通 /v1/messages、/v1/chat/completions、/v1/responses 与 /v1beta，实现零畸变透传。'],
-        ['Prompt Caching 是如何帮我省下 90% 费用的？', '缓存读取仅按输入单价的 0.1× 计费。MOLIPLY 内置黏性会话路由，将同一密钥的多轮请求稳定导向同一上游通道，最大化缓存命中。'],
         ['站内支持哪些充值方式？', '站内收银台直接支持微信支付（CNY）、支付宝（CNY）、国际银行卡 / Apple Pay（USD 美元）以及 USDT (TRC20)，支付完成自动入账。'],
         ['充值的额度会过期吗？可以拆分给团队成员吗？', '额度永不过期。您可以在控制台随时将余额拆分为多个带独立额度与 RPM 限制的子 Key，并支持一键秒级吊销。'],
         ['如何接入 Claude Code 或 Cursor？', '只需设置 ANTHROPIC_BASE_URL=https://api.moliply.com（OpenAI 协议工具填 https://api.moliply.com/v1）并填入您的 sk-moli-... 密钥即可。']
@@ -1533,7 +1389,59 @@
       setTimeout(() => el.classList.add('hidden'), 2800);
     }
 
-    /* Hero Mint Demo Card */
+    /* Sunlit Shallow-Water Caustic Light Ribbons & Rising Micro-Bubbles Canvas */
+    function initCausticsCanvas() {
+      const c = document.getElementById('caustics-canvas');
+      if (!c) return;
+      const ctx = c.getContext('2d');
+      const bubbles = Array.from({ length: 34 }, (_, i) => ({
+        x: ((i * 97) % 1000) / 1000,
+        y: ((i * 163) % 1000) / 1000,
+        r: 1.2 + (i % 4) * 1.1,
+        sp: 0.0004 + (i % 5) * 0.00018,
+      }));
+      let t = 0;
+      function draw() {
+        const w = c.width = c.clientWidth || 1200;
+        const h = c.height = c.clientHeight || 700;
+        ctx.clearRect(0, 0, w, h);
+
+        // Soft sunlit caustic rays radiating from top zenith
+        for (let i = 0; i < 6; i++) {
+          const cx = w * (0.22 + i * 0.11 + Math.sin(t * 0.7 + i) * 0.03);
+          const grad = ctx.createLinearGradient(cx, 0, cx + Math.sin(t + i) * 90, h * 0.68);
+          grad.addColorStop(0, 'rgba(255, 255, 255, 0.22)');
+          grad.addColorStop(0.5, 'rgba(186, 238, 255, 0.08)');
+          grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.moveTo(cx - 42, 0);
+          ctx.lineTo(cx + 42, 0);
+          ctx.lineTo(cx + 150 + Math.sin(t + i) * 40, h * 0.68);
+          ctx.lineTo(cx - 150 + Math.sin(t + i) * 40, h * 0.68);
+          ctx.closePath();
+          ctx.fill();
+        }
+
+        // Delicate rising shallow-water micro-bubbles
+        bubbles.forEach((b, idx) => {
+          b.y -= b.sp;
+          if (b.y < 0) b.y = 1;
+          const bx = (b.x + Math.sin(t * 1.4 + idx) * 0.01) * w;
+          const by = b.y * h;
+          ctx.beginPath();
+          ctx.arc(bx, by, b.r, 0, Math.PI * 2);
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+          ctx.lineWidth = 0.9;
+          ctx.stroke();
+        });
+
+        t += 0.012;
+        requestAnimationFrame(draw);
+      }
+      draw();
+    }
+
     function setHeroDemoTab(tab, btn) {
       STATE.heroTab = tab;
       document.querySelectorAll('.app-tab').forEach(b => b.classList.remove('active'));
@@ -1547,7 +1455,7 @@
       document.getElementById('mint-desc').textContent = d[2];
       document.getElementById('hero-meters-box').innerHTML = d[3].map(([lbl, val, pct]) => `
         <div class="meter-row">
-          <div class="meter-head"><span>${lbl}</span><strong class="label-mono" style="color:#0b0b0b">${val}</strong></div>
+          <div class="meter-head"><span>${lbl}</span><strong class="label-mono" style="color:#062338">${val}</strong></div>
           <div class="meter-track"><div class="meter-fill" style="width:${pct}%"></div></div>
         </div>`).join('');
     }
@@ -1556,9 +1464,9 @@
     function updateHeroSdkCmd() {
       const v = document.getElementById('hero-sdk-select').value;
       const cmds = {
-        claude: 'ANTHROPIC_BASE_URL=https://api.moliply.com ANTHROPIC_API_KEY=sk-moli-... claude',
-        openai: 'OPENAI_BASE_URL=https://api.moliply.com/v1 OPENAI_API_KEY=sk-moli-... python app.py',
-        gemini: 'curl https://api.moliply.com/v1beta/models/gemini-2.5-pro:generateContent -H "x-goog-api-key: sk-moli-..."'
+        claude: 'ANTHROPIC_BASE_URL=https://api.moliply.com ANTHROPIC_MODEL=claude-opus-5-5 claude',
+        openai: 'OPENAI_BASE_URL=https://api.moliply.com/v1 OPENAI_MODEL=gpt-6.2-astra python app.py',
+        gemini: 'curl https://api.moliply.com/v1beta/models/gemini-4-carbon:generateContent -H "x-goog-api-key: sk-moli-..."'
       };
       document.getElementById('hero-sdk-cmd').textContent = cmds[v] || cmds.claude;
     }
@@ -1579,53 +1487,97 @@
       document.getElementById('calc-save-pill').textContent = (STATE.lang === 'zh' ? '每月立省 $' : 'Save $') + Math.max(0, std - moli).toFixed(2) + (STATE.lang === 'zh' ? '' : ' / mo');
     }
 
-    /* Section 2: Directory */
-    function setDirFilter(f, btn) {
-      STATE.dirFilter = f;
-      document.querySelectorAll('.seg-btn').forEach(b => b.classList.remove('active'));
-      if (btn) btn.classList.add('active');
-      renderDirectory();
+    /* Render Curated Home Flagships (5 Labs × Latest 3 Models) */
+    function renderHomeFlagships() {
+      const el = document.getElementById('home-flagships-grid');
+      if (!el) return;
+      el.innerHTML = HOME_HOUSES.map(h => {
+        const top3 = STATE.models.filter(m => m.provider === h.provider && m.featured).slice(0, 3);
+        return `
+          <article class="house-card">
+            <div class="house-art" onclick="switchView('models');setPlazaProvider('${h.provider}')">
+              <img src="${h.img}" alt="${h.provider}" loading="lazy" />
+            </div>
+            <div class="house-head">
+              <span class="house-name">${h.provider}</span>
+              <span class="label-mono">${h.badge}</span>
+            </div>
+            <div class="tri-list">
+              ${top3.map(m => `
+                <div class="tri-item" onclick="launchInPlayground('${m.model}')" title="Click to test in Playground">
+                  <strong>${m.model}</strong>
+                  <small><span>${Math.round((m.context_length||256000)/1000)}K</span><span>$${m.input_per_1m}/$${m.output_per_1m}</span></small>
+                </div>`).join('')}
+            </div>
+          </article>`;
+      }).join('');
     }
 
-    function renderDirectory() {
-      const q = (document.getElementById('model-search').value || '').toLowerCase();
-      const isVis = STATE.dirFilter === 'visual';
-      document.getElementById('dir-table-wrap').classList.toggle('hidden', isVis);
-      document.getElementById('dir-visual-wrap').classList.toggle('hidden', !isVis);
+    /* Render Standalone /models Model Plaza (All 28+ Models across 8 Providers) */
+    function setPlazaProvider(p) {
+      STATE.plazaProvider = p;
+      renderPlaza();
+    }
+    function setPlazaView(v) {
+      STATE.plazaView = v;
+      document.getElementById('plz-v-cards').classList.toggle('active', v === 'cards');
+      document.getElementById('plz-v-table').classList.toggle('active', v === 'table');
+      document.getElementById('plaza-cards-box').classList.toggle('hidden', v !== 'cards');
+      document.getElementById('plaza-table-box').classList.toggle('hidden', v !== 'table');
+    }
 
-      if (isVis) {
-        document.getElementById('dir-visual-wrap').innerHTML = FAMILIES.map((f, i) => {
-          const m = STATE.models.find(x => x.model === f.model) || { input_per_1m: 3, output_per_1m: 15 };
-          return `
-            <article class="vis-card" onclick="launchInPlayground('${f.model}')">
-              <div class="vis-art"><img src="${f.img}" alt="${f.key}" loading="lazy" /></div>
-              <div>
-                <div style="display:flex;justify-content:space-between;align-items:baseline">
-                  <strong style="font-size:17px">${f.key}</strong>
-                  <span class="label-mono" style="color:var(--olive)">#0${i + 1}</span>
-                </div>
-                <div class="label-mono" style="margin-top:4px">${f.model} · $${m.input_per_1m.toFixed(2)} / $${m.output_per_1m.toFixed(2)}</div>
-              </div>
-            </article>`;
-        }).join('');
-        return;
-      }
+    function renderPlaza() {
+      const providers = ['all', 'Anthropic', 'OpenAI', 'Google', 'DeepSeek', 'xAI', 'Qwen', 'Moonshot', 'Zhipu'];
+      const zh = STATE.lang === 'zh';
+      document.getElementById('plaza-provider-pills').innerHTML = providers.map(p => {
+        const cnt = p === 'all' ? STATE.models.length : STATE.models.filter(m => m.provider === p).length;
+        const lbl = p === 'all' ? (zh ? `全部 (${cnt})` : `All (${cnt})`) : `${p} (${cnt})`;
+        return `<button class="plaza-pill ${STATE.plazaProvider === p ? 'active' : ''}" onclick="setPlazaProvider('${p}')">${lbl}</button>`;
+      }).join('');
 
-      const rows = STATE.models.filter(m => {
-        if (STATE.dirFilter !== 'all' && m.protocol !== STATE.dirFilter) return false;
-        if (q && !(m.model.toLowerCase().includes(q) || (m.provider || '').toLowerCase().includes(q))) return false;
+      const q = (document.getElementById('plaza-search').value || '').toLowerCase();
+      const list = STATE.models.filter(m => {
+        if (STATE.plazaProvider !== 'all' && m.provider !== STATE.plazaProvider) return false;
+        if (q && !(m.model.toLowerCase().includes(q) || m.provider.toLowerCase().includes(q) || (m.description || '').toLowerCase().includes(q))) return false;
         return true;
       });
-      document.getElementById('dir-tbody').innerHTML = rows.map((m, i) => `
+
+      document.getElementById('plaza-cards-box').innerHTML = list.map(m => `
+        <article class="plaza-card">
+          <div>
+            <div class="plaza-card-top">
+              <img src="${m.avatar}" alt="${m.model}" loading="lazy" />
+              <div style="min-width:0">
+                <div style="font-family:var(--mono);font-weight:500;font-size:14.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${m.model}</div>
+                <div class="label-mono">${m.provider} · ${m.protocol} · ${Math.round((m.context_length||256000)/1000)}K</div>
+              </div>
+            </div>
+            <p style="font-size:13.5px;color:var(--ink-2);margin-top:12px;line-height:1.45">${m.description || ''}</p>
+          </div>
+          <div>
+            <div style="display:flex;justify-content:space-between;padding:10px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line);font-family:var(--mono);font-size:12px">
+              <span>IN $${m.input_per_1m.toFixed(2)}</span>
+              <span>OUT $${m.output_per_1m.toFixed(2)}</span>
+              <span style="color:var(--status-good)">CACHE $${m.cache_read_per_1m.toFixed(2)}</span>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px">
+              <button class="label-mono" style="color:var(--ink-2)" onclick="navigator.clipboard&&navigator.clipboard.writeText('${m.model}');showToast('Copied: ${m.model}')">${zh ? '复制 ID ⧉' : 'Copy ID ⧉'}</button>
+              <button class="menu-pill" style="padding:5px 12px;font-size:12.5px" onclick="launchInPlayground('${m.model}')">${zh ? '实测 →' : 'Test →'}</button>
+            </div>
+          </div>
+        </article>`).join('');
+
+      document.getElementById('plaza-tbody').innerHTML = list.map((m, i) => `
         <tr>
           <td class="rank-num">#${i + 1}</td>
-          <td><div class="mod-row-cell"><img src="${m.avatar}" alt="${m.model}" loading="lazy"/><div><div style="font-weight:500">${m.model}</div><div class="label-mono">${m.provider}</div></div></div></td>
-          <td><span class="pill-tag" style="font-size:11.5px;border-color:var(--line)">${m.protocol}</span></td>
-          <td class="label-mono" style="color:var(--ink)">${Math.round((m.context_length || 128000) / 1000)}K</td>
+          <td><div class="mod-row-cell"><img src="${m.avatar}" alt="${m.model}" loading="lazy"/><strong style="font-family:var(--mono);font-size:13.5px">${m.model}</strong></div></td>
+          <td class="label-mono">${m.provider}</td>
+          <td><span class="pill-tag" style="font-size:11px;border-color:var(--line)">${m.protocol}</span></td>
+          <td class="label-mono" style="color:var(--ink)">${Math.round((m.context_length||256000)/1000)}K</td>
           <td class="label-mono" style="color:var(--ink)">$${m.input_per_1m.toFixed(2)}</td>
           <td class="label-mono" style="color:var(--ink)">$${m.output_per_1m.toFixed(2)}</td>
-          <td class="label-mono" style="color:var(--mint)">$${m.cache_read_per_1m.toFixed(3)}</td>
-          <td><button class="menu-pill" style="padding:5px 12px;font-size:12.5px;border-color:var(--line)" onclick="launchInPlayground('${m.model}')">${STATE.lang === 'zh' ? '实测 →' : 'Test →'}</button></td>
+          <td class="label-mono" style="color:#7DD3FC">$${m.cache_read_per_1m.toFixed(3)}</td>
+          <td><button class="menu-pill" style="padding:5px 12px;font-size:12px;border-color:var(--line)" onclick="launchInPlayground('${m.model}')">${zh ? '实测 →' : 'Test →'}</button></td>
         </tr>`).join('');
     }
 
@@ -1633,11 +1585,11 @@
       STATE.qaIdx = idx;
       const d = QA_SCENARIOS[STATE.lang][idx];
       document.getElementById('qa-q-bubble').textContent = d[0];
-      document.getElementById('qa-checks').innerHTML = d[1].map(c => `<span class="pill-tag" style="border-color:var(--line);font-size:12.5px;color:var(--mint)">${c}</span>`).join('');
+      document.getElementById('qa-checks').innerHTML = d[1].map(c => `<span class="pill-tag" style="border-color:var(--line);font-size:12.5px;color:#7DD3FC">${c}</span>`).join('');
       document.getElementById('qa-a-box').textContent = d[2];
       document.querySelectorAll('.qa-pill').forEach((b, i) => {
-        b.style.background = i === idx ? '#edede6' : 'transparent';
-        b.style.color = i === idx ? '#0b0b0b' : 'inherit';
+        b.style.background = i === idx ? '#7DD3FC' : 'transparent';
+        b.style.color = i === idx ? '#041726' : 'inherit';
       });
     }
 
@@ -1660,10 +1612,7 @@
 
       document.getElementById('pricing-grid').innerHTML = PRICING_I18N[STATE.lang].map(p => `
         <article class="plan-card ${p.tone}">
-          <div class="plan-head">
-            <h3 class="plan-name">${p.name}</h3>
-            ${p.pop ? `<span class="pill-tag">${p.pop}</span>` : ''}
-          </div>
+          <div class="plan-head"><h3 class="plan-name">${p.name}</h3>${p.pop ? `<span class="pill-tag">${p.pop}</span>` : ''}</div>
           <p class="plan-desc">${p.desc}</p>
           <div class="figure-lg">${p.price}</div>
           <div class="label-mono" style="margin-top:10px">${p.note}</div>
@@ -1693,38 +1642,44 @@
       document.getElementById('lang-toggle-btn').textContent = zh ? 'EN' : '中';
 
       const map = {
-        'nav-product': ['产品能力', 'Product'], 'nav-models': ['模型目录', 'Models'], 'nav-how': ['网关架构', 'Architecture'],
+        'nav-product': ['产品能力', 'Product'], 'nav-plaza': ['模型广场', 'Model Plaza'], 'nav-how': ['网关架构', 'Architecture'],
         'nav-pricing': ['价格方案', 'Pricing'], 'nav-workspace': ['控制台', 'Workspace'], 'nav-cta-label': ['进入控制台', 'Open Workspace'],
-        'mm-1-t': ['19+ 前沿模型矩阵', '19+ Frontier Models'], 'mm-1-d': ['一网贯通 Claude、GPT、Gemini、DeepSeek、Grok、Kimi、Qwen 与 GLM', 'Anthropic, OpenAI, Gemini, DeepSeek, Grok, Kimi, Qwen & GLM'],
+        'mm-1-t': ['模型广场 (28+ 模型)', 'Model Plaza (28+ Models)'], 'mm-1-d': ['完整收录 Claude 5.5、GPT-6.2、Gemini 4、DeepSeek V4、Grok 4.7、Kimi K3.1 与 GLM-5.4', 'Claude 5.5, GPT-6.2, Gemini 4, DeepSeek V4, Grok 4.7, Kimi K3.1 & GLM-5.4'],
         'mm-2-t': ['OpenRouter 级工作台', 'Workspace Telemetry'], 'mm-2-d': ['实时洞察消费、首字延迟、缓存命中率与子 Key 拆分', 'Real-time spend, TTFT, cache hit rate & sub-key splitting'],
         'mm-3-t': ['站内四通道即时收款', 'In-Site Multi-Rail Billing'], 'mm-3-d': ['原生支持微信支付、支付宝、国际银行卡 (USD) 与 USDT', 'Instant WeChat Pay, Alipay, Bank Card (USD) & USDT top-ups'],
-        'hero-pill': ['多模型统一 API 网关 · 零畸变原生透传', 'MULTI-MODEL API GATEWAY · ZERO MUTATION'],
-        'hero-title': ['多模型时代的统一网关', 'The future is multi-model'],
-        'hero-sub': ['在一个中立、零畸变的统一平台上运行全部 AI 负载 — 原生透传 Anthropic、OpenAI 与 Gemini 协议，内置 0.1× 提示词缓存与自动容灾。', 'Run every AI workload on one neutral, zero-mutation gateway — native Anthropic, OpenAI, and Gemini pass-through with 0.1× Prompt Caching and automatic failover.'],
-        'hero-cta-1': ['获取 API Key', 'Get API key'], 'hero-cta-2': ['站内充值额度', 'Top up credits'],
-        'htab-1': ['核心概览', 'Overview'], 'htab-2': ['按模型表现', 'By AI model'], 'htab-3': ['提示词缓存', 'Prompt Caching'], 'htab-4': ['跨池容灾', 'Auto-Failover'],
-        'marquee-label': ['一把密钥贯通全部前沿引擎', 'ONE KEY ACROSS EVERY FRONTIER ENGINE'],
-        'ed-statement': ['告别繁琐的多厂商账单后台、突发 429 限流悬崖，以及破坏思考链与缓存头的有损格式转换。', 'Stop juggling five provider billing consoles, rate-limit cliffs, and brittle schema translators.'],
-        'calc-kicker': ['实时月成本与缓存省钱测算', 'INSTANT COST & CACHE SIMULATOR'],
+        'hero-pill': ['新一代前沿多模型网关 · 零畸变原生透传', 'NEXT-GEN FRONTIER GATEWAY · ZERO MUTATION'],
+        'hero-title': ['澄澈无界的多模型网关', 'The future is multi-model'],
+        'hero-sub': ['如浅海透光般纯净零损耗 — 一把密钥原生直通 Claude 5.5、GPT-6.2、Gemini 4、DeepSeek V4 与 Grok 4.7，内置 0.1× 提示词缓存与 11ms 跨池容灾。', 'One crystalline, zero-mutation gateway for Claude 5.5, GPT-6.2, Gemini 4, DeepSeek V4, and Grok 4.7 — with 0.1× Prompt Caching and 11ms failover.'],
+        'hero-cta-1': ['获取 API Key', 'Get API key'], 'hero-cta-plaza': ['浏览模型广场 (28+)', 'Explore Model Plaza'], 'hero-cta-2': ['站内充值', 'Top up'],
+        'htab-1': ['核心概览', 'Overview'], 'htab-2': ['2026 最新旗舰', '2026 Flagships'], 'htab-3': ['提示词缓存', 'Prompt Caching'], 'htab-4': ['跨池容灾', 'Auto-Failover'],
+        'marquee-label': ['各厂最新一代旗舰模型，一把密钥全线贯通', 'LATEST GENERATION FLAGSHIPS ON ONE KEY'],
+        'ed-statement': ['澄澈如浅水仰望天光：拒绝有损协议转译、拒绝隐藏加价，让全系最新一代旗舰模型在同一余额池中自由流转。', 'Clear as shallow water: zero schema translation, zero hidden markup, and every 2026 flagship on one balance.'],
+        'calc-kicker': ['实时月成本与缓存省钱测算 (CLAUDE SONNET 5.5)', 'INSTANT COST & CACHE SIMULATOR (CLAUDE SONNET 5.5)'],
         'calc-l-vol': ['月调用 Token 总量', 'Monthly Volume'], 'calc-l-hit': ['缓存命中率 (0.1×)', 'Cache Hit Rate (0.1×)'], 'calc-l-est': ['折算月成本', 'EST. MONTHLY'],
-        'dir-kicker': ['模型费率目录', 'MODEL DIRECTORY'], 'dir-title': ['全系前沿模型，一目了然', 'Every frontier model, side by side'],
-        'dir-sub': ['全系 19+ 模型按百万 Token 透明计费 — 支持检索协议参数，或切换至 8 大模型视觉收藏卡。', 'Transparent per-million token pricing across all 19+ models — inspect raw specs or browse visual family editions.'],
-        'dir-cta': ['前往演练场实测', 'Test in Playground'], 'dtab-all': ['全部 19 模型', 'All 19 models'], 'dtab-oa': ['OpenAI 及兼容', 'OpenAI & Compat'], 'dtab-vis': ['视觉收藏卡 (8)', 'Visual Editions (8)'],
+        'dir-kicker': ['首页精选旗舰矩阵', 'CURATED FLAGSHIP LINEUP'], 'dir-title': ['五大前沿实验室，各选最新三款', 'Top three flagships from every frontier lab'],
+        'dir-sub': ['首页仅精选各头部实验室最新一代的三款主力档位；Kimi K3.1、Qwen4、GLM-5.4 等全系 28+ 模型请前往独立「模型广场」。', 'Only the latest three flagship tiers per lab on the front page. Explore all 28+ models — including Qwen4, Kimi K3.1, and GLM-5.4 — in the Model Plaza.'],
+        'dir-cta': ['进入模型广场（全部 28+ 模型）', 'Enter Model Plaza (28+ Models)'],
+        'plz-kicker': ['MOLIPLY 独立模型广场 · 8 大厂商', 'MOLIPLY MODEL PLAZA · 8 PROVIDERS'],
+        'plz-title': ['全系前沿与专精模型广场', 'Full Frontier & Specialized Directory'],
+        'plz-sub': ['完整收录 Anthropic、OpenAI、Google、DeepSeek、xAI、Qwen、Moonshot Kimi 与智谱 GLM 共 28+ 款模型，支持一键复制 ID 或直达演练场实测。', 'Browse all 28+ models across Anthropic, OpenAI, Google, DeepSeek, xAI, Qwen, Moonshot Kimi, and Zhipu GLM — click any model to copy its ID or test live.'],
+        'plz-back': ['← 返回首页', '← Home'], 'plz-get-key': ['获取 API Key', 'Get API key'],
+        'plz-v-cards': ['卡片视图', 'Cards'], 'plz-v-table': ['表格视图', 'Table'],
         'qa-kicker': ['全链路路由透视', 'INTERACTIVE ROUTING TRACE'], 'qa-title': ['每一次请求，清晰可溯', 'Ask any model, inspect every hop'],
-        'qa-sub': ['点击下方场景，直观查看 MOLIPLY 如何执行零畸变透传、黏性缓存命中与 11ms 自动容灾。', 'See how MOLIPLY dispatches requests with sticky cache affinity, zero payload mutation, and atomic token settlement.'],
+        'qa-sub': ['点击下方场景，直观查看 MOLIPLY 如何调度 Claude 5.5、GPT-6.2 与 Gemini 4 请求。', 'See how MOLIPLY dispatches Claude 5.5, GPT-6.2, and Gemini 4 requests with sticky cache affinity and 11ms failover.'],
         'bento-kicker': ['六大工程保障', 'ENGINEERING GUARANTEES'], 'bento-title': ['每一项指标，皆有据可依', 'Every figure, explained'],
         'bento-sub': ['支撑每一次生产级 Agent 调用的六项底层核心能力。', 'Six concrete architectural guarantees behind every request flowing through MOLIPLY.'],
         'how-kicker': ['接入流程', 'HOW IT WORKS'], 'how-title': ['30 秒完成生产接入', 'Live in under thirty seconds'],
         'how-sub': ['无需学习任何私有 SDK，只需把现有 OpenAI、Anthropic 或 Gemini 客户端指向 MOLIPLY 即可上线。', 'No proprietary SDKs to learn. Point your existing OpenAI, Anthropic, or Gemini client at MOLIPLY and ship.'],
         'how-cta': ['免费注册账户', 'Create free account'],
         'pr-kicker': ['透明定价', 'PRICING'], 'pr-title': ['适配独立开发者与工程团队', 'Plans for one developer or fifty'],
-        'pr-sub': ['站内原生支持微信支付、支付宝、国际银行卡 (USD) 与 USDT，实时自动到账，额度永不过期。', 'Instant in-site settlement via WeChat Pay, Alipay, Bank Card (USD), or USDT. Credits never expire across all 19+ models.'],
+        'pr-sub': ['站内原生支持微信支付、支付宝、国际银行卡 (USD) 与 USDT，实时自动到账，全系 28+ 模型通用。', 'Instant in-site settlement via WeChat Pay, Alipay, Bank Card (USD), or USDT. Credits never expire across all 28+ models.'],
         'faq-kicker': ['常见问题', 'FAQ'], 'faq-title': ['你想了解的细节', 'Questions, answered'],
-        'faq-cta-1': ['打开控制台', 'Open Workspace'], 'faq-cta-2': ['站内充值', 'Top up credits'],
-        'cl-kicker': ['立即启程', 'READY TO SHIP'], 'cl-title': ['一把密钥，连接所有前沿智能', 'One key. Every frontier model.'],
-        'cl-sub': ['几秒内签发工作台密钥，在同一余额池上畅行调用 Claude、GPT、Gemini、DeepSeek 与 Grok。', 'Mint your workspace key in seconds and run Claude, GPT, Gemini, DeepSeek, and Grok on one unified balance.'],
+        'faq-cta-1': ['打开控制台', 'Open Workspace'], 'faq-cta-2': ['浏览模型广场', 'Model Plaza'],
+        'cl-kicker': ['立即潜入', 'READY TO DIVE IN'], 'cl-title': ['一把密钥，连接全系最新旗舰', 'One key. Every 2026 flagship.'],
+        'cl-sub': ['几秒内签发工作台密钥，在同一余额池上畅行调用 Claude 5.5、GPT-6.2、Gemini 4、DeepSeek V4 与 Grok 4.7。', 'Mint your workspace key in seconds and run Claude 5.5, GPT-6.2, Gemini 4, DeepSeek V4, and Grok 4.7 on one unified balance.'],
         'cl-cta': ['获取 API Key', 'Get API key'],
-        'ws-back-lbl': ['← 返回首页', '← Back to Home'], 'ws-n-activity': ['活跃概览', 'Activity'], 'ws-n-logs': ['请求日志', 'Logs'],
+        'ws-back-lbl': ['← 返回首页', '← Back to Home'], 'ws-go-plaza': ['模型广场 (28+) ↗', 'Model Plaza (28+) ↗'],
+        'ws-n-activity': ['活跃概览', 'Activity'], 'ws-n-logs': ['请求日志', 'Logs'],
         'ws-n-keys': ['密钥管理', 'Keys'], 'ws-n-billing': ['站内充值', 'Billing'], 'ws-n-guardrails': ['预算风控', 'Guardrails'],
         'ws-n-byok': ['自有密钥 BYOK', 'BYOK'], 'ws-n-routing': ['智能路由', 'Routing'], 'ws-n-presets': ['预设模板', 'Presets'],
         'ws-n-observability': ['可观测性', 'Observability'], 'ws-n-playground': ['在线演练场', 'Playground'], 'ws-n-settings': ['账户设置', 'Settings'],
@@ -1736,24 +1691,24 @@
         'ws-pr-h1': ['预设模板', 'Presets'], 'ws-ob-h1': ['可观测性指标', 'Observability'], 'ws-pg-h1': ['多模型在线演练场', 'Playground'], 'ws-set-h1': ['账户设置', 'Settings'],
         'pg-btn-send': ['发送', 'Send'], 'hero-copy-btn': ['复制 →', 'Copy →'], 'demo-replay-btn': ['↻ 重播', '↻ Replay'],
         'opt-30d': ['近 30 天', 'Past 30 days'], 'opt-7d': ['近 7 天', 'Past 7 days'], 'opt-24h': ['近 24 小时', 'Past 24 hours'],
-        'ws-first-desc': ['签发 sk-moli-... 密钥并站内充值额度，即可一键调用全系前沿模型。', 'Mint an sk-moli-... key and top up credits in-site to call any frontier model.'],
+        'ws-first-desc': ['签发 sk-moli-... 密钥并站内充值额度，即可一键调用全系最新旗舰模型。', 'Mint an sk-moli-... key and top up credits in-site to call any 2026 flagship model.'],
         'ws-bill-sub': ['支持微信支付 · 支付宝 · 国际银行卡 (USD) · USDT', 'WeChat Pay · Alipay · Bank Card (USD) · USDT'],
         'ws-bill-btn-topup': ['立即充值额度', 'Top up credits'],
-        'ft-tag': ['中立、零畸变的 AI API 统一网关与多模型工作台。', 'Neutral zero-mutation AI API relay and multi-model workspace.'],
+        'ft-tag': ['澄澈、中立、零畸变的 AI API 统一网关与多模型工作台。', 'Neutral zero-mutation AI API relay and multi-model workspace.'],
         'ft-c1': ['产品', 'PRODUCT'], 'ft-c2': ['工作台', 'WORKSPACE'], 'ft-c3': ['充值方案', 'BILLING'], 'ft-c4': ['系统状态', 'SYSTEM'],
-        'ftl-1': ['模型目录', 'Model Directory'], 'ftl-2': ['网关架构', 'Architecture'], 'ftl-3': ['价格方案', 'Pricing'],
+        'ftl-1': ['模型广场 (28+)', 'Model Plaza (28+)'], 'ftl-2': ['网关架构', 'Architecture'], 'ftl-3': ['价格方案', 'Pricing'],
         'ftl-4': ['活跃概览', 'Activity'], 'ftl-5': ['密钥管理', 'API Keys'], 'ftl-6': ['在线演练场', 'Playground'],
         'ftl-7': ['轻量包 $5', 'Starter $5'], 'ftl-8': ['主力包 $20', 'Growth $20'], 'ftl-9': ['团队包 $100', 'Scale $100'],
         'ftl-10': ['费率 JSON', 'Pricing JSON'], 'ftl-11': ['监控指标', 'Prometheus'], 'ftl-12': ['健康检查', 'Healthz'],
         'auth-modal-sub': ['登录以管理工作台、API 密钥与站内充值。', 'Access your Workspace, API Keys, and in-site Billing.']
       };
       Object.entries(map).forEach(([id, [z, e]]) => { const el = document.getElementById(id); if (el) el.textContent = zh ? z : e; });
-      document.getElementById('auth-pass').placeholder = zh ? '密码（至少 8 位）' : 'Password (min 8 chars)';
-      document.getElementById('model-search').placeholder = zh ? '搜索模型或厂商...' : 'Search model or provider...';
+      document.getElementById('plaza-search').placeholder = zh ? '搜索模型 ID、标签或厂商...' : 'Search model id, tag, provider...';
       document.getElementById('pg-input').placeholder = zh ? '输入提示词实时测试...' : 'Ask anything...';
+      document.getElementById('auth-pass').placeholder = zh ? '密码（至少 8 位）' : 'Password (min 8 chars)';
 
-      const prompts = zh ? ['用 3 点说明 Prompt Caching 省钱机制', '写一个 Python 异步重试装饰器', '对比 Claude Sonnet 4 与 GPT-4.1'] : ['Explain Prompt Caching in 3 bullets', 'Write a Python async retry decorator', 'Compare Claude Sonnet 4 vs GPT-4.1'];
-      document.getElementById('pg-quick-chips').innerHTML = prompts.map(p => `<button class="menu-pill" style="padding:5px 12px;font-size:12.5px;border-color:var(--line)" onclick="document.getElementById('pg-input').value='${p.replace(/'/g,"\\'")}';document.getElementById('pg-input').focus()">${p}</button>`).join('');
+      const prompts = zh ? ['用 3 点说明 Prompt Caching 省钱机制', '写一个 Python 异步重试装饰器', '对比 Claude Opus 5.5 与 GPT-6.2 Astra'] : ['Explain Prompt Caching in 3 bullets', 'Write a Python async retry decorator', 'Compare Claude Opus 5.5 vs GPT-6.2 Astra'];
+      document.getElementById('pg-quick-chips').innerHTML = prompts.map(p => `<button class="menu-pill" style="padding:5px 12px;font-size:12.5px" onclick="document.getElementById('pg-input').value='${p.replace(/'/g,"\\'")}';document.getElementById('pg-input').focus()">${p}</button>`).join('');
       const chat = document.getElementById('pg-chat');
       if (!chat.dataset.hasMsgs) chat.innerHTML = `<div style="padding:36px 12px;text-align:center;color:var(--ink-3);font-size:14px">${zh ? '在左侧填入 sk-moli-... 密钥并选择模型，点击上方示例或输入问题即可实测。' : 'Paste your sk-moli-... key on the left and send a prompt to test live routing.'}</div>`;
 
@@ -1761,7 +1716,8 @@
       updateCostCalc();
       setQaDemo(STATE.qaIdx);
       renderSections();
-      renderDirectory();
+      renderHomeFlagships();
+      renderPlaza();
       renderCheckoutMethods();
       updateAuthUI();
       loadWorkspaceData();
@@ -1769,15 +1725,20 @@
 
     function toggleLang() { applyLang(STATE.lang === 'zh' ? 'en' : 'zh'); }
 
+    /* 3-View Router: 'landing' (/) | 'models' (/models) | 'workspace' (/workspace) */
     function switchView(view) {
-      const isWs = view === 'workspace';
-      document.getElementById('view-landing').classList.toggle('hidden', isWs);
-      document.getElementById('view-workspace').classList.toggle('hidden', !isWs);
-      document.getElementById('nav-cta-btn').classList.toggle('hidden', isWs);
+      document.getElementById('view-landing').classList.toggle('hidden', view !== 'landing');
+      document.getElementById('view-models').classList.toggle('hidden', view !== 'models');
+      document.getElementById('view-workspace').classList.toggle('hidden', view !== 'workspace');
+      document.getElementById('nav-plaza').classList.toggle('active', view === 'models');
+      document.getElementById('nav-workspace').classList.toggle('active', view === 'workspace');
+      document.getElementById('nav-cta-btn').classList.toggle('hidden', view === 'workspace');
       document.getElementById('mega-drawer').classList.add('hidden');
       window.scrollTo({ top: 0, behavior: 'instant' });
-      try { history.replaceState(null, '', isWs ? '/workspace' : '/'); } catch {}
-      if (isWs) loadWorkspaceData();
+      const path = view === 'workspace' ? '/workspace' : (view === 'models' ? '/models' : '/');
+      try { history.replaceState(null, '', path); } catch {}
+      if (view === 'workspace') loadWorkspaceData();
+      if (view === 'models') renderPlaza();
     }
 
     function goLandingSection(id) {
@@ -1807,7 +1768,8 @@
       try {
         const data = await (await fetch('/v1/pricing')).json();
         STATE.models = data.models || [];
-        renderDirectory();
+        renderHomeFlagships();
+        renderPlaza();
         const opts = STATE.models.map(m => `<option value="${m.model}">${m.model} (${m.provider})</option>`).join('');
         document.getElementById('pg-model').innerHTML = opts;
         document.getElementById('preset-model').innerHTML = opts;
@@ -1837,18 +1799,18 @@
       document.getElementById('kpi-balance').textContent = (zh ? '余额 ' : 'BAL ') + '$257.20';
       document.getElementById('kpi-requests').textContent = '18,492';
       document.getElementById('kpi-tokens').textContent = '64.2M';
-      document.getElementById('kpi-cache').textContent = '74.2%';
-      document.getElementById('kpi-blended').textContent = '$2.22';
+      document.getElementById('kpi-cache').textContent = '76.5%';
+      document.getElementById('kpi-blended').textContent = '$2.18';
 
-      document.getElementById('ws-top-keys').innerHTML = [['Claude-Code-Prod', '11,240 req · $86.40', 78], ['Cursor-Team', '5,120 req · $41.10', 46], ['RAG-Worker', '2,132 req · $15.30', 22]]
-        .map(([n, s, w]) => `<div class="meter-row"><div class="meter-head"><strong>${n}</strong><span class="label-mono">${s}</span></div><div class="meter-track" style="background:var(--panel-2)"><div class="meter-fill" style="width:${w}%;background:var(--ink)"></div></div></div>`).join('');
+      document.getElementById('ws-top-keys').innerHTML = [['Claude-Code-5.5', '11,240 req · $86.40', 78], ['Cursor-GPT6.2', '5,120 req · $41.10', 46], ['Gemini4-Pipeline', '2,132 req · $15.30', 22]]
+        .map(([n, s, w]) => `<div class="meter-row"><div class="meter-head"><strong>${n}</strong><span class="label-mono">${s}</span></div><div class="meter-track" style="background:var(--panel-2)"><div class="meter-fill" style="width:${w}%;background:var(--status-good)"></div></div></div>`).join('');
 
-      document.getElementById('ws-top-protocols').innerHTML = [['anthropic (/v1/messages)', '70%', 70], ['openai (/v1/chat)', '23%', 23], ['gemini (/v1beta)', '7%', 7]]
-        .map(([n, s, w]) => `<div class="meter-row"><div class="meter-head"><span class="label-mono" style="color:var(--ink)">${n}</span><span class="label-mono">${s}</span></div><div class="meter-track" style="background:var(--panel-2)"><div class="meter-fill" style="width:${w}%;background:var(--ink)"></div></div></div>`).join('');
+      document.getElementById('ws-top-protocols').innerHTML = [['anthropic (/v1/messages)', '68%', 68], ['openai (/v1/responses)', '22%', 22], ['gemini (/v1beta)', '10%', 10]]
+        .map(([n, s, w]) => `<div class="meter-row"><div class="meter-head"><span class="label-mono" style="color:var(--ink)">${n}</span><span class="label-mono">${s}</span></div><div class="meter-track" style="background:var(--panel-2)"><div class="meter-fill" style="width:${w}%;background:var(--status-good)"></div></div></div>`).join('');
 
       document.getElementById('ws-usage-models').innerHTML = `<table class="solais-table"><thead><tr><th>Model</th><th>Requests</th><th>Tokens</th><th>TTFT</th><th>Spend</th></tr></thead><tbody>` +
-        [['claude-sonnet-4','/static/characters/claude.webp','10,920','38.4M','172ms','$79.80'],['gpt-4.1','/static/characters/gpt.webp','3,410','11.2M','194ms','$34.60'],['deepseek-r1','/static/characters/deepseek.webp','2,180','8.9M','210ms','$14.20'],['gemini-2.5-pro','/static/characters/gemini.webp','1,982','5.7M','165ms','$14.20']]
-        .map(([m,av,r,tk,tf,sp]) => `<tr><td><div class="mod-row-cell"><img src="${av}" alt="${m}"/><strong>${m}</strong></div></td><td class="label-mono">${r}</td><td class="label-mono">${tk}</td><td class="label-mono">${tf}</td><td class="label-mono">${sp}</td></tr>`).join('') + `</tbody></table>`;
+        [['claude-sonnet-5-5','/static/characters/claude.webp','10,920','38.4M','158ms','$79.80'],['gpt-6.2-astra','/static/characters/gpt.webp','3,410','11.2M','182ms','$34.60'],['deepseek-v4-pro','/static/characters/deepseek.webp','2,180','8.9M','195ms','$14.20'],['gemini-4-carbon','/static/characters/gemini.webp','1,982','5.7M','164ms','$14.20']]
+        .map(([m,av,r,tk,tf,sp]) => `<tr><td><div class="mod-row-cell"><img src="${av}" alt="${m}"/><strong style="font-family:var(--mono)">${m}</strong></div></td><td class="label-mono">${r}</td><td class="label-mono">${tk}</td><td class="label-mono">${tf}</td><td class="label-mono">${sp}</td></tr>`).join('') + `</tbody></table>`;
     }
 
     async function loadWorkspaceData() {
@@ -2043,9 +2005,10 @@
     function renderCmdResults() {
       const q = (document.getElementById('cmd-input').value || '').toLowerCase();
       const items = [
+        { l: 'Model Plaza (All 28+ Models)', s: 'Page', fn: () => { closeCmdModal(); switchView('models'); } },
         ...['activity','logs','keys','billing','guardrails','byok','routing','presets','observability','playground','settings'].map(t => ({ l: `Workspace → ${t}`, s: 'Tab', fn: () => { closeCmdModal(); switchView('workspace'); setWsTab(t); } })),
         ...STATE.models.map(m => ({ l: m.model, s: `${m.provider} · $${m.input_per_1m}/$${m.output_per_1m}`, fn: () => { closeCmdModal(); launchInPlayground(m.model); } }))
-      ].filter(x => !q || x.l.toLowerCase().includes(q) || x.s.toLowerCase().includes(q)).slice(0, 10);
+      ].filter(x => !q || x.l.toLowerCase().includes(q) || x.s.toLowerCase().includes(q)).slice(0, 12);
       const w = document.getElementById('cmd-results'); w.innerHTML = '';
       items.forEach(it => { const b = document.createElement('button'); b.className = 'ws-item'; b.innerHTML = `<span>${it.l}</span><span class="label-mono">${it.s}</span>`; b.onclick = it.fn; w.appendChild(b); });
     }
@@ -2067,7 +2030,9 @@
     applyLang(STATE.lang);
     loadPricing();
     loadBillingMethods();
+    initCausticsCanvas();
     if (location.pathname.startsWith('/workspace')) switchView('workspace');
+    else if (location.pathname.startsWith('/models')) switchView('models');
   </script>
 </body>
 </html>

@@ -12,12 +12,14 @@ from app.main import app
 
 def test_standalone_portal_pricing_auth_and_internal_bridge() -> None:
     with TestClient(app) as client:
-        # 1. 1:1 Illoca + OpenRouter Portal HTML + Deep-link /workspace + Static Character Assets
+        # 1. Solais Ice-Blue Portal HTML + Deep-link /models & /workspace + Static Character Assets
         home = client.get("/")
         assert home.status_code == 200
         assert "The future is multi-model" in home.text
-        assert "#eeece5" in home.text
+        assert "#E6F4F9" in home.text
+        assert "Instrument+Serif" in home.text
         assert "/static/characters/claude.webp" in home.text
+        assert client.get("/models").status_code == 200
         assert client.get("/workspace").status_code == 200
 
         for fname in ["claude.webp", "gpt.webp", "gemini.webp", "deepseek.webp", "grok.webp", "hero-banner.webp"]:
@@ -25,11 +27,15 @@ def test_standalone_portal_pricing_auth_and_internal_bridge() -> None:
             assert img.status_code == 200, fname
             assert len(img.content) > 10_000
 
-        # 2. Health, Metrics, and Public Pricing Directory
+        # 2. Health, Metrics, and Public Pricing Directory (29+ 2026 Frontier Models, 15 Featured on Home)
         assert client.get("/healthz").json()["ok"] is True
         assert "moliply_relay_channels_active" in client.get("/metrics").text
         pr = client.get("/v1/pricing").json()
-        assert len(pr["models"]) >= 18
+        assert len(pr["models"]) >= 28
+        model_ids = {m["model"] for m in pr["models"]}
+        assert {"claude-opus-5-5", "gpt-6.2-astra", "gemini-4-carbon", "deepseek-v4-pro", "grok-4.7"}.issubset(model_ids)
+        featured = [m for m in pr["models"] if m.get("featured")]
+        assert len(featured) == 15
         assert any(m["avatar"].endswith("claude.webp") for m in pr["models"])
 
         # 3. User Registration -> Workspace Create Key -> Activity Analytics

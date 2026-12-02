@@ -35,29 +35,43 @@ class PriceSpec:
 
 # Built-in baseline prices (USD / 1M tokens) used if DB has no custom override.
 DEFAULT_PRICES: tuple[PriceSpec, ...] = (
-    # Anthropic Claude family (with 1.25x cache write & 0.1x cache read)
-    PriceSpec("claude-opus-4", "anthropic", Decimal("15.0"), Decimal("75.0"), Decimal("18.75"), Decimal("1.50")),
+    # Anthropic Claude 5.5 / 5.2 Flagships + Legacy
+    PriceSpec("claude-opus-5-5", "anthropic", Decimal("15.0"), Decimal("75.0"), Decimal("18.75"), Decimal("1.50")),
+    PriceSpec("claude-fable-5-2", "anthropic", Decimal("12.0"), Decimal("60.0"), Decimal("15.00"), Decimal("1.20")),
+    PriceSpec("claude-sonnet-5-5", "anthropic", Decimal("3.0"), Decimal("15.0"), Decimal("3.75"), Decimal("0.30")),
+    PriceSpec("claude-haiku-5-5", "anthropic", Decimal("0.80"), Decimal("4.0"), Decimal("1.00"), Decimal("0.08")),
     PriceSpec("claude-sonnet-4", "anthropic", Decimal("3.0"), Decimal("15.0"), Decimal("3.75"), Decimal("0.30")),
-    PriceSpec("claude-3-7-sonnet", "anthropic", Decimal("3.0"), Decimal("15.0"), Decimal("3.75"), Decimal("0.30")),
-    PriceSpec("claude-3-5-sonnet", "anthropic", Decimal("3.0"), Decimal("15.0"), Decimal("3.75"), Decimal("0.30")),
-    PriceSpec("claude-3-5-haiku", "anthropic", Decimal("0.80"), Decimal("4.0"), Decimal("1.00"), Decimal("0.08")),
-    # OpenAI family
-    PriceSpec("gpt-4o-mini", "openai", Decimal("0.15"), Decimal("0.60"), Decimal("0.15"), Decimal("0.075")),
-    PriceSpec("gpt-4o", "openai", Decimal("2.50"), Decimal("10.0"), Decimal("2.50"), Decimal("1.25")),
-    PriceSpec("gpt-4.1-mini", "openai", Decimal("0.40"), Decimal("1.60"), Decimal("0.40"), Decimal("0.10")),
-    PriceSpec("gpt-4.1", "openai", Decimal("2.00"), Decimal("8.00"), Decimal("2.00"), Decimal("0.50")),
-    PriceSpec("o3-mini", "openai", Decimal("1.10"), Decimal("4.40"), Decimal("1.10"), Decimal("0.55")),
-    PriceSpec("o3", "openai", Decimal("10.0"), Decimal("40.0"), Decimal("10.0"), Decimal("2.50")),
+    # OpenAI GPT-6.2 / 6.1 / 6 Flagships + Reasoning
+    PriceSpec("gpt-6.2-astra", "openai", Decimal("10.0"), Decimal("40.0"), Decimal("10.0"), Decimal("1.00")),
+    PriceSpec("gpt-6.2-sol", "openai", Decimal("2.50"), Decimal("10.0"), Decimal("2.50"), Decimal("0.25")),
+    PriceSpec("gpt-6.1-terra", "openai", Decimal("1.20"), Decimal("4.80"), Decimal("1.20"), Decimal("0.12")),
+    PriceSpec("gpt-6-luna", "openai", Decimal("0.20"), Decimal("0.80"), Decimal("0.20"), Decimal("0.05")),
     PriceSpec("o4-mini", "openai", Decimal("1.10"), Decimal("4.40"), Decimal("1.10"), Decimal("0.275")),
-    # Google Gemini family
-    PriceSpec("gemini-2.5-pro", "gemini", Decimal("1.25"), Decimal("10.0"), Decimal("1.25"), Decimal("0.31")),
-    PriceSpec("gemini-2.5-flash", "gemini", Decimal("0.15"), Decimal("0.60"), Decimal("0.15"), Decimal("0.0375")),
-    # DeepSeek / xAI / Qwen / Moonshot / Zhipu (OpenAI-compatible endpoints)
+    # Google Gemini 4 / 3.8 Flagships
+    PriceSpec("gemini-4-carbon", "gemini", Decimal("3.50"), Decimal("14.0"), Decimal("3.50"), Decimal("0.35")),
+    PriceSpec("gemini-4-neon", "gemini", Decimal("1.25"), Decimal("5.00"), Decimal("1.25"), Decimal("0.125")),
+    PriceSpec("gemini-4-hydrogen", "gemini", Decimal("0.50"), Decimal("2.00"), Decimal("0.50"), Decimal("0.05")),
+    PriceSpec("gemini-3.8-flash", "gemini", Decimal("0.15"), Decimal("0.60"), Decimal("0.15"), Decimal("0.0375")),
+    # DeepSeek V4 Flagships
+    PriceSpec("deepseek-v4-pro", "openai", Decimal("0.55"), Decimal("2.19"), Decimal("0.55"), Decimal("0.14")),
+    PriceSpec("deepseek-flash", "openai", Decimal("0.14"), Decimal("0.28"), Decimal("0.14"), Decimal("0.035")),
     PriceSpec("deepseek-r1", "openai", Decimal("0.55"), Decimal("2.19"), Decimal("0.55"), Decimal("0.14")),
-    PriceSpec("grok-3", "openai", Decimal("3.00"), Decimal("15.0"), Decimal("3.00"), Decimal("0.75")),
-    PriceSpec("qwen-max", "openai", Decimal("1.60"), Decimal("6.40"), Decimal("1.60"), Decimal("0.40")),
-    PriceSpec("kimi-k2", "openai", Decimal("0.60"), Decimal("2.50"), Decimal("0.60"), Decimal("0.15")),
-    PriceSpec("glm-4-plus", "openai", Decimal("0.70"), Decimal("2.80"), Decimal("0.70"), Decimal("0.175")),
+    # xAI Grok 4.7 / 4.6 / 4.5
+    PriceSpec("grok-4.7", "openai", Decimal("3.00"), Decimal("15.0"), Decimal("3.00"), Decimal("0.75")),
+    PriceSpec("grok-4.6", "openai", Decimal("2.00"), Decimal("10.0"), Decimal("2.00"), Decimal("0.50")),
+    PriceSpec("grok-4.5", "openai", Decimal("1.00"), Decimal("5.00"), Decimal("1.00"), Decimal("0.25")),
+    # Alibaba Qwen 4 / 3.5
+    PriceSpec("qwen4-max", "openai", Decimal("1.60"), Decimal("6.40"), Decimal("1.60"), Decimal("0.40")),
+    PriceSpec("qwen3.5-flash", "openai", Decimal("0.15"), Decimal("0.60"), Decimal("0.15"), Decimal("0.04")),
+    PriceSpec("qwen3-vl-plus", "openai", Decimal("0.80"), Decimal("3.20"), Decimal("0.80"), Decimal("0.20")),
+    # Moonshot Kimi K3.1 / K2.7
+    PriceSpec("kimi-k3.1-pro-highspeed", "openai", Decimal("1.50"), Decimal("6.00"), Decimal("1.50"), Decimal("0.30")),
+    PriceSpec("kimi-k3.1-pro", "openai", Decimal("1.00"), Decimal("4.00"), Decimal("1.00"), Decimal("0.20")),
+    PriceSpec("kimi-k2.7-code", "openai", Decimal("0.60"), Decimal("2.40"), Decimal("0.60"), Decimal("0.12")),
+    # Zhipu GLM 5.4 / 5.3
+    PriceSpec("glm-5.4", "openai", Decimal("1.20"), Decimal("4.80"), Decimal("1.20"), Decimal("0.24")),
+    PriceSpec("glm-5.3-flash", "openai", Decimal("0.12"), Decimal("0.48"), Decimal("0.12"), Decimal("0.03")),
+    PriceSpec("glm-5.3", "openai", Decimal("0.70"), Decimal("2.80"), Decimal("0.70"), Decimal("0.14")),
 )
 
 _FALLBACK_PRICE = PriceSpec("default", "openai", Decimal("3.0"), Decimal("15.0"), Decimal("3.75"), Decimal("0.30"))

@@ -32,25 +32,41 @@ STATIC_DIR = BASE_DIR / "static"
 _RETRYABLE = frozenset({429, 500, 502, 503, 504, 529})
 
 _MODEL_META: dict[str, dict[str, Any]] = {
-    "claude-opus-4": {"provider": "Anthropic", "avatar": "/static/characters/claude.webp", "context": 200000, "tags": ["Flagship", "Reasoning", "Cache 0.1x"], "desc": "Deep architectural reasoning & complex multi-file synthesis"},
-    "claude-sonnet-4": {"provider": "Anthropic", "avatar": "/static/characters/claude.webp", "context": 200000, "tags": ["Coding #1", "Agentic", "Cache 0.1x"], "desc": "Primary engine for Claude Code, Cursor, and production agents"},
-    "claude-3-7-sonnet": {"provider": "Anthropic", "avatar": "/static/characters/claude.webp", "context": 200000, "tags": ["Hybrid Thinking", "Cache 0.1x"], "desc": "Extended thinking mode for balanced engineering & analysis"},
-    "claude-3-5-sonnet": {"provider": "Anthropic", "avatar": "/static/characters/claude.webp", "context": 200000, "tags": ["Fast", "Cache 0.1x"], "desc": "Proven low-latency coding and structured workflow workhorse"},
-    "claude-3-5-haiku": {"provider": "Anthropic", "avatar": "/static/characters/claude.webp", "context": 200000, "tags": ["Sub-Second", "High-RPM"], "desc": "Ultra-low TTFT model for high-concurrency routing & classification"},
-    "gpt-4o": {"provider": "OpenAI", "avatar": "/static/characters/gpt.webp", "context": 128000, "tags": ["Multimodal", "Omni"], "desc": "Versatile multimodal chat and structured JSON output"},
-    "gpt-4o-mini": {"provider": "OpenAI", "avatar": "/static/characters/gpt.webp", "context": 128000, "tags": ["Ultra-Light", "Fast"], "desc": "High-volume extraction, translation, and lightweight tasks"},
-    "gpt-4.1": {"provider": "OpenAI", "avatar": "/static/characters/gpt.webp", "context": 1000000, "tags": ["1M Context", "Coding"], "desc": "1M-token precision instruction following and long-repo diffs"},
-    "gpt-4.1-mini": {"provider": "OpenAI", "avatar": "/static/characters/gpt.webp", "context": 1000000, "tags": ["1M Context", "Value"], "desc": "Cost-efficient 1M-context model for RAG and agent loops"},
-    "o3": {"provider": "OpenAI", "avatar": "/static/characters/gpt.webp", "context": 200000, "tags": ["Deep Reasoning", "STEM"], "desc": "Frontier multi-step chain-of-thought reasoning for math & science"},
-    "o3-mini": {"provider": "OpenAI", "avatar": "/static/characters/gpt.webp", "context": 200000, "tags": ["Reasoning", "Fast"], "desc": "High-efficiency STEM, logic, and algorithmic reasoning"},
-    "o4-mini": {"provider": "OpenAI", "avatar": "/static/characters/gpt.webp", "context": 200000, "tags": ["Reasoning", "Vision"], "desc": "Next-gen compact multimodal reasoning & tool execution"},
-    "gemini-2.5-pro": {"provider": "Google", "avatar": "/static/characters/gemini.webp", "context": 1000000, "tags": ["1M Context", "Multimodal"], "desc": "1M-context flagship for full-codebase and video/document synthesis"},
-    "gemini-2.5-flash": {"provider": "Google", "avatar": "/static/characters/gemini.webp", "context": 1000000, "tags": ["1M Context", "Ultra-Fast"], "desc": "High-throughput 1M-context reasoning at ultra-low cost"},
-    "deepseek-r1": {"provider": "DeepSeek", "avatar": "/static/characters/deepseek.webp", "context": 128000, "tags": ["Open-Weights", "Reasoning"], "desc": "Reinforcement-learned deep chain-of-thought flagship"},
-    "grok-3": {"provider": "xAI", "avatar": "/static/characters/grok.webp", "context": 131072, "tags": ["Frontier", "Reasoning"], "desc": "High-compute synthesis and unfiltered analytical depth"},
-    "qwen-max": {"provider": "Qwen", "avatar": "/static/characters/qwen.webp", "context": 128000, "tags": ["Multilingual", "Coding"], "desc": "Top-tier bilingual Chinese/English comprehension & coding"},
-    "kimi-k2": {"provider": "Moonshot", "avatar": "/static/characters/kimi.webp", "context": 200000, "tags": ["200K Context", "Agentic"], "desc": "Long-horizon tool use and multi-document research specialist"},
-    "glm-4-plus": {"provider": "Zhipu", "avatar": "/static/characters/glm.webp", "context": 128000, "tags": ["Tool-Use", "Bilingual"], "desc": "Enterprise function-calling and structured bilingual workflows"},
+    # Anthropic — Top 3 Flagships (Claude 5.5) + Plaza
+    "claude-opus-5-5": {"provider": "Anthropic", "avatar": "/static/characters/claude.webp", "context": 1000000, "featured": True, "rank": 1, "tags": ["Flagship", "1M Context", "Cache 0.1x"], "desc": "Frontier agentic coding, deep architecture & long-horizon reasoning"},
+    "claude-sonnet-5-5": {"provider": "Anthropic", "avatar": "/static/characters/claude.webp", "context": 1000000, "featured": True, "rank": 2, "tags": ["Coding #1", "1M Context", "Cache 0.1x"], "desc": "Optimal speed & intelligence balance for Claude Code and Cursor"},
+    "claude-haiku-5-5": {"provider": "Anthropic", "avatar": "/static/characters/claude.webp", "context": 1000000, "featured": True, "rank": 3, "tags": ["Sub-Second", "High-RPM"], "desc": "Ultra-low latency 1M-context model for high-volume agent loops"},
+    "claude-fable-5-2": {"provider": "Anthropic", "avatar": "/static/characters/claude.webp", "context": 1000000, "featured": False, "rank": 11, "tags": ["Synthesis", "1M Context"], "desc": "Long-horizon creative & analytical synthesis specialist"},
+    "claude-sonnet-4": {"provider": "Anthropic", "avatar": "/static/characters/claude.webp", "context": 200000, "featured": False, "rank": 12, "tags": ["Classic", "Cache 0.1x"], "desc": "Previous-generation production workhorse"},
+    # OpenAI — Top 3 Flagships (GPT-6.2 / GPT-6) + Plaza
+    "gpt-6.2-astra": {"provider": "OpenAI", "avatar": "/static/characters/gpt.webp", "context": 1000000, "featured": True, "rank": 4, "tags": ["Flagship", "Deep Research"], "desc": "Top-tier multi-step autonomous research, STEM & system engineering"},
+    "gpt-6.2-sol": {"provider": "OpenAI", "avatar": "/static/characters/gpt.webp", "context": 1000000, "featured": True, "rank": 5, "tags": ["Balanced", "1M Context"], "desc": "Everyday flagship intelligence for full-stack coding & tool calls"},
+    "gpt-6-luna": {"provider": "OpenAI", "avatar": "/static/characters/gpt.webp", "context": 512000, "featured": True, "rank": 6, "tags": ["Ultra-Fast", "Low-Cost"], "desc": "Fastest, lowest-cost GPT-6 tier for realtime routing & extraction"},
+    "gpt-6.1-terra": {"provider": "OpenAI", "avatar": "/static/characters/gpt.webp", "context": 1000000, "featured": False, "rank": 13, "tags": ["Multimodal", "Value"], "desc": "Reliable multimodal visual and structured document workflows"},
+    "o4-mini": {"provider": "OpenAI", "avatar": "/static/characters/gpt.webp", "context": 200000, "featured": False, "rank": 14, "tags": ["Reasoning", "Compact"], "desc": "Compact chain-of-thought STEM reasoning"},
+    # Google — Top 3 Flagships (Gemini 4 / 3.8) + Plaza
+    "gemini-4-carbon": {"provider": "Google", "avatar": "/static/characters/gemini.webp", "context": 2000000, "featured": True, "rank": 7, "tags": ["Flagship", "2M Context"], "desc": "Highest-capability Gemini 4 deep reasoning & full-repo synthesis"},
+    "gemini-4-neon": {"provider": "Google", "avatar": "/static/characters/gemini.webp", "context": 2000000, "featured": True, "rank": 8, "tags": ["2M Context", "Multimodal"], "desc": "High-efficiency deep analysis across massive multimodal contexts"},
+    "gemini-3.8-flash": {"provider": "Google", "avatar": "/static/characters/gemini.webp", "context": 1000000, "featured": True, "rank": 9, "tags": ["Ultra-Fast", "Agentic"], "desc": "High-throughput low-cost agentic coding & tool execution"},
+    "gemini-4-hydrogen": {"provider": "Google", "avatar": "/static/characters/gemini.webp", "context": 1000000, "featured": False, "rank": 15, "tags": ["General", "Fast"], "desc": "Streamlined general-purpose Gemini 4 tier"},
+    # DeepSeek — Top 3 Flagships (V4)
+    "deepseek-v4-pro": {"provider": "DeepSeek", "avatar": "/static/characters/deepseek.webp", "context": 256000, "featured": True, "rank": 10, "tags": ["Flagship", "Reasoning"], "desc": "DeepSeek V4 Pro flagship for math, code & deep chain-of-thought"},
+    "deepseek-flash": {"provider": "DeepSeek", "avatar": "/static/characters/deepseek.webp", "context": 256000, "featured": True, "rank": 11, "tags": ["V4.1 Flash", "Ultra-Value"], "desc": "DeepSeek V4.1 Flash high-speed inference at minimal cost"},
+    "deepseek-r1": {"provider": "DeepSeek", "avatar": "/static/characters/deepseek.webp", "context": 128000, "featured": True, "rank": 12, "tags": ["Open-Weights", "CoT"], "desc": "Classic open-weights reinforcement reasoning checkpoint"},
+    # xAI — Top 3 Flagships (Grok 4.7 / 4.6 / 4.5)
+    "grok-4.7": {"provider": "xAI", "avatar": "/static/characters/grok.webp", "context": 512000, "featured": True, "rank": 13, "tags": ["Flagship", "Realtime"], "desc": "xAI flagship reasoning, code synthesis & unfiltered analysis"},
+    "grok-4.6": {"provider": "xAI", "avatar": "/static/characters/grok.webp", "context": 512000, "featured": True, "rank": 14, "tags": ["Balanced", "Coding"], "desc": "High-compute Grok 4.6 general engineering model"},
+    "grok-4.5": {"provider": "xAI", "avatar": "/static/characters/grok.webp", "context": 256000, "featured": True, "rank": 15, "tags": ["Fast", "Default"], "desc": "Low-latency Grok 4.5 developer session model"},
+    # Extended Plaza Families (Qwen 4 / Kimi K3.1 / GLM 5.4)
+    "qwen4-max": {"provider": "Qwen", "avatar": "/static/characters/qwen.webp", "context": 512000, "featured": False, "rank": 20, "tags": ["Flagship", "Bilingual"], "desc": "Alibaba Qwen4 Max flagship bilingual reasoning & code"},
+    "qwen3.5-flash": {"provider": "Qwen", "avatar": "/static/characters/qwen.webp", "context": 256000, "featured": False, "rank": 21, "tags": ["Fast", "Value"], "desc": "High-speed Qwen 3.5 Flash inference"},
+    "qwen3-vl-plus": {"provider": "Qwen", "avatar": "/static/characters/qwen.webp", "context": 256000, "featured": False, "rank": 22, "tags": ["Vision", "Multimodal"], "desc": "Vision-language UI & document understanding"},
+    "kimi-k3.1-pro": {"provider": "Moonshot", "avatar": "/static/characters/kimi.webp", "context": 1000000, "featured": False, "rank": 23, "tags": ["1M Context", "3T MoE"], "desc": "Moonshot 3T-class 1M-context multimodal agentic flagship"},
+    "kimi-k3.1-pro-highspeed": {"provider": "Moonshot", "avatar": "/static/characters/kimi.webp", "context": 1000000, "featured": False, "rank": 24, "tags": ["Highspeed", "1M Context"], "desc": "Accelerated low-TTFT Kimi K3.1 Pro endpoint"},
+    "kimi-k2.7-code": {"provider": "Moonshot", "avatar": "/static/characters/kimi.webp", "context": 256000, "featured": False, "rank": 25, "tags": ["Coding", "Agentic"], "desc": "Dedicated repository-scale coding specialist"},
+    "glm-5.4": {"provider": "Zhipu", "avatar": "/static/characters/glm.webp", "context": 256000, "featured": False, "rank": 26, "tags": ["Loop-Transformer", "Coding"], "desc": "Zhipu GLM-5.4 flagship loop-transformer for agentic engineering"},
+    "glm-5.3": {"provider": "Zhipu", "avatar": "/static/characters/glm.webp", "context": 256000, "featured": False, "rank": 27, "tags": ["Reasoning", "Tool-Use"], "desc": "Enterprise function-calling & structured reasoning"},
+    "glm-5.3-flash": {"provider": "Zhipu", "avatar": "/static/characters/glm.webp", "context": 256000, "featured": False, "rank": 28, "tags": ["Ultra-Fast", "Multimodal"], "desc": "Lightweight high-concurrency multimodal GLM"},
 }
 
 
@@ -255,15 +271,17 @@ def public_pricing(db: Session = Depends(get_db)) -> dict[str, Any]:
                 "protocol": s.protocol,
                 "provider": _MODEL_META.get(s.model_pattern, {}).get("provider", s.protocol.title()),
                 "avatar": _MODEL_META.get(s.model_pattern, {}).get("avatar", "/static/characters/claude.webp"),
-                "context_length": _MODEL_META.get(s.model_pattern, {}).get("context", 128000),
+                "context_length": _MODEL_META.get(s.model_pattern, {}).get("context", 256000),
+                "featured": bool(_MODEL_META.get(s.model_pattern, {}).get("featured", False)),
+                "rank": int(_MODEL_META.get(s.model_pattern, {}).get("rank", 99)),
                 "tags": _MODEL_META.get(s.model_pattern, {}).get("tags", []),
-                "description": _MODEL_META.get(s.model_pattern, {}).get("desc", "原生零畸变透传模型"),
+                "description": _MODEL_META.get(s.model_pattern, {}).get("desc", "Zero-mutation pass-through frontier model"),
                 "input_per_1m": float(s.input_per_1m),
                 "output_per_1m": float(s.output_per_1m),
                 "cache_write_per_1m": float(s.cache_write_per_1m),
                 "cache_read_per_1m": float(s.cache_read_per_1m),
             }
-            for s in sorted(specs, key=lambda x: (x.protocol, x.model_pattern))
+            for s in sorted(specs, key=lambda x: (_MODEL_META.get(x.model_pattern, {}).get("rank", 99), x.model_pattern))
         ],
     }
 
