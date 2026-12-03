@@ -59,12 +59,9 @@ class RelayChannel(Base):
     proxy_url_enc: Mapped[str] = mapped_column(Text, nullable=False, default="")
     models_json: Mapped[list] = mapped_column(JSON, nullable=False, default=lambda: ["*"])
     model_map_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    request_paths_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     group_slug: Mapped[str] = mapped_column(String(48), nullable=False, default="default", index=True)
-    allowed_groups_json: Mapped[list] = mapped_column(
-        JSON,
-        nullable=False,
-        default=lambda: ["default", "official-high-stability", "enterprise"],
-    )
+    allowed_groups_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     weight: Mapped[int] = mapped_column(Integer, nullable=False, default=10)
     priority: Mapped[int] = mapped_column(Integer, nullable=False, default=10)
     max_concurrency: Mapped[int] = mapped_column(Integer, nullable=False, default=10)
@@ -118,6 +115,15 @@ class RelayModelPrice(Base):
     cache_read_per_1m: Mapped[Decimal] = mapped_column(Numeric(10, 4), nullable=False, default=Decimal("0.3000"))
     retail_multiplier: Mapped[Decimal] = mapped_column(Numeric(8, 4), nullable=False, default=Decimal("1.0000"))
     active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+
+
+class RelayCreditReservation(Base):
+    __tablename__ = "relay_credit_reservations"
+
+    request_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    api_key_id: Mapped[int] = mapped_column(Integer, ForeignKey("relay_api_keys.id"), nullable=False)
+    reserved_usd: Mapped[Decimal] = mapped_column(Numeric(14, 6), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, index=True)
 
 
 class RelayUsageLog(Base):

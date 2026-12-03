@@ -58,8 +58,9 @@ class ChannelCreate(BaseModel):
     proxy_url: str = Field(default="")
     models: list[str] = Field(default_factory=lambda: ["*"])
     model_map: dict[str, str] = Field(default_factory=dict)
+    request_paths: list[str] = Field(default_factory=list)
     group_slug: str = Field(default="default", max_length=48)
-    allowed_groups: list[str] = Field(default_factory=lambda: ["default", "official-high-stability", "enterprise"])
+    allowed_groups: list[str] = Field(default_factory=list)
     weight: int = Field(default=10, ge=1, le=1000)
     priority: int = Field(default=10, ge=1, le=100)
     max_concurrency: int = Field(default=10, ge=1, le=500)
@@ -125,6 +126,7 @@ def _ser_ch(ch: RelayChannel) -> dict[str, Any]:
         "has_proxy": bool(ch.proxy_url_enc),
         "models": ch.models_json or ["*"],
         "model_map": ch.model_map_json or {},
+        "request_paths": ch.request_paths_json,
         "group_slug": ch.group_slug or "default",
         "allowed_groups": ch.allowed_groups_json or [],
         "weight": ch.weight,
@@ -341,8 +343,9 @@ def create_channel(body: ChannelCreate, db: Session = Depends(get_db)) -> dict[s
         proxy_url_enc=encrypt_text(body.proxy_url.strip()) if body.proxy_url.strip() else "",
         models_json=body.models or ["*"],
         model_map_json=body.model_map or {},
+        request_paths_json=_validate_channel_paths(body.protocol, body.request_paths),
         group_slug=body.group_slug.strip().lower() or "default",
-        allowed_groups_json=body.allowed_groups or [body.group_slug.strip().lower() or "default"],
+        allowed_groups_json=[g.strip().lower() for g in body.allowed_groups if g.strip()],
         weight=body.weight,
         priority=body.priority,
         max_concurrency=body.max_concurrency,
@@ -372,6 +375,8 @@ def update_channel(channel_id: int, payload: dict[str, Any], db: Session = Depen
         ch.name = new_name
     if "protocol" in payload and payload["protocol"] in {"anthropic", "openai", "gemini"}:
         ch.protocol = payload["protocol"]
+    if "protocol" in payload or "request_paths" in payload:
+        ch.request_paths_json = _validate_channel_paths(ch.protocol, payload.get("request_paths", ch.request_paths_json))
     if "auth_type" in payload and payload["auth_type"] in {"api_key", "oauth_token", "cce_pool"}:
         ch.auth_type = payload["auth_type"]
     if "base_url" in payload and str(payload["base_url"]).strip():
@@ -414,6 +419,13 @@ def update_channel(channel_id: int, payload: dict[str, Any], db: Session = Depen
     db.commit()
     db.refresh(ch)
     return {"channel": _ser_ch(ch)}
+
+
+def _validate_channel_paths(protocol: str, value: Any) -> list[str]:
+    supported = ch_router.CHANNEL_REQUEST_PATHS[protocol]
+    if not isinstance(value, list) or any(not isinstance(path, str) or path not in supported for path in value):
+        raise HTTPException(status_code=422, detail=f"请求路径必须为以下接口之一：{', '.join(supported)}")
+    return list(dict.fromkeys(value))
 
 
 @admin_router.post("/channels/{channel_id}/test")

@@ -227,9 +227,9 @@ def test_openai_include_usage_injection_stream_abort_fallback_and_concurrent_ato
 
     def _worker(idx: int) -> None:
         with SessionLocal() as wdb:
-            accounting.settle_credit(wdb, ck_id, reserved_usd=Decimal("0.200000"), actual_cost_usd=Decimal("0.100000"), req_id=f"conc-{idx}")
+            accounting.settle_credit(wdb, ck_id, actual_cost_usd=Decimal("0.100000"), req_id=f"conc-{idx}")
             # Duplicate settlement with same req_id MUST be ignored!
-            dup = accounting.settle_credit(wdb, ck_id, reserved_usd=Decimal("0.200000"), actual_cost_usd=Decimal("0.100000"), req_id=f"conc-{idx}")
+            dup = accounting.settle_credit(wdb, ck_id, actual_cost_usd=Decimal("0.100000"), req_id=f"conc-{idx}")
             assert dup is False
 
     with ThreadPoolExecutor(max_workers=6) as pool:

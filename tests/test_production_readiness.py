@@ -26,13 +26,84 @@ from app.crypto import encrypt_text
 from app.database import SessionLocal
 from app.engine import accounting, pricing, router as ch_router
 from app.main import app
-from app.models import RelayChannel
+from app.models import RelayChannel, RelayTopupOrder, RelayUsageLog
 
 
 def _admin_headers(client: TestClient) -> dict[str, str]:
     r = client.post("/api/v1/admin/login", json={"username": settings.admin_username, "password": settings.admin_password})
     assert r.status_code == 200, r.text
     return {"Authorization": f"Bearer {r.json()['token']}"}
+
+
+def test_commercial_messages_fallback_preserves_pool_protocol_and_retail_price(monkeypatch) -> None:
+    channels = "/api/v1/admin/relay/channels"
+    model = "claude-haiku-4-5"
+    mapped = "anthropic/claude-haiku-4.5"
+    cache_control = {"type": "ephemeral", "ttl": "1h"}
+    payload = {
+        "model": model,
+        "max_tokens": 16,
+        "system": [{"type": "text", "text": "Reusable context", "cache_control": cache_control}],
+        "messages": [{"role": "user", "content": "Say hello"}],
+    }
+    with TestClient(app) as client:
+        headers = _admin_headers(client)
+        with SessionLocal() as db:
+            db.query(RelayChannel).delete()
+            _, standard_key = accounting.issue_relay_key(db, credit_limit_usd=Decimal("10"))
+            _, budget_key = accounting.issue_relay_key(db, credit_limit_usd=Decimal("10"), group_slug="budget-pool")
+            db.commit()
+
+        common = {"protocol": "anthropic", "models": [model], "health_check_enabled": False}
+        primary = client.post(channels, headers=headers, json={
+            **common, "name": "Official Messages", "base_url": "https://primary.invalid", "api_key": "primary-key",
+        })
+        assert primary.status_code == 201
+        primary_id = primary.json()["channel"]["id"]
+        backup = client.post(channels, headers=headers, json={
+            **common, "name": "OpenRouter Messages", "base_url": "https://openrouter.ai/api/v1",
+            "api_key": "backup-key", "group_slug": "budget-pool", "priority": 50,
+            "request_paths": ["/v1/messages"], "model_map": {model: mapped},
+        })
+        assert backup.status_code == 201
+        backup_channel = backup.json()["channel"]
+        assert backup_channel["allowed_groups"] == []
+        assert backup_channel["request_paths"] == ["/v1/messages"]
+
+        calls = []
+
+        async def upstream(self, method, url, *, headers, content):
+            calls.append(url)
+            if url == "https://primary.invalid/v1/messages":
+                return httpx.Response(429, headers={"Retry-After": "60"})
+            assert url == "https://openrouter.ai/api/v1/messages"
+            assert httpx.Headers(headers)["authorization"] == "Bearer backup-key"
+            assert "x-api-key" not in httpx.Headers(headers)
+            assert json.loads(content) == {**payload, "model": mapped}
+            return httpx.Response(200, json={"usage": {"input_tokens": 100_000, "cache_read_input_tokens": 100_000}})
+
+        monkeypatch.setattr(httpx.AsyncClient, "request", upstream)
+        standard_headers = {"x-api-key": standard_key, "anthropic-version": "2023-06-01"}
+        budget_headers = {"x-api-key": budget_key, "anthropic-version": "2023-06-01"}
+        assert client.post("/v1/messages", headers=standard_headers, json=payload).status_code == 429
+        assert calls == ["https://primary.invalid/v1/messages"]
+        assert client.post("/v1/messages/count_tokens", headers=budget_headers, json=payload).status_code == 503
+
+        invalid = client.patch(f"{channels}/{backup_channel['id']}", headers=headers, json={"request_paths": ["/v1/responses"]})
+        assert invalid.status_code == 422
+        updated = client.patch(f"{channels}/{backup_channel['id']}", headers=headers, json={"allowed_groups": ["default"]})
+        assert updated.status_code == 200
+        assert updated.json()["channel"]["request_paths"] == ["/v1/messages"]
+        assert client.post(f"{channels}/{primary_id}/reset-circuit", headers=headers).status_code == 200
+        response = client.post("/v1/messages", headers=standard_headers, json=payload)
+        assert response.status_code == 200
+        assert response.headers["x-moliply-channel"] == str(backup_channel["id"])
+        assert calls == ["https://primary.invalid/v1/messages"] * 2 + ["https://openrouter.ai/api/v1/messages"]
+        with SessionLocal() as db:
+            log = db.query(RelayUsageLog).filter_by(channel_id=backup_channel["id"]).one()
+            assert log.model == model
+            assert log.cost_usd == Decimal("0.110000")
+            assert log.cache_read_tokens == 100_000
 
 
 def test_portal_has_zero_fake_demo_telemetry_and_serves_docs_status_seo() -> None:
@@ -89,17 +160,24 @@ def test_webhooks_block_spoofing_when_unconfigured_and_validate_signatures(monke
         ok_params = {"out_trade_no": order_no, "trade_no": "T2", "trade_status": "TRADE_SUCCESS", "money": f"{amt_cny:.2f}"}
         raw_ok = "&".join(f"{k}={v}" for k, v in sorted(ok_params.items())) + "epay-test-secret-key"
         ok_params["sign"] = hashlib.md5(raw_ok.encode()).hexdigest()
-        res_ok = client.get("/api/v1/billing/webhook/epay", params=ok_params)
+        monkeypatch.setattr("starlette.requests.parse_options_header", None)
+        res_ok = client.post("/api/v1/billing/webhook/epay", data=ok_params)
         assert res_ok.status_code == 200 and res_ok.text == "success"
         assert client.get("/api/v1/workspace/activity", headers=uh).json()["balance_usd"] == 100.0
 
         # 4. Valid signed Stripe webhook with timestamp check
         monkeypatch.setattr(settings, "stripe_webhook_secret", "whsec_test_999")
         ord2 = client.post("/api/v1/billing/orders", headers=uh, json={"amount_usd": 25.0, "payment_method": "stripe_card"}).json()
+        with SessionLocal() as db:
+            pending = db.query(RelayTopupOrder).filter_by(order_no=ord2["order_no"]).one()
+            pending.gateway_mode = "live"
+            pending.provider_ref = "cs_live_1"
+            db.commit()
         payload_bytes = json.dumps(
             {
                 "type": "checkout.session.completed",
-                "data": {"object": {"id": "cs_live_1", "payment_status": "paid", "client_reference_id": ord2["order_no"]}},
+                "data": {"object": {"id": "cs_live_1", "payment_status": "paid", "client_reference_id": ord2["order_no"],
+                                    "currency": "usd", "amount_total": 2500}},
             }
         ).encode()
         ts = str(int(time.time()))

@@ -11,11 +11,12 @@ import json
 from unittest.mock import patch
 
 import httpx
+import pytest
 from fastapi.testclient import TestClient
 
 from app.config import settings
 from app.crypto import encrypt_text
-from app.database import SessionLocal, create_engine
+from app.database import SessionLocal, create_engine, init_db
 from app.engine import accounting, reconcile, status_api
 from app.main import app
 from app.migrations import upgrade
@@ -23,7 +24,9 @@ from app.models import Base, RelayApiKey, RelayChannel, RelayUsageLog
 from scripts import backup_to_s3
 
 
-def test_reconciliation_detects_negative_margin_and_ledger_drift() -> None:
+@pytest.fixture
+def reconciliation_activity() -> None:
+    init_db()
     with SessionLocal() as db:
         db.query(RelayUsageLog).delete()
         db.query(RelayApiKey).delete()
@@ -64,6 +67,9 @@ def test_reconciliation_detects_negative_margin_and_ledger_drift() -> None:
         )
         db.commit()
 
+
+def test_reconciliation_detects_negative_margin_and_ledger_drift(reconciliation_activity) -> None:
+    with SessionLocal() as db:
         rep = reconcile.run_reconciliation(db, window_hours=24, report_date="2026-12-01", notify_on_anomaly=False)
         assert rep["status"] == "ALERT_LOSS"
         assert rep["gross_profit_usd"] == -1.5
@@ -72,17 +78,18 @@ def test_reconciliation_detects_negative_margin_and_ledger_drift() -> None:
         assert "LEDGER_USAGE_DRIFT" in anomaly_types
 
 
-def test_sanitized_public_status_api_exposes_ttft_without_leaking_secrets() -> None:
+def test_sanitized_public_status_api_exposes_ttft_without_leaking_secrets(reconciliation_activity) -> None:
     status_api.invalidate_status_cache()
     with TestClient(app) as client:
         resp = client.get("/v1/status")
         assert resp.status_code == 200
         body = resp.json()
-        assert body["overall_status"] in {"operational", "degraded", "outage"}
+        assert body["overall_status"] == "operational"
         assert "uptime_24h_pct" in body
         models = {m["model"]: m for m in body["models"]}
         assert "claude-sonnet-5-5" in models
         assert models["claude-sonnet-5-5"]["avg_ttft_ms"] == 320
+        assert models["gpt-6.2-astra"]["status"] == "unconfigured"
 
         # Ensure internal channel names, URLs, keys, and dollar figures NEVER appear in public status
         raw_str = json.dumps(body)
@@ -92,7 +99,7 @@ def test_sanitized_public_status_api_exposes_ttft_without_leaking_secrets() -> N
         assert "gross_profit" not in raw_str
 
         # Alias `/api/v1/public/status` returns identical cached structure
-        assert client.get("/api/v1/public/status").status_code == 200
+        assert client.get("/api/v1/public/status").json() == body
 
 
 def test_online_sqlite_backup_integrity_restore_and_s3_sigv4_upload(tmp_path, monkeypatch) -> None:

@@ -110,9 +110,12 @@ async def resolve_channel_credential(
             raise CredentialError(f"channel {channel.name} missing api_key")
         creds_meta = _decrypt_json(channel.credentials_enc)
         extra_headers = creds_meta.get("extra_headers") if isinstance(creds_meta.get("extra_headers"), dict) else {}
+        scheme = _default_scheme(channel.protocol, auth_type)
+        if channel.protocol == "anthropic" and channel.base_url.startswith("https://openrouter.ai/"):
+            scheme = "bearer"
         return ResolvedCredential(
             secret=secret,
-            auth_scheme=_default_scheme(channel.protocol, auth_type),
+            auth_scheme=scheme,
             extra_headers={str(k): str(v) for k, v in extra_headers.items()},
             proxy_url=proxy_url,
             refreshable=False,

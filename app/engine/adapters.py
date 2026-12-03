@@ -1,9 +1,9 @@
-"""Zero-mutation protocol adapters, normalized Prompt-Cache token extraction,
+"""Protocol adapters, normalized Prompt-Cache token extraction,
 OpenAI `include_usage` stream injection, and mid-stream abort token estimation.
 
 Design invariants:
-- Anthropic & Gemini payloads pass through byte-for-byte unless `model_map_json`
-  explicitly remaps the model name, preserving Prompt Caching prefix hashes.
+- Native payloads preserve their content unless model remapping, default output
+  limits for metered requests, or OpenAI usage injection require rewriting JSON.
 - OpenAI `/v1/chat/completions` streaming requests automatically receive
   `stream_options.include_usage = true` when omitted by the client.
 - Disjoint token normalization: OpenAI `prompt_tokens` and Gemini `promptTokenCount`
@@ -16,13 +16,14 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass
+from http.cookiejar import CookieJar, DefaultCookiePolicy
 from typing import Any
 
 import httpx
 
 from app.engine.credentials import ResolvedCredential
 
-_HOP_BY_HOP = frozenset(
+_STRIPPED_UPSTREAM_HEADERS = frozenset(
     {
         "host",
         "connection",
@@ -34,9 +35,16 @@ _HOP_BY_HOP = frozenset(
         "transfer-encoding",
         "upgrade",
         "content-length",
+        "accept-encoding",
         "authorization",
+        "api-key",
+        "api_key",
         "x-api-key",
+        "x-auth-token",
         "x-goog-api-key",
+        "cookie",
+        "origin",
+        "referer",
         "x-forwarded-for",
         "x-forwarded-host",
         "x-forwarded-proto",
@@ -45,6 +53,8 @@ _HOP_BY_HOP = frozenset(
 )
 
 _CLIENTS: dict[tuple[int, str], httpx.AsyncClient] = {}
+_DEFAULT_OUTPUT_TOKENS = 1024
+_MAX_TOTAL_OUTPUT_TOKENS = 2**31 - 1
 
 
 @dataclass
@@ -73,20 +83,94 @@ class UsageSummary:
         return max(1, est)
 
 
-def estimate_input_tokens_from_body(raw_body: bytes) -> tuple[int, int]:
-    """Fast O(N) zero-allocation heuristic returning ``(est_input_tokens, requested_max_tokens)``."""
-    if not raw_body:
-        return 1, 512
+def estimate_input_tokens(raw_body: bytes) -> int:
+    """Estimate prompt size from the wire body without a model tokenizer."""
     text = raw_body.decode("utf-8", errors="ignore")
-    max_tok = 1024
-    m = re.search(r'"max(?:_completion|_output)?_tokens"\s*:\s*(\d+)', text)
-    if m:
-        max_tok = min(16384, max(64, int(m.group(1))))
     cjk = sum(1 for ch in text if "\u3000" <= ch <= "\u9fff")
     ascii_len = max(0, len(text) - cjk)
     # Subtract structural JSON overhead (~15%)
-    est_in = max(1, int(round(cjk * 1.45 + ascii_len * 0.22)))
-    return est_in, max_tok
+    return max(1, int(round(cjk * 1.45 + ascii_len * 0.22)))
+
+
+def _unique_json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise ValueError("Generation request contains duplicate JSON keys")
+    return obj
+
+
+def _option_key(options: dict[str, Any], preferred: str, alternative: str) -> str:
+    if options.get(preferred) is not None and options.get(alternative) is not None:
+        raise ValueError(f"Specify only one of {preferred} and {alternative}")
+    if options.get(alternative) is not None or (alternative in options and preferred not in options):
+        return alternative
+    return preferred
+
+
+def _positive_token_option(options: dict[str, Any], key: str, default: int) -> int:
+    value = options.get(key)
+    if value is None:
+        return default
+    if type(value) is not int or not 0 < value <= _MAX_TOTAL_OUTPUT_TOKENS:
+        raise ValueError(f"{key} must be a positive integer within the supported range")
+    return value
+
+
+def prepare_metered_request(raw_body: bytes, *, protocol: str, path: str) -> tuple[bytes, int]:
+    """Return the body to dispatch and the aggregate output token budget to reserve."""
+    if protocol == "gemini":
+        match = re.fullmatch(r"/v1beta/models/[A-Za-z0-9._-]+:([A-Za-z]+)", path)
+        action = match[1] if match else ""
+        if action in {"countTokens", "embedContent", "batchEmbedContents"}:
+            return raw_body, 0
+        if action not in {"generateContent", "streamGenerateContent"}:
+            raise ValueError("Unsupported Gemini model action for metered requests")
+    elif path in {"/v1/messages/count_tokens", "/v1/embeddings"}:
+        return raw_body, 0
+
+    try:
+        body = json.loads(raw_body, object_pairs_hook=_unique_json_object)
+    except (ValueError, RecursionError) as exc:
+        raise ValueError("Generation request must contain a valid JSON object with unique keys") from exc
+    if not isinstance(body, dict):
+        raise ValueError("Generation request must contain a JSON object")
+
+    options = body
+    count = 1
+    if protocol == "gemini":
+        config_key = _option_key(body, "generationConfig", "generation_config")
+        options = body.get(config_key)
+        if options is None:
+            options = body[config_key] = {}
+        elif not isinstance(options, dict):
+            raise ValueError("Gemini generationConfig must be a JSON object")
+        limit_key = _option_key(options, "maxOutputTokens", "max_output_tokens")
+        count_key = _option_key(options, "candidateCount", "candidate_count")
+        count = _positive_token_option(options, count_key, 1)
+    elif path == "/v1/chat/completions":
+        model = str(body.get("model") or "").lower()
+        # OpenAI's newer models use max_completion_tokens. Compatible providers
+        # commonly expose the original max_tokens parameter instead.
+        if model.startswith(("gpt-", "o1", "o3", "o4")):
+            limit_key = _option_key(body, "max_completion_tokens", "max_tokens")
+        else:
+            limit_key = _option_key(body, "max_tokens", "max_completion_tokens")
+        count = _positive_token_option(body, "n", 1)
+    elif path == "/v1/responses":
+        limit_key = "max_output_tokens"
+    elif path == "/v1/messages":
+        limit_key = "max_tokens"
+    else:
+        raise ValueError("Unsupported metered generation endpoint")
+
+    limit = _positive_token_option(options, limit_key, _DEFAULT_OUTPUT_TOKENS)
+    total_output = limit * count
+    if total_output > _MAX_TOTAL_OUTPUT_TOKENS:
+        raise ValueError("Combined output token limit exceeds the supported range")
+    if options.get(limit_key) is None:
+        options[limit_key] = limit
+        raw_body = json.dumps(body, separators=(",", ":"), allow_nan=False).encode("utf-8")
+    return raw_body, total_output
 
 
 def get_upstream_client(channel_id: int, proxy_url: str | None) -> httpx.AsyncClient:
@@ -96,6 +180,7 @@ def get_upstream_client(channel_id: int, proxy_url: str | None) -> httpx.AsyncCl
     if client is None or client.is_closed:
         client = httpx.AsyncClient(
             proxy=proxy_url or None,
+            cookies=CookieJar(policy=DefaultCookiePolicy(allowed_domains=())),
             timeout=httpx.Timeout(connect=15.0, read=300.0, write=60.0, pool=15.0),
             limits=httpx.Limits(max_connections=150, max_keepalive_connections=40),
             follow_redirects=False,
@@ -115,11 +200,11 @@ def build_upstream_headers(
     incoming_headers: dict[str, str],
     cred: ResolvedCredential,
 ) -> dict[str, str]:
-    """Strip hop-by-hop & proxy-identifying headers, inject clean upstream auth."""
+    """Strip transport headers and caller credentials before injecting upstream auth."""
     out: dict[str, str] = {}
     for k, v in incoming_headers.items():
         lk = k.lower()
-        if lk in _HOP_BY_HOP or lk.startswith("cf-") or lk.startswith("x-vercel-"):
+        if lk in _STRIPPED_UPSTREAM_HEADERS or lk.startswith("cf-") or lk.startswith("x-vercel-"):
             continue
         out[k] = v
 
@@ -149,7 +234,7 @@ def maybe_remap_model(
         return raw_body, "", False
     try:
         parsed = json.loads(raw_body)
-    except ValueError:
+    except (ValueError, RecursionError):
         return raw_body, "", False
     if not isinstance(parsed, dict):
         return raw_body, "", False
@@ -168,7 +253,7 @@ def maybe_remap_model(
     # Ensure OpenAI `/v1/chat/completions` streams emit the final `usage` chunk.
     if is_stream and protocol == "openai" and path.endswith("/chat/completions"):
         so = parsed.get("stream_options")
-        if not (isinstance(so, dict) and so.get("include_usage") is True):
+        if (so is None or isinstance(so, dict)) and (so or {}).get("include_usage") is not True:
             try:
                 mut = json.loads(body_out)
                 if isinstance(mut, dict):

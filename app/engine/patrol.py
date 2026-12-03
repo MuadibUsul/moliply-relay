@@ -4,8 +4,7 @@ Periodically inspects:
   1. `oauth_token` & `cce_pool` subscription channels (proactive token refresh +
      lightweight model/auth probe; auto-evicts dead/banned accounts as `DISABLED_BANNED` / `AUTH_EXPIRED`)
   2. `CIRCUIT_OPEN` channels whose cooldown has elapsed (auto-recovers healthy channels to `ACTIVE`)
-  3. Expired stream pre-authorization leases (`state_store.pop_expired_leases()`) so crashed
-     workers never strand `reserved_usd` on customer API keys.
+  3. Expired SQL credit reservations so workers that stop release unused holds.
 """
 
 from __future__ import annotations
@@ -21,7 +20,6 @@ from sqlalchemy.orm import sessionmaker
 from app.alerts import send_ops_alert
 from app.config import settings
 from app.engine import accounting, adapters, credentials, reconcile, router as ch_router
-from app.engine.state_store import state_store
 from app.models import RelayChannel, utcnow
 
 logger = logging.getLogger(__name__)
@@ -118,16 +116,13 @@ async def probe_single_channel(session_factory: sessionmaker, channel_id: int) -
             return {"channel_id": ch.id, "name": ch.name, "ok": False, "status": ch.status, "detail": str(exc)[:160]}
 
 
-async def run_patrol_cycle_once(session_factory: sessionmaker) -> dict[str, Any]:
+async def run_patrol_cycle_once(session_factory: sessionmaker, *, probe_channels: bool = True) -> dict[str, Any]:
     """Execute one complete health patrol + orphan lease sweep cycle."""
     now = utcnow()
-    # 1. Reap expired stream pre-auth leases
-    reaped = state_store.pop_expired_leases()
-    if reaped:
-        with session_factory() as db:
-            for req_id, key_id, reserved_usd in reaped:
-                if state_store.claim_settlement_once(req_id):
-                    accounting.release_orphan_reservation(db, key_id, reserved_usd)
+    with session_factory() as db:
+        reaped = accounting.reap_expired_reservations(db, now=now)
+    if not probe_channels:
+        return {"checked_channels": 0, "reaped_orphan_leases": reaped, "results": []}
 
     # 2. Identify channels needing active patrol (pool/oauth channels + cooled-down CIRCUIT_OPEN channels)
     with session_factory() as db:
@@ -152,7 +147,7 @@ async def run_patrol_cycle_once(session_factory: sessionmaker) -> dict[str, Any]
 
     return {
         "checked_channels": len(results),
-        "reaped_orphan_leases": len(reaped),
+        "reaped_orphan_leases": reaped,
         "results": results,
     }
 
@@ -167,11 +162,10 @@ async def background_patrol_loop(session_factory: sessionmaker, stop_event: asyn
             break
         except asyncio.TimeoutError:
             pass
-        if settings.patrol_enabled:
-            try:
-                await run_patrol_cycle_once(session_factory)
-            except Exception as exc:  # noqa: BLE001
-                logger.warning("Patrol cycle error: %s", exc)
+        try:
+            await run_patrol_cycle_once(session_factory, probe_channels=settings.patrol_enabled)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Patrol cycle error: %s", exc)
         if settings.reconcile_enabled:
             today = utcnow().strftime("%Y-%m-%d")
             if today != last_reconciled_day:

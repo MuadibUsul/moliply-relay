@@ -6,18 +6,15 @@ multi-worker production (`REDIS_URL="redis://..."`):
   - Single-flight half-open circuit breaker probe lock (`moli:cb:probe:{ch_id}`)
   - Expiring concurrency slot leases (`moli:conc:{scope}`)
   - Multi-scope RPM & TPM rate limiters (`moli:rl:rpm:...`, `moli:rl:tpm:...`)
-  - Stream pre-auth leases & settlement idempotency (`moli:lease:{req_id}`, `moli:settled:{req_id}`)
   - Short-window spend velocity accumulators (`moli:risk:spend:{5m|1h}:{email}:{bucket}`)
 """
 
 from __future__ import annotations
 
-import json
 import logging
 import threading
 import time
 from decimal import Decimal
-from typing import Any
 
 from app.config import settings
 
@@ -96,8 +93,6 @@ class StateStore:
         self._mem_conc: dict[str, dict[str, float]] = {}
         self._mem_rpm: dict[str, tuple[float, float]] = {}
         self._mem_tpm: dict[str, tuple[int, float]] = {}
-        self._mem_settled: dict[str, float] = {}
-        self._mem_leases: dict[str, dict[str, Any]] = {}
         self._mem_spend: dict[str, tuple[float, float]] = {}
 
     def _pfx(self, sub: str) -> str:
@@ -132,8 +127,6 @@ class StateStore:
             self._mem_conc.clear()
             self._mem_rpm.clear()
             self._mem_tpm.clear()
-            self._mem_settled.clear()
-            self._mem_leases.clear()
             self._mem_spend.clear()
         r = self._client()
         if r is not None:
@@ -372,89 +365,7 @@ class StateStore:
             cur_val, exp = self._mem_tpm.get(key, (0, mono + 70.0))
             self._mem_tpm[key] = (max(0, cur_val + int(delta_tokens)), exp)
 
-    # --- 5. Stream Pre-Auth Leases & Settlement Idempotency --------------------
-
-    def register_lease(self, req_id: str, *, key_id: int, reserved_usd: Decimal, ttl_seconds: int = 600) -> None:
-        payload = {"key_id": int(key_id), "reserved_usd": str(reserved_usd), "expires_at": time.time() + ttl_seconds}
-        r = self._client()
-        if r is not None:
-            try:
-                lkey = self._pfx(f"lease:{req_id}")
-                pipe = r.pipeline()
-                pipe.set(lkey, json.dumps(payload), ex=ttl_seconds + 3600)
-                pipe.zadd(self._pfx("leases:active"), {req_id: payload["expires_at"]})
-                pipe.execute()
-            except Exception:  # noqa: BLE001
-                pass
-        with self._lock:
-            self._mem_leases[req_id] = payload
-
-    def clear_lease(self, req_id: str) -> None:
-        r = self._client()
-        if r is not None:
-            try:
-                pipe = r.pipeline()
-                pipe.delete(self._pfx(f"lease:{req_id}"))
-                pipe.zrem(self._pfx("leases:active"), req_id)
-                pipe.execute()
-            except Exception:  # noqa: BLE001
-                pass
-        with self._lock:
-            self._mem_leases.pop(req_id, None)
-
-    def claim_settlement_once(self, req_id: str) -> bool:
-        """Guarantee at-most-once credit settlement per request_id."""
-        if not req_id:
-            return True
-        skey = self._pfx(f"settled:{req_id}")
-        r = self._client()
-        if r is not None:
-            try:
-                ok = r.set(skey, "1", nx=True, ex=86400)
-                self.clear_lease(req_id)
-                return bool(ok)
-            except Exception:  # noqa: BLE001
-                pass
-        now = time.monotonic()
-        with self._lock:
-            # Prune old entries occasionally
-            if len(self._mem_settled) > 5000:
-                cutoff = now - 3600
-                self._mem_settled = {k: ts for k, ts in self._mem_settled.items() if ts > cutoff}
-            if req_id in self._mem_settled:
-                return False
-            self._mem_settled[req_id] = now
-            self._mem_leases.pop(req_id, None)
-            return True
-
-    def pop_expired_leases(self) -> list[tuple[str, int, Decimal]]:
-        """Return expired orphan `(req_id, key_id, reserved_usd)` tuples so patrol can release them."""
-        now = time.time()
-        reaped: list[tuple[str, int, Decimal]] = []
-        r = self._client()
-        if r is not None:
-            try:
-                zkey = self._pfx("leases:active")
-                expired_ids = list(r.zrangebyscore(zkey, "-inf", now) or [])
-                for rid in expired_ids:
-                    raw = r.get(self._pfx(f"lease:{rid}"))
-                    r.zrem(zkey, rid)
-                    r.delete(self._pfx(f"lease:{rid}"))
-                    if raw:
-                        obj = json.loads(raw)
-                        reaped.append((str(rid), int(obj["key_id"]), Decimal(str(obj["reserved_usd"]))))
-                return reaped
-            except Exception:  # noqa: BLE001
-                pass
-        with self._lock:
-            stale = [rid for rid, obj in self._mem_leases.items() if float(obj.get("expires_at", 0)) <= now]
-            for rid in stale:
-                obj = self._mem_leases.pop(rid, None)
-                if obj:
-                    reaped.append((rid, int(obj["key_id"]), Decimal(str(obj["reserved_usd"]))))
-        return reaped
-
-    # --- 6. Spend Velocity Anomaly Windows -------------------------------------
+    # --- 5. Spend Velocity Anomaly Windows -------------------------------------
 
     def record_spend_velocity(self, user_scope: str, cost_usd: Decimal) -> tuple[float, float]:
         """Increment 5m and 1h rolling spend windows; return `(spend_5m_usd, spend_1h_usd)`."""

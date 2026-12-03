@@ -10,7 +10,8 @@ import json
 import logging
 from pathlib import Path
 import time
-from typing import Any, AsyncIterator
+from typing import Any
+from urllib.parse import urlencode
 import uuid
 
 import httpx
@@ -27,8 +28,9 @@ from app.billing_routes import billing_router
 from app.config import settings
 from app.crypto import decrypt_text
 from app.database import SessionLocal, get_db, init_db
-from app.engine import accounting, adapters, credentials, patrol, pricing, risk, router as ch_router, session_fp, status_api
+from app.engine import accounting, adapters, credentials, patrol, pricing, readiness, risk, router as ch_router, session_fp, status_api
 from app.engine.state_store import state_store
+from app.engine.streams import RelayStreamingResponse, StreamMonitor
 from app.models import RelayApiKey, RelayChannel, RelayUsageLog, RelayUserByokKey, utcnow
 
 logger = logging.getLogger(__name__)
@@ -39,6 +41,8 @@ ADMIN_HTML = Path(__file__).with_name("admin.html")
 STATIC_DIR = BASE_DIR / "static"
 
 _RETRYABLE = frozenset({429, 500, 502, 503, 504, 529})
+_AUTH_QUERY_PARAMS = frozenset({"key", "api_key", "api-key", "x-api-key", "x-goog-api-key", "access_token", "authorization"})
+_DROP_STREAM_HEADERS = frozenset({"content-length", "content-encoding", "transfer-encoding", "connection", "set-cookie"})
 
 _MODEL_META: dict[str, dict[str, Any]] = {
     # Anthropic — Top 3 Flagships (Claude 5.5) + Production Series
@@ -140,6 +144,7 @@ app.add_middleware(
     allow_headers=["*"],
     expose_headers=[
         "X-Request-Id",
+        "X-Moliply-Request-Id",
         "Retry-After",
         "X-RateLimit-Scope",
         "X-RateLimit-Metric",
@@ -162,10 +167,12 @@ app.include_router(bridge_router)
 
 @app.middleware("http")
 async def _req_id_mw(request: Request, call_next):
-    rid = (request.headers.get("x-request-id") or "").strip()[:64] or uuid.uuid4().hex[:16]
+    caller_id = (request.headers.get("x-request-id") or "").strip()[:64]
+    rid = uuid.uuid4().hex
     request.state.req_id = rid
     resp = await call_next(request)
-    resp.headers["X-Request-Id"] = rid
+    resp.headers["X-Request-Id"] = caller_id or rid
+    resp.headers["X-Moliply-Request-Id"] = rid
     resp.headers.setdefault("X-Content-Type-Options", "nosniff")
     resp.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
     resp.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
@@ -187,6 +194,17 @@ def _upstream_url(base_url: str, path: str, query: str = "") -> str:
     elif b.endswith("/v1beta") and p.startswith("/v1beta/"):
         p = p[7:]
     return f"{b}{p}" + (f"?{query}" if query else "")
+
+
+def _upstream_query(request: Request) -> str:
+    return urlencode([(k, v) for k, v in request.query_params.multi_items() if k.lower() not in _AUTH_QUERY_PARAMS])
+
+
+async def _close_stream(response: httpx.Response) -> None:
+    try:
+        await response.aclose()
+    except httpx.HTTPError as exc:
+        logger.warning("Upstream response close failed: %s", type(exc).__name__)
 
 
 def _log_usage(**kw) -> None:
@@ -226,7 +244,7 @@ async def _try_dispatch_user_byok(
     scheme = "x-api-key" if protocol == "anthropic" else ("x-goog-api-key" if protocol == "gemini" else "bearer")
     cred = credentials.ResolvedCredential(secret=secret, auth_scheme=scheme)
     headers = adapters.build_upstream_headers(dict(request.headers), cred)
-    url = _upstream_url(safe_base, path, request.url.query)
+    url = _upstream_url(safe_base, path, _upstream_query(request))
     client = adapters.get_upstream_client(-int(byok_row.id), None)
 
     try:
@@ -266,53 +284,48 @@ async def _try_dispatch_user_byok(
     db.commit()
 
     if is_stream:
-        out_h = {k: v for k, v in resp.headers.items() if k.lower() not in {"content-length", "transfer-encoding", "connection"}}
+        out_h = {k: v for k, v in resp.headers.items() if k.lower() not in _DROP_STREAM_HEADERS}
         out_h["x-moliply-byok"] = byok_row.provider
         out_h["x-moliply-group"] = eff_group
         out_h["x-moliply-session-fp"] = sess_fp
 
-        async def _byok_gen(r=resp, m=model, kid=api_key_id, rid=req_id, g_slug=eff_group) -> AsyncIterator[bytes]:
-            usage = adapters.UsageSummary()
-            ttft, buf = 0, ""
-            try:
-                async for chunk in r.aiter_bytes():
-                    if ttft == 0:
-                        ttft = int((time.monotonic() - t0) * 1000)
-                    buf += chunk.decode("utf-8", errors="ignore")
-                    while "\n" in buf:
-                        line, buf = buf.split("\n", 1)
-                        adapters.update_usage_from_sse_line(protocol, line, usage)
-                    yield chunk
-            finally:
-                if buf.strip():
-                    adapters.update_usage_from_sse_line(protocol, buf, usage)
-                await r.aclose()
-                state_store.release_slot(f"grp:{g_slug}", rid)
-                _log_usage(
-                    request_id=rid,
-                    api_key_id=kid,
-                    channel_id=None,
-                    group_slug=g_slug,
-                    protocol=protocol,
-                    model=m,
-                    is_stream=True,
-                    status_code=r.status_code,
-                    input_tokens=usage.input_tokens,
-                    output_tokens=usage.output_tokens,
-                    cache_creation_tokens=usage.cache_creation_tokens + usage.cache_creation_1h_tokens,
-                    cache_read_tokens=usage.cache_read_tokens,
-                    cost_usd=Decimal("0"),
-                    upstream_cost_usd=Decimal("0"),
-                    group_multiplier=Decimal("0"),
-                    billing_source="user_byok",
-                    ttft_ms=ttft,
-                    total_ms=int((time.monotonic() - t0) * 1000),
-                )
+        monitor = StreamMonitor(protocol, path, t0, resp.headers.get("content-type", ""))
 
-        return StreamingResponse(_byok_gen(), status_code=resp.status_code, media_type=resp.headers.get("content-type", "text/event-stream"), headers=out_h)
+        async def _byok_gen():
+            async for chunk in resp.aiter_bytes():
+                monitor.add(chunk)
+                yield chunk
+
+        async def _finish_byok(interruption: str) -> None:
+            state_store.release_slot(f"grp:{eff_group}", req_id)
+            await _close_stream(resp)
+            error_code = monitor.finish(resp.status_code, interruption)
+            usage = monitor.usage
+            _log_usage(
+                request_id=req_id,
+                api_key_id=api_key_id,
+                channel_id=None,
+                group_slug=eff_group,
+                protocol=protocol,
+                model=model,
+                is_stream=True,
+                status_code=resp.status_code,
+                error_code=error_code,
+                input_tokens=usage.input_tokens,
+                output_tokens=usage.output_tokens,
+                cache_creation_tokens=usage.cache_creation_tokens + usage.cache_creation_1h_tokens,
+                cache_read_tokens=usage.cache_read_tokens,
+                cost_usd=Decimal("0"),
+                upstream_cost_usd=Decimal("0"),
+                group_multiplier=Decimal("0"),
+                billing_source="user_byok",
+                ttft_ms=monitor.ttft_ms,
+                total_ms=int((time.monotonic() - t0) * 1000),
+            )
+
+        return RelayStreamingResponse(_byok_gen(), _finish_byok, status_code=resp.status_code, media_type=resp.headers.get("content-type", "text/event-stream"), headers=out_h)
 
     content, sc = resp.content, resp.status_code
-    state_store.release_slot(f"grp:{eff_group}", req_id)
     usage = adapters.UsageSummary()
     if sc < 400:
         try:
@@ -357,9 +370,9 @@ async def _proxy(request: Request, db: Session, *, protocol: str, path: str, mod
 
     raw_body = await request.body()
     byok_send_body, det_model, det_stream = adapters.maybe_remap_model(raw_body, None, protocol=protocol, path=path)
-    model = det_model or model_hint or "unknown"
+    model = (model_hint if protocol == "gemini" else det_model) or "unknown"
     is_stream = det_stream or stream_hint
-    est_in_tok, req_max_tok = adapters.estimate_input_tokens_from_body(raw_body)
+    est_in_tok = adapters.estimate_input_tokens(raw_body)
     sess_fp, sticky_ttl_hint = session_fp.extract_session_fingerprint(request.headers, raw_body)
     eff_group, owner_user, grp_row = accounting.resolve_effective_group(db, api_key)
     grp_mult = Decimal(grp_row.price_multiplier) if grp_row is not None else Decimal("1.0000")
@@ -422,12 +435,21 @@ async def _proxy(request: Request, db: Session, *, protocol: str, path: str, mod
                 t0=t0,
             )
             if byok_resp is not None:
+                if not isinstance(byok_resp, StreamingResponse):
+                    state_store.release_slot(f"grp:{eff_group}", req_id)
                 return byok_resp
+
+    try:
+        metered_body, req_max_tok = adapters.prepare_metered_request(raw_body, protocol=protocol, path=path)
+    except ValueError as exc:
+        state_store.release_slot(f"grp:{eff_group}", req_id)
+        return JSONResponse(adapters.protocol_error_response(protocol, 400, str(exc), "invalid_request"), status_code=400)
 
     reserve = pricing.estimate_preauth_reserve_usd(
         model=model,
         est_input_tokens=est_in_tok,
         max_output_tokens=req_max_tok,
+        protocol=protocol,
         group_multiplier=grp_mult,
         db=db,
     )
@@ -436,6 +458,7 @@ async def _proxy(request: Request, db: Session, *, protocol: str, path: str, mod
         return JSONResponse(adapters.protocol_error_response(protocol, 402, "Insufficient API credit balance", "insufficient_quota"), status_code=402)
 
     tried: list[int] = []
+    query = _upstream_query(request)
     last_err, last_code = f"No healthy upstream channel available for group '{eff_group}'", 503
 
     for _ in range(4):
@@ -444,6 +467,7 @@ async def _proxy(request: Request, db: Session, *, protocol: str, path: str, mod
             protocol=protocol,
             model=model,
             api_key_id=api_key.id,
+            path=path,
             user_scope=user_scope,
             group_slug=eff_group,
             session_fp=sess_fp,
@@ -457,7 +481,7 @@ async def _proxy(request: Request, db: Session, *, protocol: str, path: str, mod
         tried.append(ch.id)
         cid, cm = ch.id, Decimal(ch.cost_multiplier)
         fb_timeout = max(0.05, float(ch.first_byte_timeout_sec or settings.default_first_byte_timeout_sec))
-        send_body, eff_model, _ = adapters.maybe_remap_model(raw_body, ch.model_map_json, protocol=protocol, path=path)
+        send_body, eff_model, _ = adapters.maybe_remap_model(metered_body, ch.model_map_json, protocol=protocol, path=path)
         eff_model = eff_model or model
         try:
             cred = await credentials.resolve_channel_credential(db, ch)
@@ -468,7 +492,7 @@ async def _proxy(request: Request, db: Session, *, protocol: str, path: str, mod
             last_err, last_code = str(exc), 503
             continue
 
-        url = _upstream_url(ch.base_url, path, request.url.query)
+        url = _upstream_url(ch.base_url, path, query)
         headers = adapters.build_upstream_headers(dict(request.headers), cred)
         client = adapters.get_upstream_client(cid, cred.proxy_url)
 
@@ -532,73 +556,64 @@ async def _proxy(request: Request, db: Session, *, protocol: str, path: str, mod
                 break
 
             if is_stream:
-                out_h = {k: v for k, v in resp.headers.items() if k.lower() not in {"content-length", "transfer-encoding", "connection"}}
+                out_h = {k: v for k, v in resp.headers.items() if k.lower() not in _DROP_STREAM_HEADERS}
                 out_h["x-moliply-channel"] = str(cid)
                 out_h["x-moliply-group"] = eff_group
                 out_h["x-moliply-session-fp"] = sess_fp
 
-                async def _gen(r=resp, ch_id=cid, s_id=slot_id, probe_flag=is_probe, m=eff_model, mult=cm, g_mult=grp_mult, g_slug=eff_group, kid=api_key.id, rid=req_id, est_in=est_in_tok) -> AsyncIterator[bytes]:
-                    usage = adapters.UsageSummary()
-                    ttft, buf = 0, ""
-                    try:
-                        async for chunk in r.aiter_bytes():
-                            if ttft == 0:
-                                ttft = int((time.monotonic() - t0) * 1000)
-                            buf += chunk.decode("utf-8", errors="ignore")
-                            while "\n" in buf:
-                                line, buf = buf.split("\n", 1)
-                                adapters.update_usage_from_sse_line(protocol, line, usage)
-                            yield chunk
-                    finally:
-                        if buf.strip():
-                            adapters.update_usage_from_sse_line(protocol, buf, usage)
-                        await r.aclose()
-                        ch_router.release_channel_slot(ch_id, s_id)
-                        state_store.release_slot(f"grp:{g_slug}", rid)
+                monitor = StreamMonitor(protocol, path, t0, resp.headers.get("content-type", ""))
 
-                        # Reconcile mid-stream disconnects or missing final usage chunk
-                        billing_src = "upstream_exact"
-                        final_in = usage.input_tokens
-                        final_out = usage.output_tokens
-                        if not usage.saw_authoritative_usage:
-                            est_out = usage.estimated_streamed_output_tokens()
-                            if est_out > 0 or final_in > 0:
-                                billing_src = "stream_abort_estimated"
-                                final_in = final_in if final_in > 0 else est_in
-                                final_out = max(final_out, est_out)
+                async def _gen():
+                    next_renewal = time.monotonic() + 60
+                    async for chunk in resp.aiter_bytes():
+                        monitor.add(chunk)
+                        if time.monotonic() >= next_renewal:
+                            with SessionLocal() as sdb:
+                                accounting.renew_credit_reservation(sdb, req_id)
+                            next_renewal = time.monotonic() + 60
+                        yield chunk
 
-                        with SessionLocal() as sdb:
-                            retail, up = pricing.calculate_costs(
-                                model=m,
-                                input_tokens=final_in,
-                                output_tokens=final_out,
-                                cache_creation_tokens=usage.cache_creation_tokens,
-                                cache_creation_1h_tokens=usage.cache_creation_1h_tokens,
-                                cache_read_tokens=usage.cache_read_tokens,
-                                group_multiplier=g_mult,
-                                upstream_cost_multiplier=mult,
-                                db=sdb,
-                            )
-                            accounting.settle_credit(sdb, kid, reserved_usd=reserve, actual_cost_usd=retail, req_id=rid)
-                            risk.reconcile_tpm_post_usage(
-                                key_id=kid,
-                                user_email=owner_email,
-                                group_slug=g_slug,
-                                est_reserved_tokens=est_in,
-                                actual_total_tokens=final_in + final_out + usage.cache_read_tokens + usage.cache_creation_tokens + usage.cache_creation_1h_tokens,
-                            )
-                            risk.evaluate_spend_anomaly(sdb, key_id=kid, user_email=owner_email, cost_usd=retail, model=m)
-                            if r.status_code < 400:
-                                ch_router.record_channel_success(sdb, ch_id, was_probe=probe_flag)
-                        _log_usage(
+                async def _finish_stream(interruption: str, r=resp, ch_id=cid, s_id=slot_id, probe_flag=is_probe, upstream_model=eff_model, mult=cm, g_mult=grp_mult, g_slug=eff_group, kid=api_key.id, rid=req_id, est_in=est_in_tok) -> None:
+                    ch_router.release_channel_slot(ch_id, s_id)
+                    state_store.release_slot(f"grp:{g_slug}", rid)
+                    await _close_stream(r)
+                    error_code = monitor.finish(r.status_code, interruption)
+                    usage = monitor.usage
+
+                    # Reconcile mid-stream disconnects or missing final usage chunk
+                    billing_src = "upstream_exact"
+                    final_in = usage.input_tokens
+                    final_out = usage.output_tokens
+                    if r.status_code < 400 and (not usage.saw_authoritative_usage or (error_code and not monitor.has_final_usage)):
+                        est_out = usage.estimated_streamed_output_tokens()
+                        if est_out > final_out or (not usage.saw_authoritative_usage and final_in > 0):
+                            billing_src = "stream_abort_estimated"
+                            final_in = final_in if final_in > 0 else est_in
+                            final_out = max(final_out, est_out)
+
+                    with SessionLocal() as sdb:
+                        retail, up = pricing.calculate_costs(
+                            model=model,
+                            input_tokens=final_in,
+                            output_tokens=final_out,
+                            cache_creation_tokens=usage.cache_creation_tokens,
+                            cache_creation_1h_tokens=usage.cache_creation_1h_tokens,
+                            cache_read_tokens=usage.cache_read_tokens,
+                            group_multiplier=g_mult,
+                            upstream_cost_multiplier=mult,
+                            upstream_model=upstream_model,
+                            db=sdb,
+                        )
+                        usage_log = RelayUsageLog(
                             request_id=rid,
                             api_key_id=kid,
                             channel_id=ch_id,
                             group_slug=g_slug,
                             protocol=protocol,
-                            model=m,
+                            model=model,
                             is_stream=True,
                             status_code=r.status_code,
+                            error_code=error_code,
                             input_tokens=final_in,
                             output_tokens=final_out,
                             cache_creation_tokens=usage.cache_creation_tokens + usage.cache_creation_1h_tokens,
@@ -607,11 +622,26 @@ async def _proxy(request: Request, db: Session, *, protocol: str, path: str, mod
                             upstream_cost_usd=up,
                             group_multiplier=g_mult,
                             billing_source=billing_src,
-                            ttft_ms=ttft,
+                            ttft_ms=monitor.ttft_ms,
                             total_ms=int((time.monotonic() - t0) * 1000),
                         )
+                        if accounting.settle_credit(sdb, kid, actual_cost_usd=retail, req_id=rid, usage_log=usage_log):
+                            risk.reconcile_tpm_post_usage(
+                                key_id=kid,
+                                user_email=owner_email,
+                                group_slug=g_slug,
+                                est_reserved_tokens=est_in,
+                                actual_total_tokens=final_in + final_out + usage.cache_read_tokens + usage.cache_creation_tokens + usage.cache_creation_1h_tokens,
+                            )
+                            risk.evaluate_spend_anomaly(sdb, key_id=kid, user_email=owner_email, cost_usd=retail, model=model)
+                        if not error_code and r.status_code < 400:
+                            ch_router.record_channel_success(sdb, ch_id, was_probe=probe_flag)
+                        elif error_code in {"stream_incomplete", "stream_upstream_error"} and (r.status_code < 400 or r.status_code >= 500):
+                            ch_router.record_channel_failure(sdb, ch_id, reason=error_code, was_probe=probe_flag)
+                        elif probe_flag:
+                            state_store.release_probe(ch_id)
 
-                return StreamingResponse(_gen(), status_code=resp.status_code, media_type=resp.headers.get("content-type", "text/event-stream"), headers=out_h)
+                return RelayStreamingResponse(_gen(), _finish_stream, status_code=resp.status_code, media_type=resp.headers.get("content-type", "text/event-stream"), headers=out_h)
 
             content, sc = resp.content, resp.status_code
             ch_router.release_channel_slot(cid, slot_id)
@@ -624,7 +654,7 @@ async def _proxy(request: Request, db: Session, *, protocol: str, path: str, mod
                 except ValueError:
                     pass
             retail, up = pricing.calculate_costs(
-                model=eff_model,
+                model=model,
                 input_tokens=usage.input_tokens,
                 output_tokens=usage.output_tokens,
                 cache_creation_tokens=usage.cache_creation_tokens,
@@ -632,25 +662,17 @@ async def _proxy(request: Request, db: Session, *, protocol: str, path: str, mod
                 cache_read_tokens=usage.cache_read_tokens,
                 group_multiplier=grp_mult,
                 upstream_cost_multiplier=cm,
+                upstream_model=eff_model,
                 db=db,
             )
-            accounting.settle_credit(db, api_key.id, reserved_usd=reserve, actual_cost_usd=retail, req_id=req_id)
-            risk.reconcile_tpm_post_usage(
-                key_id=api_key.id,
-                user_email=owner_email,
-                group_slug=eff_group,
-                est_reserved_tokens=est_in_tok,
-                actual_total_tokens=usage.input_tokens + usage.output_tokens + usage.cache_read_tokens + usage.cache_creation_tokens + usage.cache_creation_1h_tokens,
-            )
-            risk.evaluate_spend_anomaly(db, key_id=api_key.id, user_email=owner_email, cost_usd=retail, model=eff_model)
             ms = int((time.monotonic() - t0) * 1000)
-            _log_usage(
+            usage_log = RelayUsageLog(
                 request_id=req_id,
                 api_key_id=api_key.id,
                 channel_id=cid,
                 group_slug=eff_group,
                 protocol=protocol,
-                model=eff_model,
+                model=model,
                 is_stream=False,
                 status_code=sc,
                 input_tokens=usage.input_tokens,
@@ -664,6 +686,15 @@ async def _proxy(request: Request, db: Session, *, protocol: str, path: str, mod
                 ttft_ms=ms,
                 total_ms=ms,
             )
+            if accounting.settle_credit(db, api_key.id, actual_cost_usd=retail, req_id=req_id, usage_log=usage_log):
+                risk.reconcile_tpm_post_usage(
+                    key_id=api_key.id,
+                    user_email=owner_email,
+                    group_slug=eff_group,
+                    est_reserved_tokens=est_in_tok,
+                    actual_total_tokens=usage.input_tokens + usage.output_tokens + usage.cache_read_tokens + usage.cache_creation_tokens + usage.cache_creation_1h_tokens,
+                )
+                risk.evaluate_spend_anomaly(db, key_id=api_key.id, user_email=owner_email, cost_usd=retail, model=model)
             return Response(
                 content=content,
                 status_code=sc,
@@ -672,38 +703,161 @@ async def _proxy(request: Request, db: Session, *, protocol: str, path: str, mod
             )
 
     state_store.release_slot(f"grp:{eff_group}", req_id)
-    accounting.settle_credit(db, api_key.id, reserved_usd=reserve, actual_cost_usd=Decimal("0"), req_id=req_id)
+    accounting.settle_credit(db, api_key.id, actual_cost_usd=Decimal("0"), req_id=req_id, usage_log=RelayUsageLog(
+        request_id=req_id, api_key_id=api_key.id, channel_id=tried[-1] if tried else None,
+        group_slug=eff_group, protocol=protocol, model=model, is_stream=is_stream,
+        status_code=last_code, error_code="upstream_error", group_multiplier=grp_mult,
+        total_ms=int((time.monotonic() - t0) * 1000),
+    ))
     return JSONResponse(adapters.protocol_error_response(protocol, last_code, last_err, "upstream_error"), status_code=last_code)
 
 
+def _serialize_public_models(db: Session) -> list[dict[str, Any]]:
+    specs = pricing._load_prices(db)
+    return [
+        {
+            "model": s.model_pattern,
+            "protocol": s.protocol,
+            "provider": _MODEL_META.get(s.model_pattern, {}).get("provider", s.protocol.title()),
+            "avatar": _MODEL_META.get(s.model_pattern, {}).get("avatar", _avatar_for_protocol(s.protocol, s.model_pattern)),
+            "context_length": _MODEL_META.get(s.model_pattern, {}).get("context", 256000),
+            "featured": bool(_MODEL_META.get(s.model_pattern, {}).get("featured", False)),
+            "rank": int(_MODEL_META.get(s.model_pattern, {}).get("rank", 99)),
+            "tags": _MODEL_META.get(s.model_pattern, {}).get("tags", []),
+            "description": _MODEL_META.get(s.model_pattern, {}).get("desc", "Zero-mutation pass-through frontier model"),
+            "description_zh": _MODEL_META.get(s.model_pattern, {}).get("desc_zh", "零畸变原生透传模型"),
+            "input_per_1m": float(s.input_per_1m * s.retail_multiplier),
+            "output_per_1m": float(s.output_per_1m * s.retail_multiplier),
+            "cache_write_per_1m": float(s.cache_write_per_1m * s.retail_multiplier),
+            "cache_read_per_1m": float(s.cache_read_per_1m * s.retail_multiplier),
+        }
+        for s in sorted(specs, key=lambda x: (_MODEL_META.get(x.model_pattern, {}).get("rank", 99), x.model_pattern))
+    ]
+
+
+def _portal_response(db: Session, *, view: str, lang: str = "zh") -> HTMLResponse:
+    from app import seo_geo
+
+    raw_html = PORTAL_HTML.read_text(encoding="utf-8")
+    models = _serialize_public_models(db)
+    rendered = seo_geo.render_portal_html(
+        raw_html,
+        models,
+        view=view,
+        lang=lang,
+        base_url=settings.public_base_url,
+    )
+    cache_hdr = (
+        "private, no-store"
+        if view == "workspace"
+        else "public, max-age=60, stale-while-revalidate=600"
+    )
+    headers: dict[str, str] = {"Cache-Control": cache_hdr}
+    if view == "workspace":
+        headers["X-Robots-Tag"] = "noindex, nofollow"
+    return HTMLResponse(rendered, headers=headers)
+
+
 @app.get("/", response_class=HTMLResponse)
-@app.get("/workspace", response_class=HTMLResponse)
-@app.get("/models", response_class=HTMLResponse)
 @app.get("/pricing", response_class=HTMLResponse)
+def portal_home(db: Session = Depends(get_db)) -> HTMLResponse:
+    return _portal_response(db, view="landing", lang="zh")
+
+
+@app.get("/models", response_class=HTMLResponse)
+def portal_models(db: Session = Depends(get_db)) -> HTMLResponse:
+    return _portal_response(db, view="models", lang="zh")
+
+
 @app.get("/docs", response_class=HTMLResponse)
+def portal_docs(db: Session = Depends(get_db)) -> HTMLResponse:
+    return _portal_response(db, view="docs", lang="zh")
+
+
 @app.get("/status", response_class=HTMLResponse)
-async def home() -> HTMLResponse:
-    return HTMLResponse(PORTAL_HTML.read_text(encoding="utf-8"))
+def portal_status(db: Session = Depends(get_db)) -> HTMLResponse:
+    return _portal_response(db, view="status", lang="zh")
+
+
+@app.get("/workspace", response_class=HTMLResponse)
+def portal_workspace(db: Session = Depends(get_db)) -> HTMLResponse:
+    return _portal_response(db, view="workspace", lang="zh")
+
+
+@app.get("/en", response_class=HTMLResponse)
+@app.get("/en/", response_class=HTMLResponse)
+def portal_home_en(db: Session = Depends(get_db)) -> HTMLResponse:
+    return _portal_response(db, view="landing", lang="en")
+
+
+@app.get("/en/models", response_class=HTMLResponse)
+def portal_models_en(db: Session = Depends(get_db)) -> HTMLResponse:
+    return _portal_response(db, view="models", lang="en")
+
+
+@app.get("/en/docs", response_class=HTMLResponse)
+def portal_docs_en(db: Session = Depends(get_db)) -> HTMLResponse:
+    return _portal_response(db, view="docs", lang="en")
+
+
+@app.get("/en/status", response_class=HTMLResponse)
+def portal_status_en(db: Session = Depends(get_db)) -> HTMLResponse:
+    return _portal_response(db, view="status", lang="en")
 
 
 @app.get("/admin", response_class=HTMLResponse)
 async def admin_console() -> HTMLResponse:
-    return HTMLResponse(ADMIN_HTML.read_text(encoding="utf-8"))
+    return HTMLResponse(
+        ADMIN_HTML.read_text(encoding="utf-8"),
+        headers={"X-Robots-Tag": "noindex, nofollow", "Cache-Control": "private, no-store"},
+    )
 
 
 @app.get("/robots.txt", response_class=PlainTextResponse)
 async def robots_txt() -> PlainTextResponse:
-    base = settings.public_base_url.rstrip("/")
-    return PlainTextResponse(f"User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /api/\nDisallow: /internal/\nSitemap: {base}/sitemap.xml\n")
+    from app import seo_geo
+
+    return PlainTextResponse(
+        seo_geo.build_robots_txt(settings.public_base_url),
+        headers={"Cache-Control": "public, max-age=3600"},
+    )
 
 
 @app.get("/sitemap.xml")
 async def sitemap_xml() -> Response:
-    base = settings.public_base_url.rstrip("/")
-    urls = ["/", "/models", "/docs", "/status", "/workspace"]
-    items = "".join(f"<url><loc>{base}{u}</loc><changefreq>daily</changefreq></url>" for u in urls)
-    xml = f'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{items}</urlset>'
-    return Response(content=xml, media_type="application/xml")
+    from app import seo_geo
+
+    today_iso = utcnow().strftime("%Y-%m-%d")
+    xml = seo_geo.build_sitemap_xml(settings.public_base_url, today_iso)
+    return Response(
+        content=xml,
+        media_type="application/xml",
+        headers={"Cache-Control": "public, max-age=3600"},
+    )
+
+
+@app.get("/llms.txt", response_class=PlainTextResponse)
+def llms_txt(db: Session = Depends(get_db)) -> Response:
+    from app import seo_geo
+
+    md = seo_geo.build_llms_txt(settings.public_base_url, _serialize_public_models(db), full=False)
+    return Response(
+        content=md,
+        media_type="text/markdown; charset=utf-8",
+        headers={"Cache-Control": "public, max-age=300, stale-while-revalidate=600"},
+    )
+
+
+@app.get("/llms-full.txt", response_class=PlainTextResponse)
+def llms_full_txt(db: Session = Depends(get_db)) -> Response:
+    from app import seo_geo
+
+    md = seo_geo.build_llms_txt(settings.public_base_url, _serialize_public_models(db), full=True)
+    return Response(
+        content=md,
+        media_type="text/markdown; charset=utf-8",
+        headers={"Cache-Control": "public, max-age=300, stale-while-revalidate=600"},
+    )
 
 
 @app.get("/healthz")
@@ -711,10 +865,15 @@ async def healthz() -> dict[str, Any]:
     return {"ok": True, "service": "moliply.com-relay"}
 
 
+@app.get("/readyz")
+def readyz(db: Session = Depends(get_db)) -> JSONResponse:
+    return readiness.readiness_response(db)
+
+
 @app.get("/v1/status")
 @app.get("/api/v1/public/status")
 def public_status(db: Session = Depends(get_db)) -> dict[str, Any]:
-    return status_api.build_public_status(db)
+    return status_api.build_public_status(db, model_providers={model: meta["provider"] for model, meta in _MODEL_META.items() if "provider" in meta})
 
 
 @app.get("/metrics", response_class=PlainTextResponse)
@@ -766,31 +925,13 @@ def _avatar_for_protocol(protocol: str, model_id: str) -> str:
 
 
 @app.get("/v1/pricing")
-def public_pricing(db: Session = Depends(get_db)) -> dict[str, Any]:
-    specs = pricing._load_prices(db)
+def public_pricing(response: Response, db: Session = Depends(get_db)) -> dict[str, Any]:
+    response.headers["Cache-Control"] = "public, max-age=60, stale-while-revalidate=300"
     return {
         "currency": "USD",
         "unit": "per_1m_tokens",
         "api_base": settings.public_base_url.rstrip("/"),
-        "models": [
-            {
-                "model": s.model_pattern,
-                "protocol": s.protocol,
-                "provider": _MODEL_META.get(s.model_pattern, {}).get("provider", s.protocol.title()),
-                "avatar": _MODEL_META.get(s.model_pattern, {}).get("avatar", _avatar_for_protocol(s.protocol, s.model_pattern)),
-                "context_length": _MODEL_META.get(s.model_pattern, {}).get("context", 256000),
-                "featured": bool(_MODEL_META.get(s.model_pattern, {}).get("featured", False)),
-                "rank": int(_MODEL_META.get(s.model_pattern, {}).get("rank", 99)),
-                "tags": _MODEL_META.get(s.model_pattern, {}).get("tags", []),
-                "description": _MODEL_META.get(s.model_pattern, {}).get("desc", "Zero-mutation pass-through frontier model"),
-                "description_zh": _MODEL_META.get(s.model_pattern, {}).get("desc_zh", "零畸变原生透传模型"),
-                "input_per_1m": float(s.input_per_1m * s.retail_multiplier),
-                "output_per_1m": float(s.output_per_1m * s.retail_multiplier),
-                "cache_write_per_1m": float(s.cache_write_per_1m * s.retail_multiplier),
-                "cache_read_per_1m": float(s.cache_read_per_1m * s.retail_multiplier),
-            }
-            for s in sorted(specs, key=lambda x: (_MODEL_META.get(x.model_pattern, {}).get("rank", 99), x.model_pattern))
-        ],
+        "models": _serialize_public_models(db),
     }
 
 
@@ -899,4 +1040,6 @@ async def openai_emb(request: Request, db: Session = Depends(get_db)) -> Respons
 
 @app.post("/v1beta/models/{model_and_action:path}")
 async def gemini_gen(model_and_action: str, request: Request, db: Session = Depends(get_db)) -> Response:
+    if any(char in model_and_action for char in "?#%\\") or any(part in {".", ".."} for part in model_and_action.split("/")):
+        return JSONResponse(adapters.protocol_error_response("gemini", 400, "Invalid Gemini model path", "invalid_request"), status_code=400)
     return await _proxy(request, db, protocol="gemini", path=f"/v1beta/models/{model_and_action}", model_hint=model_and_action.split(":", 1)[0], stream_hint="stream" in model_and_action.lower())

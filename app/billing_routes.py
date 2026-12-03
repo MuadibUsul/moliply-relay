@@ -15,19 +15,20 @@ import hashlib
 import hmac
 import secrets
 import time
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any
-from urllib.parse import urlencode
+from urllib.parse import parse_qsl, urlencode
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import update
+from sqlalchemy import case, select, update
 from sqlalchemy.orm import Session
 
 from app.auth_routes import require_admin, require_user
 from app.config import settings
+from app.crypto import decrypt_text, encrypt_text
 from app.database import get_db
 from app.engine import accounting
 from app.engine.state_store import state_store
@@ -43,8 +44,10 @@ from app.models import (
 
 billing_router = APIRouter(prefix="/api/v1", tags=["billing"])
 
-_SUPPORTED_METHODS = {"wechat", "alipay", "stripe_card", "usdt"}
+_EPAY_TYPES = {"wechat": "wxpay", "alipay": "alipay"}
+_SUPPORTED_METHODS = {*_EPAY_TYPES, "stripe_card", "usdt"}
 _STRIPE_TOLERANCE_SEC = 300
+_ENCRYPTED_KEY_PREFIX = "enc:"
 
 
 class CreateTopupBody(BaseModel):
@@ -86,33 +89,29 @@ def _credit_user_key(
 ) -> tuple[RelayApiKey, str]:
     """Credit an existing active/exhausted key or mint a new key if the user has none."""
     credit = Decimal(credit_usd).quantize(Decimal("0.000001"))
-    target_key: RelayApiKey | None = None
-    if target_key_id:
-        target_key = (
-            db.query(RelayApiKey)
-            .filter(
-                RelayApiKey.id == target_key_id,
-                RelayApiKey.owner_email == user_email,
-                RelayApiKey.status.in_(["ACTIVE", "EXHAUSTED"]),
+    eligible = (RelayApiKey.owner_email == user_email, RelayApiKey.status.in_(["ACTIVE", "EXHAUSTED"]))
+    candidate = (
+        select(RelayApiKey.id)
+        .where(*eligible)
+        .order_by((RelayApiKey.id == target_key_id).desc(), RelayApiKey.id)
+        .limit(1)
+    )
+    new_limit = RelayApiKey.credit_limit_usd + credit
+    while (key_id := db.scalar(candidate)) is not None:
+        credited = db.execute(
+            update(RelayApiKey)
+            .where(RelayApiKey.id == key_id, *eligible)
+            .values(
+                credit_limit_usd=new_limit,
+                status=case(
+                    (RelayApiKey.used_usd < new_limit, "ACTIVE"),
+                    else_=RelayApiKey.status,
+                ),
             )
-            .first()
+            .execution_options(synchronize_session=False)
         )
-
-    if target_key is None:
-        target_key = (
-            db.query(RelayApiKey)
-            .filter(RelayApiKey.owner_email == user_email, RelayApiKey.status.in_(["ACTIVE", "EXHAUSTED"]))
-            .order_by(RelayApiKey.id.asc())
-            .first()
-        )
-
-    if target_key is not None:
-        target_key.credit_limit_usd = Decimal(target_key.credit_limit_usd) + credit
-        if target_key.status == "EXHAUSTED" and Decimal(target_key.used_usd) < Decimal(target_key.credit_limit_usd):
-            target_key.status = "ACTIVE"
-        db.add(target_key)
-        db.flush()
-        return target_key, ""
+        if credited.rowcount == 1:
+            return db.get(RelayApiKey, key_id, populate_existing=True), ""
 
     row, plaintext = accounting.issue_relay_key(
         db,
@@ -126,7 +125,17 @@ def _credit_user_key(
 
 
 def _fulfill_order_idempotent(db: Session, order: RelayTopupOrder, *, provider_ref: str = "") -> RelayTopupOrder:
-    if order.status == "PAID":
+    values = {"status": "PAID", "paid_at": utcnow()}
+    if provider_ref:
+        values["provider_ref"] = provider_ref[:128]
+    claimed = db.execute(
+        update(RelayTopupOrder)
+        .where(RelayTopupOrder.id == order.id, RelayTopupOrder.status == "PENDING")
+        .values(**values)
+        .execution_options(synchronize_session=False)
+    )
+    if claimed.rowcount != 1:
+        db.refresh(order)
         return order
 
     key_row, plaintext = _credit_user_key(
@@ -140,19 +149,37 @@ def _fulfill_order_idempotent(db: Session, order: RelayTopupOrder, *, provider_r
     order.target_key_id = key_row.id
     order.issued_key_prefix = key_row.key_prefix
     if plaintext:
-        order.issued_key_plaintext_once = plaintext
+        order.issued_key_plaintext_once = _ENCRYPTED_KEY_PREFIX + encrypt_text(plaintext)
 
-    order.status = "PAID"
-    if provider_ref:
-        order.provider_ref = provider_ref[:128]
-    order.paid_at = utcnow()
-    db.add(order)
     db.commit()
     db.refresh(order)
     return order
 
 
-def _serialize_order(o: RelayTopupOrder, *, include_plaintext: bool = False) -> dict[str, Any]:
+def _consume_order_key(db: Session, order: RelayTopupOrder) -> str:
+    stored = order.issued_key_plaintext_once
+    if order.status != "PAID" or not stored.startswith(_ENCRYPTED_KEY_PREFIX):
+        return ""
+
+    consumed = db.execute(
+        update(RelayTopupOrder)
+        .where(
+            RelayTopupOrder.id == order.id,
+            RelayTopupOrder.status == "PAID",
+            RelayTopupOrder.issued_key_plaintext_once == stored,
+        )
+        .values(issued_key_plaintext_once="")
+        .execution_options(synchronize_session=False)
+    )
+    if consumed.rowcount != 1:
+        return ""
+
+    plaintext = decrypt_text(stored.removeprefix(_ENCRYPTED_KEY_PREFIX))
+    db.commit()
+    return plaintext
+
+
+def _serialize_order(o: RelayTopupOrder, *, plaintext_key: str = "") -> dict[str, Any]:
     return {
         "order_no": o.order_no,
         "user_email": o.user_email,
@@ -169,7 +196,7 @@ def _serialize_order(o: RelayTopupOrder, *, include_plaintext: bool = False) -> 
         "wallet_erc20_address": settings.usdt_erc20_address if o.payment_method == "usdt" else "",
         "provider_ref": o.provider_ref,
         "issued_key_prefix": o.issued_key_prefix,
-        "plaintext_key": o.issued_key_plaintext_once if (include_plaintext and o.status == "PAID") else "",
+        "plaintext_key": plaintext_key,
         "paid_at": (o.paid_at.isoformat() + "Z") if o.paid_at else None,
         "created_at": o.created_at.isoformat() + "Z",
     }
@@ -238,7 +265,7 @@ async def create_topup_order(
 
     amt_usd = Decimal(str(body.amount_usd)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     amt_cny = (amt_usd * Decimal(str(settings.usd_to_cny_rate))).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-    currency = "CNY" if method in {"wechat", "alipay"} else "USD"
+    currency = "CNY" if method in _EPAY_TYPES else "USD"
     order_no = f"TOP-{time.strftime('%Y%m%d%H%M%S')}-{secrets.token_hex(3).upper()}"
 
     if body.target_key_id is not None:
@@ -286,11 +313,10 @@ async def create_topup_order(
             provider_ref = str(sess.get("id") or "")
             gateway_mode = "live"
 
-    elif method in {"wechat", "alipay"} and settings.epay_url.strip() and settings.epay_pid.strip() and settings.epay_key.strip():
-        epay_type = "wxpay" if method == "wechat" else "alipay"
+    elif method in _EPAY_TYPES and settings.epay_url.strip() and settings.epay_pid.strip() and settings.epay_key.strip():
         params = {
             "pid": settings.epay_pid.strip(),
-            "type": epay_type,
+            "type": _EPAY_TYPES[method],
             "out_trade_no": order_no,
             "notify_url": f"{base}/api/v1/billing/webhook/epay",
             "return_url": f"{base}/workspace?topup=success&order={order_no}",
@@ -332,6 +358,7 @@ async def create_topup_order(
 @billing_router.post("/billing/redeem")
 def redeem_prepaid_code(
     body: RedeemCodeBody,
+    response: Response,
     user: RelayUser = Depends(require_user),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
@@ -357,7 +384,6 @@ def redeem_prepaid_code(
         raise HTTPException(status_code=409, detail="您的账户已兑换过该卡密/活动码，不可重复领取")
 
     # Atomic increment to prevent race double-spend on last remaining slot
-    next_status_exhausted = (row.used_count + 1) >= row.max_uses
     upd = db.execute(
         update(RelayRedeemCode)
         .where(
@@ -367,7 +393,10 @@ def redeem_prepaid_code(
         )
         .values(
             used_count=RelayRedeemCode.used_count + 1,
-            status="EXHAUSTED" if next_status_exhausted else "ACTIVE",
+            status=case(
+                (RelayRedeemCode.used_count + 1 >= RelayRedeemCode.max_uses, "EXHAUSTED"),
+                else_="ACTIVE",
+            ),
         )
     )
     if (upd.rowcount or 0) == 0:
@@ -416,11 +445,11 @@ def redeem_prepaid_code(
             status="PAID",
             provider_ref=norm_code,
             issued_key_prefix=key_row.key_prefix,
-            issued_key_plaintext_once=plaintext,
             paid_at=utcnow(),
         )
     )
     db.commit()
+    response.headers["Cache-Control"] = "no-store"
     rem = max(Decimal("0"), Decimal(key_row.credit_limit_usd) - Decimal(key_row.used_usd))
     return {
         "ok": True,
@@ -447,7 +476,12 @@ def list_my_orders(user: RelayUser = Depends(require_user), db: Session = Depend
 
 
 @billing_router.get("/billing/orders/{order_no}")
-def get_my_order(order_no: str, user: RelayUser = Depends(require_user), db: Session = Depends(get_db)) -> dict[str, Any]:
+def get_my_order(
+    order_no: str,
+    response: Response,
+    user: RelayUser = Depends(require_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
     row = (
         db.query(RelayTopupOrder)
         .filter(RelayTopupOrder.order_no == order_no, RelayTopupOrder.user_email == user.email)
@@ -455,7 +489,8 @@ def get_my_order(order_no: str, user: RelayUser = Depends(require_user), db: Ses
     )
     if row is None:
         raise HTTPException(status_code=404, detail="订单不存在")
-    return _serialize_order(row, include_plaintext=True)
+    response.headers["Cache-Control"] = "no-store"
+    return _serialize_order(row, plaintext_key=_consume_order_key(db, row))
 
 
 @billing_router.post("/billing/orders/{order_no}/cancel")
@@ -467,12 +502,16 @@ def cancel_my_order(order_no: str, user: RelayUser = Depends(require_user), db: 
     )
     if row is None:
         raise HTTPException(status_code=404, detail="订单不存在")
-    if row.status != "PENDING":
+    changed = db.execute(
+        update(RelayTopupOrder)
+        .where(RelayTopupOrder.id == row.id, RelayTopupOrder.status == "PENDING")
+        .values(status="CANCELLED")
+        .execution_options(synchronize_session=False)
+    )
+    if changed.rowcount != 1:
         raise HTTPException(status_code=400, detail="仅待支付订单可取消")
-    row.status = "CANCELLED"
-    db.add(row)
     db.commit()
-    return {"order_no": row.order_no, "status": row.status}
+    return {"order_no": order_no, "status": "CANCELLED"}
 
 
 @billing_router.post("/billing/webhook/stripe")
@@ -495,14 +534,25 @@ async def stripe_webhook(request: Request, db: Session = Depends(get_db)) -> dic
         raise HTTPException(status_code=400, detail="Invalid Stripe signature")
 
     payload = await request.json()
-    if payload.get("type") == "checkout.session.completed":
+    if payload.get("type") in {"checkout.session.completed", "checkout.session.async_payment_succeeded"}:
         obj = payload.get("data", {}).get("object", {})
-        if obj.get("payment_status") not in {None, "paid"}:
+        if obj.get("payment_status") != "paid":
             return {"received": True, "ignored": "unpaid"}
         order_no = str((obj.get("metadata") or {}).get("order_no") or obj.get("client_reference_id") or "")
         order = db.query(RelayTopupOrder).filter(RelayTopupOrder.order_no == order_no).first()
-        if order is not None and order.status == "PENDING":
-            _fulfill_order_idempotent(db, order, provider_ref=str(obj.get("id") or ""))
+        if (
+            order is not None
+            and order.status == "PENDING"
+            and order.payment_method == "stripe_card"
+            and order.gateway_mode == "live"
+            and order.provider_ref
+            and obj.get("id") == order.provider_ref
+            and order.currency == "USD"
+            and obj.get("currency") == "usd"
+            and type(obj.get("amount_total")) is int
+            and obj["amount_total"] == order.amount_usd * 100
+        ):
+            _fulfill_order_idempotent(db, order)
     return {"received": True}
 
 
@@ -514,8 +564,16 @@ async def epay_webhook(request: Request, db: Session = Depends(get_db)) -> Plain
 
     params = dict(request.query_params)
     if request.method == "POST":
-        form = await request.form()
-        params.update({k: str(v) for k, v in form.items()})
+        content_type = request.headers.get("content-type", "").partition(";")[0].strip().lower()
+        if content_type != "application/x-www-form-urlencoded":
+            return PlainTextResponse("fail", status_code=415)
+        raw_form = await request.body()
+        if len(raw_form) > 8192:
+            return PlainTextResponse("fail", status_code=413)
+        try:
+            params.update(parse_qsl(raw_form.decode("utf-8"), keep_blank_values=True, errors="strict", max_num_fields=64))
+        except ValueError:
+            return PlainTextResponse("fail", status_code=400)
 
     sig = str(params.get("sign") or "")
     expected = _epay_sign(params, epay_secret)
@@ -529,11 +587,14 @@ async def epay_webhook(request: Request, db: Session = Depends(get_db)) -> Plain
         order_no = str(params.get("out_trade_no") or "")
         order = db.query(RelayTopupOrder).filter(RelayTopupOrder.order_no == order_no).first()
         if order is not None and order.status == "PENDING":
-            try:
-                paid_cny = Decimal(str(params.get("money") or "0"))
-            except Exception:  # noqa: BLE001
+            expected_type = _EPAY_TYPES.get(order.payment_method)
+            if not expected_type or order.currency != "CNY" or params.get("type") not in {None, "", expected_type}:
                 return PlainTextResponse("fail", status_code=400)
-            if abs(paid_cny - Decimal(order.amount_cny)) > Decimal("0.02"):
+            try:
+                paid_cny = Decimal(params.get("money") or "")
+            except InvalidOperation:
+                return PlainTextResponse("fail", status_code=400)
+            if not paid_cny.is_finite() or paid_cny != order.amount_cny:
                 return PlainTextResponse("fail", status_code=400)
             _fulfill_order_idempotent(db, order, provider_ref=str(params.get("trade_no") or ""))
     return PlainTextResponse("success")
@@ -564,8 +625,10 @@ def admin_mark_order_paid(
     order = db.query(RelayTopupOrder).filter(RelayTopupOrder.order_no == order_no).first()
     if order is None:
         raise HTTPException(status_code=404, detail="Order not found")
-    fulfilled = _fulfill_order_idempotent(db, order, provider_ref="admin_confirmed")
-    return _serialize_order(fulfilled, include_plaintext=True)
+    fulfilled = _fulfill_order_idempotent(db, order, provider_ref="" if order.provider_ref else "admin_confirmed")
+    if fulfilled.status != "PAID":
+        raise HTTPException(status_code=400, detail="Only pending orders can be marked paid")
+    return _serialize_order(fulfilled)
 
 
 @billing_router.get("/admin/billing/redeem-codes")

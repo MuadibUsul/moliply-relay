@@ -3,25 +3,25 @@
 Key invariants:
 - Plaintext keys (`sk-moliply-...`) are returned exactly once at issuance and
   never stored in the database; only SHA-256 hashes are persisted.
-- Credit deductions AND settlements use single-statement atomic SQL `UPDATE`
-  expressions so concurrent SSE streams can never overdraft or lose updates.
-- Every reservation is protected by an idempotent `req_id` settlement lock and
-  expiring Redis/memory lease so mid-stream disconnects or worker crashes never
-  double-charge or strand `reserved_usd`.
+- Balance changes use atomic SQL increments.
+- A durable reservation is consumed in the same transaction as settlement and
+  its usage record. Expiry allows recovery after a worker stops.
 """
 
 from __future__ import annotations
 
 import hashlib
 import secrets
-from datetime import timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal
 
-from sqlalchemy import case, update
+from sqlalchemy import case, delete, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.engine.state_store import state_store
-from app.models import RelayApiKey, RelayGroup, RelayUser, utcnow
+from app.models import RelayApiKey, RelayCreditReservation, RelayGroup, RelayUsageLog, RelayUser, utcnow
 
 KEY_PREFIX = "sk-moliply-"
 DEFAULT_RESERVE_USD = Decimal("0.050000")
@@ -124,9 +124,9 @@ def reserve_credit(
     key_id: int,
     estimate_usd: Decimal = DEFAULT_RESERVE_USD,
     *,
-    req_id: str = "",
+    req_id: str,
 ) -> bool:
-    """Atomically reserve estimated credit before dispatching an upstream request."""
+    """Reserve estimated credit and persist its lease in one transaction."""
     est = max(Decimal("0.000001"), Decimal(estimate_usd)).quantize(Decimal("0.000001"))
     stmt = (
         update(RelayApiKey)
@@ -141,30 +141,55 @@ def reserve_credit(
         )
     )
     res = db.execute(stmt)
+    if not res.rowcount:
+        db.rollback()
+        return False
+
+    db.add(RelayCreditReservation(
+        request_id=req_id, api_key_id=key_id, reserved_usd=est, expires_at=_reservation_deadline(),
+    ))
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        duplicate = db.get(RelayCreditReservation, req_id) is not None
+        db.rollback()
+        if not duplicate:
+            raise
+        return False
+    return True
+
+
+def _reservation_deadline() -> datetime:
+    return utcnow() + timedelta(seconds=max(600, settings.stream_read_timeout_sec + 120))
+
+
+def renew_credit_reservation(db: Session, req_id: str) -> None:
+    db.execute(
+        update(RelayCreditReservation).where(RelayCreditReservation.request_id == req_id)
+        .values(expires_at=_reservation_deadline())
+    )
     db.commit()
-    ok = (res.rowcount or 0) > 0
-    if ok and req_id:
-        state_store.register_lease(req_id, key_id=key_id, reserved_usd=est)
-    return ok
 
 
 def settle_credit(
     db: Session,
     key_id: int,
     *,
-    reserved_usd: Decimal,
     actual_cost_usd: Decimal,
-    req_id: str = "",
+    req_id: str,
+    usage_log: RelayUsageLog | None = None,
 ) -> bool:
-    """Release reserved credit and add actual usage in a SINGLE atomic SQL UPDATE.
-
-    Protected by `req_id` idempotency so concurrent or aborted streams can never
-    double-settle or overwrite each other's `used_usd` / `reserved_usd`.
-    """
-    if req_id and not state_store.claim_settlement_once(req_id):
+    """Consume the hold, debit actual usage, and write its usage record atomically."""
+    rel = db.execute(
+        delete(RelayCreditReservation)
+        .where(RelayCreditReservation.request_id == req_id, RelayCreditReservation.api_key_id == key_id)
+        .returning(RelayCreditReservation.reserved_usd)
+    ).scalar_one_or_none()
+    if rel is None:
+        db.rollback()
         return False
 
-    rel = max(Decimal("0"), Decimal(reserved_usd)).quantize(Decimal("0.000001"))
     cost = max(Decimal("0"), Decimal(actual_cost_usd)).quantize(Decimal("0.000001"))
     now = utcnow()
 
@@ -192,21 +217,41 @@ def settle_credit(
         )
     )
     db.execute(stmt)
+    if usage_log is not None:
+        usage_log.cost_usd = cost
+        db.add(usage_log)
     db.commit()
     return True
 
 
-def release_orphan_reservation(db: Session, key_id: int, reserved_usd: Decimal) -> None:
-    """Safely release stranded `reserved_usd` from an expired/crashed stream lease."""
-    rel = max(Decimal("0"), Decimal(reserved_usd)).quantize(Decimal("0.000001"))
-    if rel <= 0:
-        return
+def reap_expired_reservations(db: Session, *, now: datetime | None = None) -> int:
+    deadline = now or utcnow()
+    expired = (
+        select(RelayCreditReservation.request_id)
+        .where(RelayCreditReservation.expires_at <= deadline)
+        .order_by(RelayCreditReservation.expires_at, RelayCreditReservation.request_id)
+        .limit(500)
+    )
+    rows = db.execute(
+        delete(RelayCreditReservation)
+        .where(RelayCreditReservation.expires_at <= deadline, RelayCreditReservation.request_id.in_(expired))
+        .returning(RelayCreditReservation.api_key_id, RelayCreditReservation.reserved_usd)
+    ).all()
+    totals: dict[int, Decimal] = {}
+    for key_id, amount in rows:
+        totals[key_id] = totals.get(key_id, Decimal("0")) + amount
+    for key_id, amount in sorted(totals.items()):
+        _release_reserved_balance(db, key_id, amount)
+    db.commit()
+    return len(rows)
+
+
+def _release_reserved_balance(db: Session, key_id: int, rel: Decimal) -> None:
     new_reserved_expr = case(
         (RelayApiKey.reserved_usd >= rel, RelayApiKey.reserved_usd - rel),
         else_=Decimal("0"),
     )
     db.execute(update(RelayApiKey).where(RelayApiKey.id == key_id).values(reserved_usd=new_reserved_expr))
-    db.commit()
 
 
 def topup_key(db: Session, key_id: int, add_usd: Decimal | float | str) -> RelayApiKey | None:

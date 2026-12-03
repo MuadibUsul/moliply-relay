@@ -1,35 +1,33 @@
-"""Module 4: Lightweight, sanitized, read-only public health status API.
-
-Designed for direct integration with Uptime Kuma (`$.overall_status == "operational"`)
-and public status pages. Cached in-memory for 15 seconds and strictly stripped of
-internal channel names, upstream URLs, credentials, and financial figures.
-"""
+"""Read-only status for the default pool and models in the public catalog."""
 
 from __future__ import annotations
 
 import time
-from datetime import timedelta
+from collections import defaultdict
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy.orm import Session
+from sqlalchemy import func, tuple_
+from sqlalchemy.orm import Session, load_only
 
-from app.models import RelayChannel, RelayUsageLog, utcnow
+from app.engine import pricing
+from app.engine.router import _channel_allows_group, _channel_allows_path, _model_supported
+from app.models import RelayChannel, RelayGroup, RelayUsageLog, utcnow
 
 _STATUS_CACHE_TTL = 15.0
 _cached_at = 0.0
 _cached_payload: dict[str, Any] | None = None
 
-CORE_MONITORED_MODELS: tuple[tuple[str, str, str], ...] = (
-    ("claude-opus-5-5", "Anthropic", "anthropic"),
-    ("claude-sonnet-5-5", "Anthropic", "anthropic"),
-    ("claude-haiku-5-5", "Anthropic", "anthropic"),
-    ("gpt-6.2-astra", "OpenAI", "openai"),
-    ("gpt-6.2-sol", "OpenAI", "openai"),
-    ("gemini-4-carbon", "Google", "gemini"),
-    ("gemini-3.8-flash", "Google", "gemini"),
-    ("deepseek-v4-pro", "DeepSeek", "openai"),
-    ("grok-4.7", "xAI", "openai"),
-)
+_PROTOCOLS = ("anthropic", "openai", "gemini")
+
+
+@dataclass
+class _Observations:
+    total: int = 0
+    successes: int = 0
+    ttfts: list[int] = field(default_factory=list)
 
 
 def invalidate_status_cache() -> None:
@@ -38,107 +36,133 @@ def invalidate_status_cache() -> None:
     _cached_payload = None
 
 
-def _percentile(sorted_vals: list[int], pct: float) -> int:
-    if not sorted_vals:
-        return 0
-    idx = min(len(sorted_vals) - 1, max(0, int(round((pct / 100.0) * (len(sorted_vals) - 1)))))
-    return int(sorted_vals[idx])
+def _model_paths(protocol: str, model: str) -> tuple[str, ...]:
+    if protocol == "anthropic":
+        return ("/v1/messages",)
+    if protocol == "gemini":
+        return tuple(f"/v1beta/models/{model}:{action}" for action in ("generateContent", "streamGenerateContent"))
+    if model.startswith("text-embedding-"):
+        return ("/v1/embeddings",)
+    return ("/v1/chat/completions", "/v1/responses")
 
 
-def build_public_status(db: Session, *, force_refresh: bool = False) -> dict[str, Any]:
+def _availability(successes: int, total: int) -> float | None:
+    return round(100.0 * successes / total, 2) if total else None
+
+
+def _model_status(channels: list[RelayChannel], stats: _Observations, now: datetime) -> str:
+    if not channels:
+        return "unconfigured"
+    if stats.total >= 5 and stats.successes / stats.total < 0.7:
+        return "outage"
+    if not any(ch.status == "ACTIVE" for ch in channels):
+        can_probe = any(ch.status == "CIRCUIT_OPEN" and (ch.cooldown_until is None or ch.cooldown_until <= now) for ch in channels)
+        return "degraded" if can_probe else "outage"
+    if not stats.total:
+        return "no_data"
+    return "degraded" if stats.successes / stats.total < 0.95 else "operational"
+
+
+def _rollup(statuses: list[str]) -> str:
+    configured = set(statuses) - {"unconfigured"}
+    if not configured:
+        return "unconfigured"
+    if configured == {"outage"}:
+        return "outage"
+    if configured & {"outage", "degraded"}:
+        return "degraded"
+    return "operational" if "operational" in configured else "no_data"
+
+
+def _load_observations(
+    db: Session, routes: Mapping[tuple[str, str], list[RelayChannel]], since: datetime,
+) -> dict[tuple[str, str], _Observations]:
+    stats: defaultdict[tuple[str, str], _Observations] = defaultdict(_Observations)
+    channel_ids = {key: {ch.id for ch in channels} for key, channels in routes.items() if channels}
+    if not channel_ids:
+        return stats
+
+    log = RelayUsageLog
+    model = func.lower(func.trim(log.model))
+    rows = db.query(log.protocol, model, log.channel_id, log.status_code, log.ttft_ms, log.error_code, log.billing_source).filter(
+        log.created_at >= since,
+        log.group_slug == "default",
+        log.billing_source != "user_byok",
+        tuple_(log.protocol, model).in_(list(channel_ids)),
+    ).yield_per(1000)
+    for protocol, model_id, channel_id, code, ttft, error, source in rows:
+        key = (protocol, model_id)
+        if channel_id not in channel_ids[key] and not (channel_id is None and error == "upstream_error"):
+            continue
+        observed = stats[key]
+        observed.total += 1
+        if 200 <= code < 300 and not error and source != "stream_abort_estimated":
+            observed.successes += 1
+            if ttft > 0:
+                observed.ttfts.append(ttft)
+    return stats
+
+
+def build_public_status(
+    db: Session, *, force_refresh: bool = False, model_providers: Mapping[str, str] | None = None,
+) -> dict[str, Any]:
     global _cached_at, _cached_payload
     now_mono = time.monotonic()
-    if not force_refresh and _cached_payload is not None and (now_mono - _cached_at) < _STATUS_CACHE_TTL:
+    if not force_refresh and _cached_payload is not None and now_mono - _cached_at < _STATUS_CACHE_TTL:
         return _cached_payload
 
-    now_dt = utcnow()
-    since_24h = now_dt - timedelta(hours=24)
+    now = utcnow()
+    default_group = db.get(RelayGroup, "default")
+    groups = ["default"]
+    if default_group and default_group.fallback_group:
+        groups.append(default_group.fallback_group)
+    channels_by_protocol: defaultdict[str, list[RelayChannel]] = defaultdict(list)
+    channels = db.query(RelayChannel).options(load_only(
+        RelayChannel.protocol, RelayChannel.models_json, RelayChannel.request_paths_json,
+        RelayChannel.group_slug, RelayChannel.allowed_groups_json, RelayChannel.status, RelayChannel.cooldown_until,
+    )).all()
+    for ch in channels:
+        if any(_channel_allows_group(ch, group) for group in groups):
+            channels_by_protocol[ch.protocol].append(ch)
 
-    channels = db.query(RelayChannel.protocol, RelayChannel.status).all()
-    active_by_proto: dict[str, int] = {"anthropic": 0, "openai": 0, "gemini": 0}
-    total_by_proto: dict[str, int] = {"anthropic": 0, "openai": 0, "gemini": 0}
-    for proto, st in channels:
-        total_by_proto[proto] = total_by_proto.get(proto, 0) + 1
-        if st == "ACTIVE":
-            active_by_proto[proto] = active_by_proto.get(proto, 0) + 1
+    # Pricing exposes the explicit public IDs. Channel patterns and remapped IDs can be private.
+    routes: dict[tuple[str, str], list[RelayChannel]] = {}
+    for spec in pricing._load_prices(db):
+        model, protocol = spec.model_pattern, spec.protocol
+        if protocol in _PROTOCOLS and "*" not in model:
+            paths = _model_paths(protocol, model)
+            routes[(protocol, model)] = [
+                ch for ch in channels_by_protocol[protocol]
+                if _model_supported(ch, model) and any(_channel_allows_path(ch, path) for path in paths)
+            ]
 
-    logs = (
-        db.query(RelayUsageLog.model, RelayUsageLog.protocol, RelayUsageLog.status_code, RelayUsageLog.ttft_ms)
-        .filter(RelayUsageLog.created_at >= since_24h)
-        .limit(10000)
-        .all()
-    )
-
-    stats_by_model: dict[str, dict[str, Any]] = {}
-    total_reqs = 0
-    total_ok = 0
-
-    for model, proto, sc, ttft in logs:
-        m = (model or "").strip().lower()
-        bucket = stats_by_model.setdefault(m, {"total": 0, "ok": 0, "ttfts": []})
-        bucket["total"] += 1
-        total_reqs += 1
-        if int(sc or 200) < 500 and int(sc or 200) != 429:
-            bucket["ok"] += 1
-            total_ok += 1
-            if ttft and int(ttft) > 0:
-                bucket["ttfts"].append(int(ttft))
-
+    stats = _load_observations(db, routes, now - timedelta(hours=24))
     model_entries: list[dict[str, Any]] = []
-    degraded_models = 0
-    for m_id, provider, proto in CORE_MONITORED_MODELS:
-        b = stats_by_model.get(m_id, {"total": 0, "ok": 0, "ttfts": []})
-        tot = b["total"]
-        ttfts = sorted(b["ttfts"])
-        avail_pct = round((b["ok"] / tot) * 100.0, 2) if tot > 0 else 100.0
-        avg_ttft = int(sum(ttfts) / len(ttfts)) if ttfts else 0
-        p95_ttft = _percentile(ttfts, 95.0) if ttfts else 0
+    statuses: defaultdict[str, list[str]] = defaultdict(list)
+    providers = model_providers or {}
+    for (protocol, model), channels in sorted(routes.items()):
+        observed = stats.get((protocol, model), _Observations())
+        ttfts = sorted(observed.ttfts)
+        status = _model_status(channels, observed, now)
+        statuses[protocol].append(status)
+        model_entries.append({
+            "model": model,
+            "provider": providers.get(model),
+            "protocol": protocol,
+            "status": status,
+            "availability_24h_pct": _availability(observed.successes, observed.total),
+            "avg_ttft_ms": sum(ttfts) // len(ttfts) if ttfts else None,
+            "p95_ttft_ms": ttfts[round(0.95 * (len(ttfts) - 1))] if ttfts else None,
+            "requests_24h": observed.total,
+        })
 
-        proto_has_cfg = total_by_proto.get(proto, 0) > 0
-        proto_healthy = (active_by_proto.get(proto, 0) > 0) or (not proto_has_cfg)
-
-        if not proto_healthy or (tot >= 5 and avail_pct < 70.0):
-            m_status = "outage"
-            degraded_models += 1
-        elif tot >= 3 and avail_pct < 95.0:
-            m_status = "degraded"
-            degraded_models += 1
-        else:
-            m_status = "operational"
-
-        model_entries.append(
-            {
-                "model": m_id,
-                "provider": provider,
-                "protocol": proto,
-                "status": m_status,
-                "availability_24h_pct": avail_pct,
-                "avg_ttft_ms": avg_ttft,
-                "p95_ttft_ms": p95_ttft,
-                "requests_24h": tot,
-            }
-        )
-
-    uptime_24h = round((total_ok / total_reqs) * 100.0, 2) if total_reqs > 0 else 100.0
-    total_cfg = sum(total_by_proto.values())
-    total_act = sum(active_by_proto.values())
-
-    if total_cfg > 0 and total_act == 0:
-        overall = "outage"
-    elif degraded_models > 0 or (total_reqs >= 10 and uptime_24h < 95.0):
-        overall = "degraded"
-    else:
-        overall = "operational"
-
+    protocol_statuses = {protocol: _rollup(statuses[protocol]) for protocol in _PROTOCOLS}
     payload = {
         "service": "MOLIPLY AI API Gateway",
-        "overall_status": overall,
-        "uptime_24h_pct": uptime_24h,
-        "updated_at": now_dt.isoformat() + "Z",
-        "protocols": {
-            p: ("operational" if (active_by_proto.get(p, 0) > 0 or total_by_proto.get(p, 0) == 0) else "degraded")
-            for p in ("anthropic", "openai", "gemini")
-        },
+        "overall_status": _rollup(list(protocol_statuses.values())),
+        "uptime_24h_pct": _availability(sum(o.successes for o in stats.values()), sum(o.total for o in stats.values())),
+        "updated_at": now.isoformat() + "Z",
+        "protocols": protocol_statuses,
         "models": model_entries,
     }
     _cached_payload = payload

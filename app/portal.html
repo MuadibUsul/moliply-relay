@@ -866,7 +866,7 @@
             <span class="pill-tag label-mono" id="hero-api-host-pill" style="font-size:11px;color:var(--ink)">api.moliply.com</span>
           </div>
           <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-            <button class="label-mono" id="live-gateway-pill" onclick="switchView('status')" style="color:var(--ok-green);cursor:pointer">● GATEWAY OPERATIONAL</button>
+            <button class="label-mono" id="live-gateway-pill" onclick="switchView('status')" style="color:var(--ink-3);cursor:pointer">● GATEWAY STATUS</button>
             <button class="menu-pill" style="padding:5px 12px;font-size:12.5px" onclick="replayHeroMeters()" id="demo-replay-btn">↻ 重播</button>
           </div>
         </div>
@@ -1090,7 +1090,7 @@
       <div class="ft-watermark">MOLIPLY</div>
       <div class="ft-bottom label-mono" style="color:#6D9BB8">
         <span>© 2026 MOSIKEN LLC · MOLIPLY · ZERO-CONTENT LOGGING PRIVACY</span>
-        <span id="ft-status-dot" style="color:#34D399;cursor:pointer" onclick="switchView('status')">● ALL PROTOCOLS OPERATIONAL</span>
+        <span id="ft-status-dot" style="cursor:pointer" onclick="switchView('status')">● GATEWAY STATUS</span>
       </div>
     </footer>
   </main>
@@ -1149,7 +1149,7 @@
       <div>
         <div class="label-mono" id="st-kicker" style="margin-bottom:8px">LIVE TELEMETRY · REAL-TIME HEALTH</div>
         <h1 class="section-title" id="st-title">网关实时服务状态</h1>
-        <p style="font-size:15.5px;opacity:.84;margin-top:8px;max-width:62ch" id="st-sub">以下数据 100% 实时聚合自网关真实调用探针与上游健康巡检状态，每 15 秒自动刷新。</p>
+        <p style="font-size:15.5px;opacity:.84;margin-top:8px;max-width:62ch" id="st-sub">查看默认通道池的模型路由和过去 24 小时的请求结果。</p>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         <button class="menu-pill" onclick="loadPublicStatus(true)">↻ <span id="st-refresh">立即刷新</span></button>
@@ -1664,10 +1664,10 @@
   <script>
     const STATE = {
       theme: localStorage.getItem('moli_theme') || 'light',
-      lang: localStorage.getItem('moli_lang') || ((navigator.language || '').toLowerCase().startsWith('zh') ? 'zh' : 'en'),
+      lang: window.__MOLIPLY_INIT_LANG__ || localStorage.getItem('moli_lang') || ((navigator.language || '').toLowerCase().startsWith('zh') ? 'zh' : 'en'),
       token: localStorage.getItem('moli_jwt') || '',
       email: localStorage.getItem('moli_email') || '',
-      view: 'landing',
+      view: window.__MOLIPLY_INIT_VIEW__ || 'landing',
       wsTab: 'activity',
       heroTab: 'overview',
       plazaProvider: 'all',
@@ -1689,6 +1689,7 @@
       checkoutMethod: 'wechat',
       activeOrderNo: '',
       orderPollTimer: null,
+      orderPolls: new Set(),
       transferMode: 'split',
       pgHistory: [],
       pgAbortCtrl: null,
@@ -2096,6 +2097,20 @@
       if (s) copyText(s.code, STATE.lang === 'zh' ? '已复制代码示例' : 'Copied code snippet');
     }
 
+    function publicStatusLabel(status, zh) {
+      return ({
+        operational: zh ? '正常在线' : 'Operational',
+        degraded: zh ? '降级波动' : 'Degraded',
+        outage: zh ? '中断' : 'Outage',
+        unconfigured: zh ? '未配置' : 'Unconfigured',
+        no_data: zh ? '暂无近期数据' : 'No recent data',
+      })[status] || (zh ? '暂无近期数据' : 'No recent data');
+    }
+
+    function formatStatusPercentage(value) {
+      return Number.isFinite(value) ? value.toFixed(2) + '%' : '—';
+    }
+
     async function loadPublicStatus(forceToast) {
       try {
         const res = await fetch('/v1/status');
@@ -2103,21 +2118,22 @@
         const st = await res.json();
         STATE.publicStatus = st;
         const zh = STATE.lang === 'zh';
-        const isOk = st.overall_status === 'operational';
-        const isDeg = st.overall_status === 'degraded';
-        const statusTxt = isOk
-          ? (zh ? `● 网关运行正常 · 24h 可用率 ${st.uptime_24h_pct}%` : `● OPERATIONAL · ${st.uptime_24h_pct}% UPTIME`)
-          : (isDeg ? (zh ? `● 部分通道波动 · ${st.uptime_24h_pct}%` : `● DEGRADED · ${st.uptime_24h_pct}%`) : (zh ? '● 上游通道维护中' : '● OUTAGE'));
+        const label = publicStatusLabel(st.overall_status, zh);
+        const rate = Number.isFinite(st.uptime_24h_pct) ? ` · ${formatStatusPercentage(st.uptime_24h_pct)}` : '';
+        const statusTxt = '● ' + (zh ? label : label.toUpperCase()) + rate;
+        const colors = { operational: 'var(--ok-green)', degraded: 'var(--warn-amber)', outage: 'var(--danger)' };
+        const statusColor = colors[st.overall_status] || 'var(--ink-3)';
 
         const heroPill = document.getElementById('live-gateway-pill');
         if (heroPill) {
           heroPill.textContent = statusTxt;
-          heroPill.style.color = isOk ? 'var(--ok-green)' : (isDeg ? 'var(--warn-amber)' : 'var(--danger)');
+          heroPill.style.color = statusColor;
         }
         const ftDot = document.getElementById('ft-status-dot');
         if (ftDot) {
           ftDot.textContent = statusTxt;
-          ftDot.style.color = isOk ? '#34D399' : (isDeg ? '#FBBF24' : '#FB7185');
+          const footerColors = { operational: '#34D399', degraded: '#FBBF24', outage: '#FB7185' };
+          ftDot.style.color = footerColors[st.overall_status] || 'inherit';
         }
         renderStatusCards('public-status-box', st);
         renderStatusCards('ws-obs-status-box', st);
@@ -2130,29 +2146,28 @@
       if (!box || !st) return;
       const zh = STATE.lang === 'zh';
       const protos = st.protocols || {};
-      const badgeFor = s => s === 'operational'
-        ? `<span class="badge-ok">● ${zh ? '正常在线' : 'Operational'}</span>`
-        : (s === 'degraded' ? `<span class="badge-warn">● ${zh ? '降级波动' : 'Degraded'}</span>` : `<span class="badge-err">● ${zh ? '中断' : 'Outage'}</span>`);
+      const badgeClasses = { operational: 'badge-ok', degraded: 'badge-warn', outage: 'badge-err' };
+      const badgeFor = status => `<span class="${badgeClasses[status] || 'label-mono'}">● ${publicStatusLabel(status, zh)}</span>`;
 
       box.innerHTML = `
         <div class="ws-kpi-5" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr));margin-bottom:16px">
           <div class="ws-kpi"><span class="label-mono">${zh ? '网关总体状态' : 'OVERALL STATUS'}</span><div style="margin-top:8px">${badgeFor(st.overall_status)}</div><span class="label-mono" style="display:block;margin-top:8px">${zh ? '更新时间 ' : 'UPDATED '}${esc((st.updated_at || '').slice(11, 19))} UTC</span></div>
-          <div class="ws-kpi"><span class="label-mono">24H SLA UPTIME</span><b>${Number(st.uptime_24h_pct || 100).toFixed(2)}%</b><span class="label-mono">${zh ? '真实请求成功率' : 'LIVE SUCCESS RATE'}</span></div>
-          <div class="ws-kpi"><span class="label-mono">ANTHROPIC /V1/MESSAGES</span><div style="margin-top:8px">${badgeFor(protos.anthropic || 'operational')}</div></div>
-          <div class="ws-kpi"><span class="label-mono">OPENAI /V1/RESPONSES</span><div style="margin-top:8px">${badgeFor(protos.openai || 'operational')}</div></div>
-          <div class="ws-kpi"><span class="label-mono">GEMINI /V1BETA</span><div style="margin-top:8px">${badgeFor(protos.gemini || 'operational')}</div></div>
+          <div class="ws-kpi"><span class="label-mono">${zh ? '24 小时请求成功率' : '24H SUCCESS RATE'}</span><b>${formatStatusPercentage(st.uptime_24h_pct)}</b><span class="label-mono">${zh ? '默认通道池请求' : 'DEFAULT POOL REQUESTS'}</span></div>
+          <div class="ws-kpi"><span class="label-mono">ANTHROPIC</span><div style="margin-top:8px">${badgeFor(protos.anthropic)}</div></div>
+          <div class="ws-kpi"><span class="label-mono">OPENAI-COMPATIBLE</span><div style="margin-top:8px">${badgeFor(protos.openai)}</div></div>
+          <div class="ws-kpi"><span class="label-mono">GEMINI</span><div style="margin-top:8px">${badgeFor(protos.gemini)}</div></div>
         </div>
         <div class="panel-card" style="overflow-x:auto">
-          <strong style="display:block;margin-bottom:12px">${zh ? '核心监控模型 24 小时真实探针表现' : 'Core Monitored Models (24h Live Telemetry)'}</strong>
+          <strong style="display:block;margin-bottom:12px">${zh ? '模型状态（过去 24 小时）' : 'Model Status (Past 24 Hours)'}</strong>
           <table class="solais-table">
             <thead><tr><th>${zh ? '模型' : 'Model'}</th><th>${zh ? '厂商 / 协议' : 'Provider'}</th><th>${zh ? '24h 请求量' : '24h Reqs'}</th><th>${zh ? '24h 可用率' : 'Availability'}</th><th>${zh ? '平均 TTFT' : 'Avg TTFT'}</th><th>P95 TTFT</th><th>${zh ? '状态' : 'Status'}</th></tr></thead>
             <tbody>
               ${(st.models || []).map(m => `
                 <tr>
                   <td style="font-family:var(--mono);font-weight:500">${esc(m.model)}</td>
-                  <td class="label-mono">${esc(m.provider)} · ${esc(m.protocol)}</td>
+                  <td class="label-mono">${m.provider ? esc(m.provider) + ' · ' : ''}${esc(m.protocol)}</td>
                   <td class="label-mono">${Number(m.requests_24h || 0)}</td>
-                  <td class="label-mono">${Number(m.availability_24h_pct || 100).toFixed(2)}%</td>
+                  <td class="label-mono">${formatStatusPercentage(m.availability_24h_pct)}</td>
                   <td class="label-mono">${m.avg_ttft_ms ? m.avg_ttft_ms + ' ms' : '—'}</td>
                   <td class="label-mono">${m.p95_ttft_ms ? m.p95_ttft_ms + ' ms' : '—'}</td>
                   <td>${badgeFor(m.status)}</td>
@@ -2245,7 +2260,7 @@
         'doc-sub': ['MOLIPLY 原生兼容 Anthropic、OpenAI 与 Google Gemini 官方协议端点，完整保留 Prompt Caching、Extended Thinking 与流式 Tool Use。', 'Drop-in native endpoints for Anthropic, OpenAI, and Google Gemini preserving Prompt Caching, Extended Thinking, and streaming tool calls.'],
         'doc-back': ['← 返回首页', '← Home'], 'doc-get-key': ['签发 API Key', 'Get API key'],
         'st-title': ['网关实时服务状态', 'Live Gateway Service Status'],
-        'st-sub': ['以下数据 100% 实时聚合自网关真实调用探针与上游健康巡检状态。', '100% live availability and TTFT metrics aggregated from active gateway probes.'],
+        'st-sub': ['查看默认通道池的模型路由和过去 24 小时的请求结果。', 'Model routes and request outcomes for the default pool over the past 24 hours.'],
         'st-refresh': ['立即刷新', 'Refresh'], 'st-go-ws': ['进入控制台 →', 'Open Workspace →'],
         'qa-title': ['每一次请求，清晰可溯', 'Inspect every routing hop'],
         'qa-sub': ['点击下方典型业务场景，了解 MOLIPLY 网关如何执行零畸变协议透传、黏性缓存亲和与跨池自动容灾。', 'Explore how MOLIPLY executes zero-mutation pass-through, prefix-sticky caching, and multi-hop failover.'],
@@ -2352,8 +2367,15 @@
       document.getElementById('mega-drawer').classList.add('hidden');
       window.scrollTo({ top: 0, behavior: 'instant' });
 
-      const pathMap = { landing: '/', models: '/models', docs: '/docs', status: '/status', workspace: '/workspace' };
-      const targetPath = pathMap[v] || '/';
+      const isEnPrefix = location.pathname === '/en' || location.pathname.startsWith('/en/');
+      const pathMap = {
+        landing: isEnPrefix ? '/en' : '/',
+        models: isEnPrefix ? '/en/models' : '/models',
+        docs: isEnPrefix ? '/en/docs' : '/docs',
+        status: isEnPrefix ? '/en/status' : '/status',
+        workspace: '/workspace'
+      };
+      const targetPath = pathMap[v] || (isEnPrefix ? '/en' : '/');
       if (!skipPush && location.pathname !== targetPath) {
         try { history.pushState({ view: v }, '', targetPath); } catch {}
       }
@@ -2364,7 +2386,7 @@
     }
 
     window.addEventListener('popstate', () => {
-      const p = location.pathname;
+      const p = location.pathname.replace(/^\/en(?=\/|$)/, '') || '/';
       if (p.startsWith('/workspace')) switchView('workspace', true);
       else if (p.startsWith('/models')) switchView('models', true);
       else if (p.startsWith('/docs')) switchView('docs', true);
@@ -3283,6 +3305,10 @@
       STATE.token = ''; STATE.email = '';
       localStorage.removeItem('moli_jwt'); localStorage.removeItem('moli_email');
       sessionStorage.removeItem('moli_pg_key');
+      closeCheckoutModal();
+      const orderAction = document.getElementById('co-ord-action');
+      delete orderAction.dataset.revealedOrder;
+      orderAction.textContent = '';
       updateAuthUI(); loadWorkspaceData();
       showToast(STATE.lang === 'zh' ? '已安全退出登录' : 'Signed out');
     }
@@ -3367,8 +3393,8 @@
         STATE.orderPollTimer = null;
       }
     }
-    function closeCheckoutModal() { stopOrderPolling(); document.getElementById('checkout-modal').classList.add('hidden'); }
-    function resetCheckoutForm() { stopOrderPolling(); document.getElementById('co-step-form').classList.remove('hidden'); document.getElementById('co-step-order').classList.add('hidden'); }
+    function closeCheckoutModal() { stopOrderPolling(); STATE.activeOrderNo = ''; document.getElementById('checkout-modal').classList.add('hidden'); }
+    function resetCheckoutForm() { stopOrderPolling(); STATE.activeOrderNo = ''; document.getElementById('co-step-form').classList.remove('hidden'); document.getElementById('co-step-order').classList.add('hidden'); }
 
     async function submitTopupOrder() {
       const targetVal = document.getElementById('co-target-key').value;
@@ -3407,12 +3433,16 @@
         : `<span class="badge-warn">● ${esc(ord.status)}</span>`;
 
       const act = document.getElementById('co-ord-action');
+      if (act.dataset.revealedOrder !== ord.order_no || ord.status !== 'PAID') delete act.dataset.revealedOrder;
       if (ord.status === 'PAID') {
         stopOrderPolling();
-        if (ord.plaintext_key) rememberPlaintextKey(ord.plaintext_key);
-        act.innerHTML = ord.plaintext_key
-          ? `<div class="tone-mint" style="padding:12px;border-radius:12px;text-align:left"><div class="label-mono">${zh ? '已为您自动签发新密钥（请复制保存）：' : 'NEW KEY ISSUED:'}</div><strong style="font-family:var(--mono);font-size:12.5px;word-break:break-all">${esc(ord.plaintext_key)}</strong></div>`
-          : `<div style="font-size:13.5px;color:var(--ok-green);font-weight:500">${zh ? `额度 +$${Number(ord.amount_usd).toFixed(2)} 已充入密钥 ${esc(ord.issued_key_prefix)}…` : `Credited +$${Number(ord.amount_usd).toFixed(2)} to ${esc(ord.issued_key_prefix)}…`}</div>`;
+        if (ord.plaintext_key) {
+          rememberPlaintextKey(ord.plaintext_key);
+          act.dataset.revealedOrder = ord.order_no;
+          act.innerHTML = `<div class="tone-mint" style="padding:12px;border-radius:12px;text-align:left"><div class="label-mono">${zh ? '已为您自动签发新密钥（请复制保存）：' : 'NEW KEY ISSUED:'}</div><strong style="font-family:var(--mono);font-size:12.5px;word-break:break-all">${esc(ord.plaintext_key)}</strong></div>`;
+        } else if (act.dataset.revealedOrder !== ord.order_no) {
+          act.innerHTML = `<div style="font-size:13.5px;color:var(--ok-green);font-weight:500">${zh ? `额度 +$${Number(ord.amount_usd).toFixed(2)} 已充入密钥 ${esc(ord.issued_key_prefix)}…` : `Credited +$${Number(ord.amount_usd).toFixed(2)} to ${esc(ord.issued_key_prefix)}…`}</div>`;
+        }
         loadWorkspaceData();
         loadBillingOrders();
       } else if (ord.checkout_url) {
@@ -3427,15 +3457,22 @@
     }
 
     async function pollActiveOrder(manualToast) {
-      if (!STATE.activeOrderNo || !STATE.token) return;
+      const { activeOrderNo: orderNo, token } = STATE;
+      if (!orderNo || !token || STATE.orderPolls.has(orderNo)) return;
+      STATE.orderPolls.add(orderNo);
       try {
-        const r = await fetch('/api/v1/billing/orders/' + encodeURIComponent(STATE.activeOrderNo), { headers: { Authorization: 'Bearer ' + STATE.token } });
+        const r = await fetch('/api/v1/billing/orders/' + encodeURIComponent(orderNo), { headers: { Authorization: 'Bearer ' + token }, cache: 'no-store' });
         if (r.ok) {
           const ord = await r.json();
+          if (STATE.token !== token) return;
+          if (STATE.activeOrderNo !== orderNo) {
+            rememberPlaintextKey(ord.plaintext_key);
+            return;
+          }
           renderActiveOrder(ord);
           if (manualToast) showToast(ord.status === 'PAID' ? (STATE.lang === 'zh' ? '✓ 订单已入账！' : 'Order paid!') : (STATE.lang === 'zh' ? `当前状态：${ord.status}` : `Status: ${ord.status}`));
         }
-      } catch {}
+      } catch {} finally { STATE.orderPolls.delete(orderNo); }
     }
 
     async function submitRedeemCode() {
@@ -3471,7 +3508,11 @@
         const rows = ((await (await fetch('/api/v1/billing/orders', { headers: { Authorization: 'Bearer ' + STATE.token } })).json()).orders) || [];
         b.innerHTML = rows.length
           ? rows.map(o => {
-              const stCls = o.status === 'PAID' ? 'badge-ok' : (o.status === 'PENDING' ? 'badge-warn' : 'badge-err');
+              const paid = o.status === 'PAID';
+              const pending = o.status === 'PENDING';
+              const stCls = paid ? 'badge-ok' : (pending ? 'badge-warn' : 'badge-err');
+              const openButton = paid || pending ? `<button class="menu-pill" style="padding:3px 9px;font-size:11.5px" onclick="resumeOrder('${esc(o.order_no)}')">${zh ? '查看' : 'Open'}</button>` : '';
+              const cancelButton = pending ? `<button class="menu-pill danger-pill" style="padding:3px 9px;font-size:11.5px" onclick="cancelOrder('${esc(o.order_no)}')">${zh ? '取消' : 'Cancel'}</button>` : '';
               return `<tr>
                 <td class="label-mono">${esc(o.order_no)}</td>
                 <td class="label-mono">${esc(o.payment_method)}</td>
@@ -3479,7 +3520,7 @@
                 <td><span class="${stCls}">${esc(o.status)}</span></td>
                 <td class="label-mono">${esc(o.issued_key_prefix || '—')}</td>
                 <td class="label-mono">${esc(o.created_at.slice(5,16).replace('T',' '))}</td>
-                <td>${o.status === 'PENDING' ? `<div style="display:flex;gap:5px"><button class="menu-pill" style="padding:3px 9px;font-size:11.5px" onclick="resumeOrder('${esc(o.order_no)}')">${zh ? '查看' : 'Open'}</button><button class="menu-pill danger-pill" style="padding:3px 9px;font-size:11.5px" onclick="cancelOrder('${esc(o.order_no)}')">${zh ? '取消' : 'Cancel'}</button></div>` : '—'}</td>
+                <td>${openButton ? `<div style="display:flex;gap:5px">${openButton}${cancelButton}</div>` : '—'}</td>
               </tr>`;
             }).join('')
           : `<tr><td colspan="7" style="text-align:center;padding:28px;color:var(--ink-3)">${zh ? '暂无充值或兑换订单记录' : 'No billing orders yet'}</td></tr>`;
@@ -3492,8 +3533,8 @@
       document.getElementById('co-step-form').classList.add('hidden');
       document.getElementById('co-step-order').classList.remove('hidden');
       document.getElementById('checkout-modal').classList.remove('hidden');
-      await pollActiveOrder(false);
       startOrderPolling();
+      await pollActiveOrder(false);
     }
 
     async function cancelOrder(orderNo) {
@@ -3824,11 +3865,12 @@
     loadPublicStatus(false);
     initCausticsCanvas();
 
-    if (location.pathname.startsWith('/workspace')) switchView('workspace', true);
-    else if (location.pathname.startsWith('/models')) switchView('models', true);
-    else if (location.pathname.startsWith('/docs')) switchView('docs', true);
-    else if (location.pathname.startsWith('/status')) switchView('status', true);
-    else if (location.pathname.startsWith('/pricing')) setTimeout(() => goLandingSection('pricing'), 80);
+    const bootPath = location.pathname.replace(/^\/en(?=\/|$)/, '') || '/';
+    if (bootPath.startsWith('/workspace')) switchView('workspace', true);
+    else if (bootPath.startsWith('/models')) switchView('models', true);
+    else if (bootPath.startsWith('/docs')) switchView('docs', true);
+    else if (bootPath.startsWith('/status')) switchView('status', true);
+    else if (bootPath.startsWith('/pricing')) setTimeout(() => goLandingSection('pricing'), 80);
 
     // Handle ?topup=success&order=TOP-... return redirect from Stripe / Epay
     const urlQs = new URLSearchParams(location.search);

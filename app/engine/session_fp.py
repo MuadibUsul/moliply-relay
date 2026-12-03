@@ -73,7 +73,7 @@ def extract_session_fingerprint(
 
     try:
         parsed = json.loads(raw_body)
-    except ValueError:
+    except (ValueError, RecursionError):
         return "default", ttl_hint
 
     if not isinstance(parsed, dict):

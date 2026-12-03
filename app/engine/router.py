@@ -10,12 +10,20 @@ from datetime import timedelta
 from email.utils import parsedate_to_datetime
 from typing import Iterable, Mapping
 
+from sqlalchemy import case, or_, true, update
 from sqlalchemy.orm import Session
 
 from app.alerts import send_ops_alert
 from app.config import settings
 from app.engine.state_store import state_store
 from app.models import RelayChannel, RelayGroup, utcnow
+
+
+CHANNEL_REQUEST_PATHS = {
+    "anthropic": ("/v1/messages", "/v1/messages/count_tokens"),
+    "openai": ("/v1/chat/completions", "/v1/responses", "/v1/embeddings"),
+    "gemini": ("/v1beta/models/*",),
+}
 
 
 def reset_router_state() -> None:
@@ -47,6 +55,14 @@ def _channel_allows_group(channel: RelayChannel, group_slug: str) -> bool:
         norm = {str(g).strip().lower() for g in allowed if g}
         return "*" in norm or target in norm
     return False
+
+
+def _channel_allows_path(channel: RelayChannel, path: str) -> bool:
+    configured = channel.request_paths_json
+    return not configured or any(
+        path.startswith(pattern[:-1]) if pattern.endswith("*") else path == pattern
+        for pattern in configured
+    )
 
 
 def parse_retry_after_seconds(headers: Mapping[str, str] | None) -> int | None:
@@ -172,6 +188,7 @@ def select_channel_with_slot(
     protocol: str,
     model: str,
     api_key_id: int,
+    path: str = "",
     user_scope: str = "",
     group_slug: str = "default",
     session_fp: str = "default",
@@ -198,7 +215,10 @@ def select_channel_with_slot(
         )
         .all()
     )
-    model_ok = [ch for ch in rows if ch.id not in excluded and _model_supported(ch, model)]
+    model_ok = [
+        ch for ch in rows
+        if ch.id not in excluded and _model_supported(ch, model) and (not path or _channel_allows_path(ch, path))
+    ]
     if not model_ok:
         return None
 
@@ -256,16 +276,17 @@ def select_channel(
 def record_channel_success(db: Session, channel_id: int, *, was_probe: bool = False) -> None:
     if was_probe:
         state_store.release_probe(channel_id)
-    ch = db.get(RelayChannel, channel_id)
-    if ch is None:
+    channel = db.get(RelayChannel, channel_id)
+    if channel is None or (
+        channel.status == "ACTIVE" and channel.consecutive_failures == 0 and channel.cooldown_until is None
+    ):
         return
-    if ch.consecutive_failures != 0 or ch.status == "CIRCUIT_OPEN" or ch.cooldown_until is not None:
-        ch.consecutive_failures = 0
-        ch.status = "ACTIVE"
-        ch.cooldown_until = None
-        ch.last_error = ""
-        db.add(ch)
-        db.commit()
+    db.execute(update(RelayChannel).where(
+        RelayChannel.id == channel_id,
+        RelayChannel.status.in_(("ACTIVE", "CIRCUIT_OPEN")),
+        or_(RelayChannel.consecutive_failures != 0, RelayChannel.status == "CIRCUIT_OPEN", RelayChannel.cooldown_until.is_not(None)),
+    ).values(consecutive_failures=0, status="ACTIVE", cooldown_until=None, last_error=""))
+    db.commit()
 
 
 def evict_dead_pool_channel(db: Session, channel_id: int, *, status: str = "DISABLED_BANNED", reason: str = "") -> None:
@@ -300,36 +321,34 @@ def record_channel_failure(
     """Increment failure counter; open circuit breaker after threshold (or immediately if half-open probe fails)."""
     if was_probe:
         state_store.release_probe(channel_id)
-    ch = db.get(RelayChannel, channel_id)
-    if ch is None:
-        return False
-
-    ch.consecutive_failures = int(ch.consecutive_failures or 0) + 1
-    ch.last_error = (reason or "")[:250]
-    state_store.invalidate_channel_stickies(channel_id)
-
     threshold = max(1, int(settings.circuit_failure_threshold or 3))
     default_cd = max(10, int(settings.circuit_cooldown_seconds or 60))
-
-    tripped = False
-    if was_probe or ch.consecutive_failures >= threshold or retry_after_seconds:
-        # Exponential backoff on repeated half-open probe failures (capped at 600s).
-        extra_factor = 2 if was_probe else 1
-        cooldown = min(600, max(10, int(retry_after_seconds or (default_cd * extra_factor))))
-        ch.status = "CIRCUIT_OPEN"
-        ch.cooldown_until = utcnow() + timedelta(seconds=cooldown)
-        tripped = True
-
-    db.add(ch)
+    next_failure_count = RelayChannel.consecutive_failures + 1
+    force_open = bool(was_probe or retry_after_seconds)
+    should_open = true() if force_open else next_failure_count >= threshold
+    cooldown = min(600, max(10, int(retry_after_seconds or (default_cd * (2 if was_probe else 1)))))
+    last_error = (reason or "")[:250]
+    row = db.execute(update(RelayChannel).where(
+        RelayChannel.id == channel_id, RelayChannel.status.in_(("ACTIVE", "CIRCUIT_OPEN")),
+    ).values(
+        consecutive_failures=next_failure_count,
+        last_error=last_error,
+        status=case((should_open, "CIRCUIT_OPEN"), else_=RelayChannel.status),
+        cooldown_until=case((should_open, utcnow() + timedelta(seconds=cooldown)), else_=RelayChannel.cooldown_until),
+    ).returning(RelayChannel.name, RelayChannel.protocol, RelayChannel.auth_type, RelayChannel.consecutive_failures)).one_or_none()
     db.commit()
+    if row is None:
+        return False
+    state_store.invalidate_channel_stickies(channel_id)
+    tripped = force_open or row.consecutive_failures >= threshold
 
     if tripped:
         send_ops_alert(
             "中转上游渠道触发自动熔断",
-            f"渠道 {ch.name}（{ch.protocol}/{ch.auth_type}）失败 {ch.consecutive_failures} 次（{ch.last_error[:60]}），已熔断冷却并无感切换至备用通道。",
+            f"渠道 {row.name}（{row.protocol}/{row.auth_type}）失败 {row.consecutive_failures} 次（{last_error[:60]}），已熔断冷却并无感切换至备用通道。",
             severity="warning",
-            dedup_key=f"relay:cb:{ch.id}",
+            dedup_key=f"relay:cb:{channel_id}",
             cooldown_seconds=300,
-            metadata={"channel_id": ch.id, "reason": ch.last_error[:80]},
+            metadata={"channel_id": channel_id, "reason": last_error[:80]},
         )
     return tripped

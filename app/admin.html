@@ -160,11 +160,12 @@
             <button type="button" class="tpl-pill" onclick="applyChTpl('Anthropic-Official','anthropic','https://api.anthropic.com')">Anthropic 官方</button>
             <button type="button" class="tpl-pill" onclick="applyChTpl('OpenAI-Official','openai','https://api.openai.com/v1')">OpenAI 官方</button>
             <button type="button" class="tpl-pill" onclick="applyChTpl('Gemini-Official','gemini','https://generativelanguage.googleapis.com')">Gemini 官方</button>
-            <button type="button" class="tpl-pill" onclick="applyChTpl('DeepSeek-Official','openai','https://api.deepseek.com')">DeepSeek</button>
+            <button type="button" class="tpl-pill" onclick="applyChTpl('DeepSeek-Official','openai','https://api.deepseek.com','/v1/chat/completions')">DeepSeek</button>
             <button type="button" class="tpl-pill" onclick="applyChTpl('xAI-Grok','openai','https://api.x.ai/v1')">xAI Grok</button>
-            <button type="button" class="tpl-pill" onclick="applyChTpl('OpenRouter-Pool','openai','https://openrouter.ai/api/v1')">OpenRouter</button>
+            <button type="button" class="tpl-pill" onclick="applyChTpl('OpenRouter-OpenAI','openai','https://openrouter.ai/api/v1','/v1/chat/completions, /v1/responses',50)">OpenRouter · OpenAI</button>
+            <button type="button" class="tpl-pill" onclick="applyChTpl('OpenRouter-Messages','anthropic','https://openrouter.ai/api/v1','/v1/messages',50)">OpenRouter · Claude Messages</button>
             <button type="button" class="tpl-pill" onclick="applyChTpl('Moonshot-Kimi','openai','https://api.moonshot.cn/v1')">Moonshot</button>
-            <button type="button" class="tpl-pill" onclick="applyChTpl('DashScope-Qwen','openai','https://dashscope.aliyuncs.com/compatible-mode/v1')">阿里百炼</button>
+            <button type="button" class="tpl-pill" onclick="applyChTpl('DashScope-Qwen','openai','https://dashscope.aliyuncs.com/compatible-mode/v1','/v1/chat/completions',10,false)">阿里百炼 · 北京</button>
             <button type="button" class="tpl-pill" onclick="applyChTpl('Zhipu-GLM','openai','https://open.bigmodel.cn/api/paas/v4')">智谱 GLM</button>
           </div>
           <label class="lbl">渠道名称</label>
@@ -196,8 +197,12 @@
             <div><label class="lbl">优先级 (小优先)</label><input class="field" id="ch-prio" type="number" value="10" /></div>
             <div><label class="lbl">最大并发</label><input class="field" id="ch-conc" type="number" value="20" /></div>
           </div>
+          <label class="lbl" for="ch-allowed-groups">额外可访问的分组（逗号分隔）</label>
+          <input class="field" id="ch-allowed-groups" placeholder="留空时仅所属分组可用" />
           <label class="lbl">支持模型列表（逗号分隔，* 为全部）</label>
           <input class="field" id="ch-models" value="*" placeholder="如 claude-*, gpt-*" />
+          <label class="lbl" for="ch-paths">支持的请求路径（逗号分隔）</label>
+          <input class="field" id="ch-paths" placeholder="如 /v1/messages，留空表示该协议全部路径" />
           <label class="lbl">模型名映射 Model Map（选填，每行 外部模型=上游真实模型）</label>
           <textarea class="field" id="ch-map" rows="2" placeholder="如 claude-sonnet-5-5=claude-sonnet-4-20250514"></textarea>
           <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px">
@@ -205,6 +210,7 @@
             <div><label class="lbl">首字超时(s)</label><input class="field" id="ch-ttft-to" type="number" value="15" /></div>
             <div><label class="lbl">成本倍率</label><input class="field" id="ch-mult" type="number" step="0.05" value="1.0" /></div>
           </div>
+          <label class="lbl"><input id="ch-patrol" type="checkbox" checked /> 定时巡检模型列表</label>
           <button class="btn btn-primary" type="submit" style="width:100%;margin-top:14px;padding:9px">保存并激活上游渠道</button>
         </form>
 
@@ -500,16 +506,19 @@
         <div><label class="lbl">优先级</label><input class="field" id="ech-prio" type="number" /></div>
         <div><label class="lbl">最大并发</label><input class="field" id="ech-conc" type="number" /></div>
       </div>
-      <label class="lbl">允许访问的分组（逗号分隔）</label>
-      <input class="field" id="ech-allowed-groups" />
+      <label class="lbl" for="ech-allowed-groups">额外可访问的分组（逗号分隔）</label>
+      <input class="field" id="ech-allowed-groups" placeholder="留空时仅所属分组可用" />
       <label class="lbl">支持模型（逗号分隔，* 为全部）</label>
       <input class="field" id="ech-models" />
+      <label class="lbl" for="ech-paths">支持的请求路径（逗号分隔）</label>
+      <input class="field" id="ech-paths" placeholder="留空表示该协议全部路径" />
       <label class="lbl">Model Map 模型映射（每行 外部名=上游名）</label>
       <textarea class="field" id="ech-map" rows="3"></textarea>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
         <div><label class="lbl">首字超时 (s)</label><input class="field" id="ech-ttft" type="number" /></div>
         <div><label class="lbl">成本系数</label><input class="field" id="ech-mult" type="number" step="0.05" /></div>
       </div>
+      <label class="lbl"><input id="ech-patrol" type="checkbox" /> 定时巡检模型列表</label>
       <button class="btn btn-primary" type="submit" style="width:100%;margin-top:14px">保存渠道修改</button>
     </form>
   </div>
@@ -617,12 +626,18 @@
     function syncDefaultBase() {
       const p = document.getElementById('ch-proto').value;
       document.getElementById('ch-base').value = p === 'anthropic' ? 'https://api.anthropic.com' : p === 'openai' ? 'https://api.openai.com/v1' : 'https://generativelanguage.googleapis.com';
+      document.getElementById('ch-paths').value = '';
+      document.getElementById('ch-patrol').checked = true;
     }
 
-    function applyChTpl(name, proto, url) {
+    function applyChTpl(name, proto, url, paths = '', priority = 10, patrol = true) {
       document.getElementById('ch-name').value = name;
       document.getElementById('ch-proto').value = proto;
       document.getElementById('ch-base').value = url;
+      document.getElementById('ch-auth').value = 'api_key';
+      document.getElementById('ch-paths').value = paths;
+      document.getElementById('ch-prio').value = priority;
+      document.getElementById('ch-patrol').checked = patrol;
       document.getElementById('ch-key').focus();
     }
 
@@ -878,12 +893,14 @@
             api_key: authType === 'api_key' ? secret : '',
             credentials: authType !== 'api_key' && secret ? { access_token: secret } : {},
             group_slug: grp,
-            allowed_groups: Array.from(new Set([grp, 'default', 'official-high-stability', 'enterprise'])),
+            allowed_groups: document.getElementById('ch-allowed-groups').value.split(',').map(s => s.trim()).filter(Boolean),
             models: models.length ? models : ['*'],
             model_map: parseModelMapText(document.getElementById('ch-map').value),
+            request_paths: document.getElementById('ch-paths').value.split(',').map(s => s.trim()).filter(Boolean),
             priority: Number(document.getElementById('ch-prio').value) || 10,
             max_concurrency: Number(document.getElementById('ch-conc').value) || 20,
             proxy_url: document.getElementById('ch-proxy').value.trim(),
+            health_check_enabled: document.getElementById('ch-patrol').checked,
             first_byte_timeout_sec: Number(document.getElementById('ch-ttft-to').value) || 15,
             cost_multiplier: Number(document.getElementById('ch-mult').value) || 1.0
           })
@@ -908,6 +925,8 @@
       document.getElementById('ech-conc').value = c.max_concurrency;
       document.getElementById('ech-allowed-groups').value = (c.allowed_groups || []).join(', ');
       document.getElementById('ech-models').value = (c.models || ['*']).join(', ');
+      document.getElementById('ech-paths').value = (c.request_paths || []).join(', ');
+      document.getElementById('ech-patrol').checked = c.health_check_enabled;
       document.getElementById('ech-map').value = formatModelMapText(c.model_map);
       document.getElementById('ech-ttft').value = c.first_byte_timeout_sec || 15;
       document.getElementById('ech-mult').value = c.cost_multiplier || 1.0;
@@ -926,7 +945,9 @@
         max_concurrency: Number(document.getElementById('ech-conc').value) || 20,
         allowed_groups: document.getElementById('ech-allowed-groups').value.split(',').map(s => s.trim()).filter(Boolean),
         models: document.getElementById('ech-models').value.split(',').map(s => s.trim()).filter(Boolean),
+        request_paths: document.getElementById('ech-paths').value.split(',').map(s => s.trim()).filter(Boolean),
         model_map: parseModelMapText(document.getElementById('ech-map').value),
+        health_check_enabled: document.getElementById('ech-patrol').checked,
         first_byte_timeout_sec: Number(document.getElementById('ech-ttft').value) || 15,
         cost_multiplier: Number(document.getElementById('ech-mult').value) || 1.0,
       };

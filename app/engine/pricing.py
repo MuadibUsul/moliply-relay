@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass
-from decimal import Decimal
+from decimal import ROUND_CEILING, Decimal
 from typing import Iterable
 
 from sqlalchemy.orm import Session
@@ -149,18 +149,21 @@ def estimate_preauth_reserve_usd(
     model: str,
     est_input_tokens: int,
     max_output_tokens: int = 1024,
+    protocol: str | None = None,
     group_multiplier: Decimal = Decimal("1.0"),
     db: Session | None = None,
 ) -> Decimal:
-    """Compute a dynamic pre-authorization hold sized to actual prompt volume."""
+    """Reserve for the estimated prompt at its most expensive rate and the full output budget."""
     spec = resolve_price(model, db=db)
-    conservative_out = min(2048, max(256, max_output_tokens))
+    max_input_rate = max(spec.input_per_1m, spec.cache_write_per_1m, spec.cache_read_per_1m)
+    if (protocol or spec.protocol) == "anthropic":
+        max_input_rate = max(max_input_rate, spec.input_per_1m * Decimal("2.0"))
     est_base = (
-        Decimal(max(1, est_input_tokens)) * spec.input_per_1m
-        + Decimal(conservative_out) * spec.output_per_1m
+        max(1, est_input_tokens) * max_input_rate
+        + max(0, max_output_tokens) * spec.output_per_1m
     ) / _MILLION
     est_retail = est_base * spec.retail_multiplier * Decimal(group_multiplier)
-    return max(Decimal("0.005000"), est_retail.quantize(Decimal("0.000001")))
+    return max(Decimal("0.005000"), est_retail.quantize(Decimal("0.000001"), rounding=ROUND_CEILING))
 
 
 def calculate_costs(
@@ -173,19 +176,22 @@ def calculate_costs(
     cache_read_tokens: int = 0,
     group_multiplier: Decimal = Decimal("1.0"),
     upstream_cost_multiplier: Decimal = Decimal("1.0"),
+    upstream_model: str | None = None,
     db: Session | None = None,
 ) -> tuple[Decimal, Decimal]:
-    """Return ``(retail_cost_usd, upstream_cost_usd)`` quantized to 6 decimal places."""
-    spec = resolve_price(model, db=db)
-    cache_write_1h_per_1m = spec.input_per_1m * Decimal("2.0")
-    base_cost = (
-        Decimal(max(0, input_tokens)) * spec.input_per_1m
-        + Decimal(max(0, output_tokens)) * spec.output_per_1m
-        + Decimal(max(0, cache_creation_tokens)) * spec.cache_write_per_1m
-        + Decimal(max(0, cache_creation_1h_tokens)) * cache_write_1h_per_1m
-        + Decimal(max(0, cache_read_tokens)) * spec.cache_read_per_1m
-    ) / _MILLION
+    """Price retail tokens at the public model rate and estimate costs at the upstream rate."""
+    def token_cost(spec: PriceSpec) -> Decimal:
+        return (
+            max(0, input_tokens) * spec.input_per_1m
+            + max(0, output_tokens) * spec.output_per_1m
+            + max(0, cache_creation_tokens) * spec.cache_write_per_1m
+            + max(0, cache_creation_1h_tokens) * spec.input_per_1m * Decimal("2.0")
+            + max(0, cache_read_tokens) * spec.cache_read_per_1m
+        ) / _MILLION
 
+    spec = resolve_price(model, db=db)
+    base_cost = token_cost(spec)
+    upstream_base = token_cost(resolve_price(upstream_model, db=db)) if upstream_model and upstream_model != model else base_cost
     retail = (base_cost * spec.retail_multiplier * Decimal(group_multiplier)).quantize(Decimal("0.000001"))
-    upstream = (base_cost * Decimal(upstream_cost_multiplier)).quantize(Decimal("0.000001"))
+    upstream = (upstream_base * Decimal(upstream_cost_multiplier)).quantize(Decimal("0.000001"))
     return retail, upstream

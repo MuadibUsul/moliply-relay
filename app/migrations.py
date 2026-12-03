@@ -260,11 +260,66 @@ def _down_0004(conn) -> None:
         conn.execute(text("DROP TABLE relay_redeem_codes"))
 
 
+def _up_0005(conn) -> None:
+    _add_col_if_missing(conn, "relay_channels", "request_paths_json", "JSON NOT NULL DEFAULT '[]'")
+
+
+def _down_0005(conn) -> None:
+    _drop_col_if_present(conn, "relay_channels", "request_paths_json")
+
+
+def _up_0006(conn) -> None:
+    from app.models import RelayCreditReservation
+
+    RelayCreditReservation.__table__.create(conn, checkfirst=True)
+    if _has_table(conn, "relay_api_keys") and any(col["name"] == "reserved_usd" for col in inspect(conn).get_columns("relay_api_keys")):
+        # Upgrade after draining legacy workers. Their volatile holds may already be gone.
+        conn.execute(text("""
+            UPDATE relay_api_keys SET reserved_usd = COALESCE((
+                SELECT SUM(hold.reserved_usd) FROM relay_credit_reservations AS hold
+                WHERE hold.api_key_id = relay_api_keys.id
+            ), 0)
+        """))
+
+
+def _down_0006(conn) -> None:
+    from app.models import RelayCreditReservation
+
+    table = RelayCreditReservation.__table__
+    if _has_table(conn, table.name) and conn.execute(table.select().limit(1)).first():
+        raise RuntimeError("Drain active credit reservations before downgrading")
+    table.drop(conn, checkfirst=True)
+
+
+def _up_0007(conn) -> None:
+    from app.crypto import encrypt_text
+    from app.models import RelayTopupOrder
+
+    table = RelayTopupOrder.__table__
+    if not _has_table(conn, table.name):
+        return
+    rows = conn.execute(
+        table.select().with_only_columns(table.c.id, table.c.payment_method, table.c.issued_key_plaintext_once)
+        .where(table.c.issued_key_plaintext_once.like("sk-moliply-%"))
+    ).all()
+    for order_id, method, key in rows:
+        delivery = "" if method == "redeem_code" else "enc:" + encrypt_text(key)
+        conn.execute(table.update().where(table.c.id == order_id).values(issued_key_plaintext_once=delivery))
+
+
+def _down_0007(conn) -> None:
+    # Keep irreversible secret removal on rollback.
+    pass
+
+
 MIGRATIONS: tuple[tuple[str, Callable, Callable], ...] = (
     ("0001_groups_and_isolation", _up_0001, _down_0001),
     ("0002_channel_ha_patrol", _up_0002, _down_0002),
     ("0003_usage_audit_and_reconcile", _up_0003, _down_0003),
     ("0004_redeem_codes_and_user_byok", _up_0004, _down_0004),
+    ("0005_channel_request_paths", _up_0005, _down_0005),
+    ("0006_durable_credit_reservations", _up_0006, _down_0006),
+    ("0007_protect_order_key_delivery", _up_0007, _down_0007),
 )
 
 

@@ -1,0 +1,243 @@
+import asyncio
+from datetime import timedelta
+from decimal import Decimal
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.config import settings
+from app.crypto import decrypt_text, encrypt_text
+from app.database import Base, SessionLocal
+from app.engine import accounting, router as channel_router
+from app.engine.streams import RelayStreamingResponse, StreamMonitor
+from app.main import app
+from app.migrations import upgrade
+from app.models import RelayApiKey, RelayChannel, RelayCreditReservation, RelayTopupOrder, RelayUsageLog, utcnow
+
+
+def test_gateway_keeps_caller_trace_and_credentials_out_of_internal_routing(monkeypatch):
+    with TestClient(app) as client:
+        with SessionLocal() as db:
+            key, token = accounting.issue_relay_key(db, credit_limit_usd=Decimal("10"), group_slug="gateway-test")
+            db.add(RelayChannel(
+                name="Gateway isolation test", protocol="gemini", group_slug="gateway-test",
+                base_url="https://upstream.invalid", api_key_enc=encrypt_text("upstream-key"),
+                health_check_enabled=False,
+            ))
+            key_id = key.id
+            db.commit()
+
+        seen = []
+
+        async def upstream(self, method, url, *, headers, content):
+            seen.append((set(httpx.URL(url).params), httpx.Headers(headers)["x-goog-api-key"] == "upstream-key"))
+            return httpx.Response(200, json={"usageMetadata": {"promptTokenCount": 1000, "candidatesTokenCount": 5}})
+
+        monkeypatch.setattr(httpx.AsyncClient, "request", upstream)
+        for _ in range(2):
+            response = client.post(
+                "/v1beta/models/gemini-3.8-flash:generateContent",
+                params={"key": token, "alt": "json"}, headers={"x-request-id": "test-trace"},
+                json={"contents": [{"parts": [{"text": "hi"}]}], "generationConfig": {"maxOutputTokens": 16}},
+            )
+            assert response.status_code == 200
+        assert seen == [({"alt"}, True)] * 2
+        with SessionLocal() as db:
+            logs = db.query(RelayUsageLog).filter_by(api_key_id=key_id).all()
+            key = db.get(RelayApiKey, key_id)
+            assert len(logs) == len({row.request_id for row in logs}) == 2
+            assert key.used_usd == sum(row.cost_usd for row in logs) > 0
+            assert key.reserved_usd == 0
+
+
+def test_expired_credit_hold_can_be_recovered_after_volatile_state_loss():
+    with TestClient(app):
+        with SessionLocal() as db:
+            key, _ = accounting.issue_relay_key(db, credit_limit_usd=Decimal("5"))
+            key_id = key.id
+            db.commit()
+            assert accounting.reserve_credit(db, key_id, Decimal("0.25"), req_id="durable-hold")
+            db.get(RelayCreditReservation, "durable-hold").expires_at = utcnow() - timedelta(seconds=1)
+            db.commit()
+
+        accounting.reset_runtime_state()
+        with SessionLocal() as db:
+            assert accounting.reap_expired_reservations(db) == 1
+            assert accounting.reap_expired_reservations(db) == 0
+            assert db.get(RelayApiKey, key_id).reserved_usd == 0
+
+
+def test_usage_insert_failure_rolls_back_the_debit_and_preserves_the_hold():
+    with TestClient(app):
+        with SessionLocal() as db:
+            key, _ = accounting.issue_relay_key(db, credit_limit_usd=Decimal("5"))
+            key_id = key.id
+            db.commit()
+            assert accounting.reserve_credit(db, key_id, Decimal("0.25"), req_id="atomic-hold")
+            with pytest.raises(IntegrityError):
+                accounting.settle_credit(db, key_id, req_id="atomic-hold", actual_cost_usd=Decimal("0.20"), usage_log=RelayUsageLog(
+                    request_id="atomic-hold", api_key_id=key_id, model="unit-test",
+                ))
+            db.rollback()
+            key = db.get(RelayApiKey, key_id)
+            assert key.used_usd == 0 and key.reserved_usd == Decimal("0.25")
+            assert accounting.settle_credit(db, key_id, req_id="atomic-hold", actual_cost_usd=Decimal("0.20"), usage_log=RelayUsageLog(
+                request_id="atomic-hold", api_key_id=key_id, model="unit-test", protocol="openai", cost_usd=Decimal("0.20"),
+            ))
+            assert db.query(RelayUsageLog).filter_by(request_id="atomic-hold").count() == 1
+
+
+def test_stream_health_records_clean_completion_and_incomplete_eof(monkeypatch):
+    with TestClient(app) as client:
+        with SessionLocal() as db:
+            key, token = accounting.issue_relay_key(db, credit_limit_usd=Decimal("10"), group_slug="stream-outcome-test")
+            key_id = key.id
+            channel = RelayChannel(
+                name="Stream outcome test", protocol="anthropic", group_slug="stream-outcome-test",
+                base_url="https://stream.invalid", api_key_enc=encrypt_text("stream-test-key"),
+                health_check_enabled=False,
+            )
+            db.add(channel)
+            db.commit()
+            channel_id = channel.id
+
+        responses = iter((b"", b'data: {"type":"message_stop"}\n\n'))
+
+        async def upstream(self, request, *, stream):
+            content = b'data: {"type":"message_start","message":{"usage":{"input_tokens":10}}}\n\n' + next(responses)
+            return httpx.Response(200, headers={"content-type": "text/event-stream"}, content=content, request=request)
+
+        monkeypatch.setattr(httpx.AsyncClient, "send", upstream)
+        for _ in range(2):
+            assert client.post("/v1/messages", headers={"x-api-key": token}, json={
+                "model": "claude-haiku-5-5", "max_tokens": 16, "stream": True,
+                "messages": [{"role": "user", "content": "hi"}],
+            }).status_code == 200
+
+        with SessionLocal() as db:
+            logs = db.query(RelayUsageLog).filter_by(api_key_id=key_id).order_by(RelayUsageLog.id).all()
+            assert [row.error_code for row in logs] == ["stream_incomplete", ""]
+            assert db.get(RelayChannel, channel_id).consecutive_failures == 0
+            assert db.get(RelayApiKey, key_id).reserved_usd == 0
+
+
+def test_upgrade_encrypts_pending_order_delivery_and_removes_old_redeem_copy(tmp_path):
+    engine = create_engine(f"sqlite:///{(tmp_path / 'legacy-orders.sqlite3').as_posix()}")
+    table = RelayTopupOrder.__table__
+    Base.metadata.create_all(engine)
+    upgrade(engine, target="0005_channel_request_paths")
+    with Session(engine) as db:
+        legacy_key, _ = accounting.issue_relay_key(db, credit_limit_usd=Decimal("5"))
+        legacy_key.used_usd = Decimal("1")
+        legacy_key.reserved_usd = Decimal("0.25")
+        legacy_key_id = legacy_key.id
+        db.commit()
+    upgrade(engine, target="0006_durable_credit_reservations")
+    with Session(engine) as db:
+        legacy_key = db.get(RelayApiKey, legacy_key_id)
+        assert legacy_key.reserved_usd == 0 and legacy_key.used_usd == Decimal("1")
+    key = "sk-moliply-unit-test-key"
+    with engine.begin() as conn:
+        for method in ("stripe_card", "redeem_code"):
+            conn.execute(table.insert().values(
+                order_no=method, user_email="test@example.invalid", amount_usd=1,
+                status="PAID", payment_method=method, issued_key_plaintext_once=key,
+            ))
+    assert upgrade(engine) == ["0007_protect_order_key_delivery"]
+    with engine.connect() as conn:
+        encrypted = conn.execute(select(table.c.issued_key_plaintext_once).where(table.c.order_no == "stripe_card")).scalar_one()
+        redeemed = conn.execute(select(table.c.issued_key_plaintext_once).where(table.c.order_no == "redeem_code")).scalar_one()
+    assert encrypted.startswith("enc:") and decrypt_text(encrypted[4:]) == key
+    assert redeemed == ""
+    assert upgrade(engine) == []
+    engine.dispose()
+
+
+def test_gemini_json_stream_retains_native_framing_and_records_usage(monkeypatch):
+    with TestClient(app) as client:
+        with SessionLocal() as db:
+            key, token = accounting.issue_relay_key(db, credit_limit_usd=Decimal("10"), group_slug="gemini-json-test")
+            key_id = key.id
+            db.add(RelayChannel(
+                name="Gemini native JSON stream test", protocol="gemini", group_slug="gemini-json-test",
+                base_url="https://gemini-stream.invalid", api_key_enc=encrypt_text("gemini-test-key"),
+                health_check_enabled=False,
+            ))
+            db.commit()
+
+        chunks = (b'[\n{"candidates":[{"content":{"parts":[{"text":"Hi"}]}}]},',
+                  b'{"candidates":[{"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":1000,"candidatesTokenCount":9}}]')
+
+        class NativeStream(httpx.AsyncByteStream):
+            async def __aiter__(self):
+                for chunk in chunks:
+                    yield chunk
+
+        async def upstream(self, request, *, stream):
+            return httpx.Response(200, headers={"content-type": "application/json; charset=utf-8"}, stream=NativeStream(), request=request)
+
+        monkeypatch.setattr(httpx.AsyncClient, "send", upstream)
+        response = client.post("/v1beta/models/gemini-3.8-flash:streamGenerateContent", headers={"x-api-key": token}, json={
+            "contents": [{"parts": [{"text": "hi"}]}], "generationConfig": {"maxOutputTokens": 16},
+        })
+        assert response.content == b"".join(chunks)
+        with SessionLocal() as db:
+            log = db.query(RelayUsageLog).filter_by(api_key_id=key_id).one()
+            assert not log.error_code
+            assert log.input_tokens == 1000 and log.output_tokens == 9
+            assert log.cost_usd > 0
+
+
+def test_settings_representation_excludes_test_credentials():
+    shown = repr(settings)
+    assert all(secret not in shown for secret in (settings.admin_password, settings.secret_key, settings.relay_internal_secret))
+
+
+@pytest.mark.parametrize("failure_message", ["http.response.start", "http.response.body"])
+def test_response_finalizes_even_when_downstream_send_fails(failure_message):
+    recorded = []
+
+    async def stream():
+        try:
+            yield b"part"
+        finally:
+            recorded.append("closed")
+
+    async def finalize(interruption):
+        recorded.append(interruption)
+
+    async def send(message):
+        if message["type"] == failure_message:
+            raise OSError("client disconnected")
+
+    response = RelayStreamingResponse(stream(), finalize)
+    with pytest.raises(OSError):
+        asyncio.run(response.stream_response(send))
+    expected = ["client_disconnected"] if failure_message == "http.response.start" else ["closed", "client_disconnected"]
+    assert recorded == expected
+
+
+def test_final_openai_usage_survives_disconnect_before_done_marker():
+    monitor = StreamMonitor("openai", "/v1/chat/completions", 0)
+    monitor.add(b'data: {"usage":{"prompt_tokens":1000,"completion_tokens":3}}\n\n')
+    assert monitor.finish(200, "client_disconnected") == "client_disconnected"
+    assert monitor.has_final_usage and monitor.usage.output_tokens == 3
+
+
+def test_inflight_stream_health_cannot_reactivate_disabled_channel():
+    with TestClient(app):
+        with SessionLocal() as db:
+            row = RelayChannel(
+                name="Disabled channel test", protocol="anthropic", status="DISABLED",
+                base_url="https://disabled.invalid", consecutive_failures=2,
+            )
+            db.add(row)
+            db.commit()
+            channel_router.record_channel_success(db, row.id)
+            assert not channel_router.record_channel_failure(db, row.id, reason="stream_incomplete", was_probe=True)
+            db.refresh(row)
+            assert row.status == "DISABLED" and row.consecutive_failures == 2
