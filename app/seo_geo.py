@@ -362,11 +362,13 @@ def render_portal_html(
         f'  <meta property="og:title" content="{escape(meta["title"])}" />\n'
         f'  <meta property="og:description" content="{escape(meta["desc"])}" />\n'
         f'  <meta property="og:url" content="{escape(canonical_url)}" />\n'
+        f'  <meta property="og:image" content="{escape(base)}/static/characters/hero-banner.webp" />\n'
         f'  <meta property="og:site_name" content="MOLIPLY" />\n'
         f'  <meta property="og:type" content="website" />\n'
         f'  <meta name="twitter:card" content="summary_large_image" />\n'
         f'  <meta name="twitter:title" content="{escape(meta["title"])}" />\n'
         f'  <meta name="twitter:description" content="{escape(meta["desc"])}" />\n'
+        f'  <meta name="twitter:image" content="{escape(base)}/static/characters/hero-banner.webp" />\n'
         f'  <meta name="author" content="Mosiken LLC" />\n'
         f"  {ld_scripts}\n"
         f"  {init_script}"
