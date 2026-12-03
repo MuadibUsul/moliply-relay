@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from decimal import Decimal
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, UniqueConstraint
+from sqlalchemy import JSON, Boolean, Date, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
@@ -69,6 +69,12 @@ class RelayChannel(Base):
     sticky_ttl_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=300)
     first_byte_timeout_sec: Mapped[int] = mapped_column(Integer, nullable=False, default=15)
     cost_multiplier: Mapped[Decimal] = mapped_column(Numeric(8, 4), nullable=False, default=Decimal("1.0000"))
+    pool_tag: Mapped[str] = mapped_column(String(64), nullable=False, default="", index=True)
+    budget_limit_usd: Mapped[Decimal] = mapped_column(Numeric(14, 6), nullable=False, default=Decimal("0"))
+    daily_budget_usd: Mapped[Decimal] = mapped_column(Numeric(14, 6), nullable=False, default=Decimal("0"))
+    used_budget_usd: Mapped[Decimal] = mapped_column(Numeric(14, 6), nullable=False, default=Decimal("0"))
+    daily_used_usd: Mapped[Decimal] = mapped_column(Numeric(14, 6), nullable=False, default=Decimal("0"))
+    daily_budget_date: Mapped[str] = mapped_column(String(10), nullable=False, default="")
     status: Mapped[str] = mapped_column(String(24), nullable=False, default="ACTIVE", index=True)
     consecutive_failures: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     cooldown_until: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
@@ -183,6 +189,13 @@ class RelaySetting(Base):
 
 class RelayTopupOrder(Base):
     __tablename__ = "relay_topup_orders"
+    __table_args__ = (
+        Index(
+            "uq_relay_topup_orders_wise_provider_ref", "provider_ref", unique=True,
+            sqlite_where=text("payment_method = 'wise' AND provider_ref <> ''"),
+            postgresql_where=text("payment_method = 'wise' AND provider_ref <> ''"),
+        ),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     order_no: Mapped[str] = mapped_column(String(64), nullable=False, unique=True, index=True)
@@ -195,12 +208,26 @@ class RelayTopupOrder(Base):
     gateway_mode: Mapped[str] = mapped_column(String(24), nullable=False, default="manual")
     status: Mapped[str] = mapped_column(String(24), nullable=False, default="PENDING", index=True)
     provider_ref: Mapped[str] = mapped_column(String(128), nullable=False, default="")
+    payment_reference: Mapped[str] = mapped_column(String(128), nullable=False, default="", server_default="")
     checkout_url: Mapped[str] = mapped_column(Text, nullable=False, default="")
     qr_data: Mapped[str] = mapped_column(Text, nullable=False, default="")
     issued_key_prefix: Mapped[str] = mapped_column(String(32), nullable=False, default="")
     issued_key_plaintext_once: Mapped[str] = mapped_column(String(128), nullable=False, default="")
-    paid_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    paid_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow, index=True)
+
+
+class RelayOperatingExpense(Base):
+    __tablename__ = "relay_operating_expenses"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    request_id: Mapped[str] = mapped_column(String(36), nullable=False, unique=True)
+    expense_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    amount_usd: Mapped[Decimal] = mapped_column(Numeric(14, 6), nullable=False)
+    category: Mapped[str] = mapped_column(String(16), nullable=False)
+    description: Mapped[str] = mapped_column(String(240), nullable=False, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
+    voided_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
 class RelayRedeemCode(Base):

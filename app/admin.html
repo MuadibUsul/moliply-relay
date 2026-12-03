@@ -81,9 +81,98 @@
     .toast { position: fixed; right: 24px; bottom: 24px; z-index: 95; padding: 12px 18px; border-radius: 12px; background: #0EA5E9; color: #031525; font-weight: 600; font-size: 13px; box-shadow: 0 16px 40px rgba(0,0,0,0.45); max-width: 420px; }
     .modal-bg { position: fixed; inset: 0; z-index: 80; background: rgba(2,10,18,0.72); backdrop-filter: blur(6px); display: flex; align-items: center; justify-content: center; padding: 18px; }
     .modal-box { width: 100%; max-width: 520px; background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 22px; max-height: 90vh; overflow-y: auto; }
+    .wise-review { position: fixed; inset: 0; margin: auto; width: calc(100% - 24px); color: var(--ink); }
+    .wise-review::backdrop { background: rgba(0,0,0,0.62); }
+    .wise-review fieldset { min-inline-size: 0; border: 0; }
     .tpl-pills { display: flex; gap: 5px; flex-wrap: wrap; margin-bottom: 8px; }
     .tpl-pill { font-size: 11px; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel-2); cursor: pointer; color: var(--ink-2); }
     .tpl-pill:hover { border-color: var(--accent); color: var(--ink); }
+    #pane-overview [id], #orders-title, #diag-heading, #ch-name, #ch-pool-title, #ch-official-title, #subscription-pool-title { scroll-margin-top: 120px; }
+    #pane-overview :focus-visible, .tab-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+    #pane-overview button:disabled { opacity: 0.55; cursor: wait; }
+    .ops-heading, .ops-section-head { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 12px 20px; }
+    .ops-heading { margin-bottom: 18px; }
+    .ops-heading h1 { font-size: clamp(27px, 4vw, 38px); font-weight: 700; line-height: 1.2; margin-bottom: 6px; }
+    .ops-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+    .ops-controls .field { width: auto; }
+    .ops-controls label, .ops-muted { color: var(--ink-2); }
+    .ops-setup { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 11px 0 8px; }
+    .ops-setup > div { border-left: 1px solid var(--line); padding: 3px 16px; display: grid; gap: 6px; justify-items: start; }
+    .ops-setup > div:first-child { border: 0; padding-left: 0; }
+    .ops-setup h3 { font-size: 14px; }
+    .ops-setup p { color: var(--ink-2); }
+    .ops-setup .btn { align-self: end; margin-top: 4px; }
+    .ops-overview, .ops-card { margin-bottom: 16px; }
+    .ops-status, .ops-empty { color: var(--ink-2); padding: 9px 0; }
+    .ops-status { min-height: 38px; }
+    .ops-error { color: var(--bad) !important; }
+    .ops-kpis { display: grid; gap: 10px; grid-template-columns: repeat(6, minmax(0, 1fr)); margin-bottom: 16px; }
+    .ops-kpi { min-width: 0; padding: 14px; }
+    .ops-kpi-profit { background: linear-gradient(145deg, var(--panel-2), var(--panel)); border-color: #246187; }
+    .ops-kpi dt { color: var(--ink-2); font-weight: 600; }
+    .ops-kpi dd { font-variant-numeric: tabular-nums; font-size: clamp(18px, 1.9vw, 25px); font-weight: 700; line-height: 1.35; margin: 6px 0 3px; overflow-wrap: anywhere; }
+    .ops-kpi p { color: var(--ink-2); font-size: 12px; }
+    .ops-negative { color: var(--bad); }
+    .ops-section-head { margin-bottom: 10px; }
+    .ops-section-head h2, .ops-card h2 { font-size: 17px; }
+    .ops-plot { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: stretch; gap: 10px; margin-top: 18px; }
+    .ops-axis { display: flex; flex-direction: column; justify-content: space-between; color: var(--ink-2); font-size: 11px; font-variant-numeric: tabular-nums; text-align: right; }
+    .ops-bars { height: clamp(108px, 17vw, 170px); position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: clamp(1px, 0.28vw, 4px); border-block: 1px solid var(--line); }
+    .ops-bars::before { content: ""; position: absolute; inset: 50% 0 auto; border-top: 1px dashed var(--line); pointer-events: none; }
+    .ops-bars::after { content: ""; position: absolute; inset: var(--zero) 0 auto; border-top: 1px solid var(--ink-3); pointer-events: none; }
+    .ops-bar-slot { position: relative; min-width: 0; }
+    .ops-bar { position: absolute; inset: var(--top) 0 auto; height: var(--height); border-radius: 3px 3px 0 0; background: var(--accent); }
+    .ops-bar-negative { background: var(--bad); border-radius: 0 0 3px 3px; }
+    .ops-chart-dates { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 8px; margin-top: 6px; color: var(--ink-2); font-size: 11px; font-variant-numeric: tabular-nums; }
+    .ops-split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+    .ops-table { overflow-x: auto; }
+    .ops-table th { color: var(--ink-2); }
+    .ops-table td:first-child { min-width: 7rem; overflow-wrap: anywhere; }
+    .ops-table .ops-number { white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
+    .ops-table .ops-notes { overflow-wrap: anywhere; }
+    .ops-details { margin-top: 12px; }
+    .ops-details summary { color: var(--ink-2); cursor: pointer; padding: 5px 0; }
+    .ops-details summary:hover { color: var(--ink); }
+    .ops-details[open] summary { margin-bottom: 10px; }
+    .ops-expense { display: grid; grid-template-columns: minmax(220px, 0.8fr) minmax(0, 1.6fr); gap: 18px; }
+    .ops-expense > * { min-width: 0; }
+    .ops-expense h3 { font-size: 14px; }
+    .ops-expense fieldset { min-width: 0; border: 0; }
+    .ops-expense form button { margin-top: 12px; }
+    .ops-expense-message { min-height: 22px; margin-top: 6px; color: var(--ink-2); }
+    .official-pool { margin-bottom: 18px; }
+    .official-pool h2 { font-size: 17px; margin-bottom: 4px; }
+    .official-pool-fields { border: 0; min-width: 0; }
+    .official-pool-grid { display: grid; grid-template-columns: minmax(230px, 0.7fr) minmax(0, 1.3fr); gap: 16px 22px; }
+    .official-pool textarea { font-family: var(--mono); resize: vertical; }
+    .official-pool-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; margin-top: 12px; }
+    .official-pool-actions label { display: flex; align-items: center; gap: 7px; }
+    .official-pool-errors { padding-left: 22px; margin-top: 8px; color: var(--warn); }
+    .official-pool button:disabled { cursor: wait; opacity: 0.55; }
+    .subscription-providers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 13px; }
+    .subscription-providers > div { border: 1px solid var(--line); border-radius: 10px; padding: 12px; min-width: 0; }
+    .subscription-providers dt { font-weight: 700; margin-bottom: 4px; }
+    .subscription-providers dd { color: var(--ink-2); overflow-wrap: anywhere; }
+    .subscription-providers dd[data-available="true"] { color: var(--good); }
+    #subscription-callback-url { display: block; overflow-wrap: anywhere; }
+    .subscription-pool button:disabled { opacity: 0.55; cursor: default; }
+    .subscription-providers dd { margin-bottom: 10px; }
+    #subscription-manual-form { margin: 14px 0 0; }
+    #subscription-manual-form .field { width: 100%; font-family: var(--mono); }
+    #subscription-manual-hint { margin: 0 0 8px; }
+    @media (max-width: 1080px) { .ops-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+    @media (max-width: 750px) {
+      .ops-split, .ops-expense { grid-template-columns: minmax(0, 1fr); gap: 0; }
+      .ops-expense { gap: 16px; }
+      .official-pool-grid { grid-template-columns: minmax(0, 1fr); gap: 0; }
+    }
+    @media (max-width: 570px) {
+      .ops-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .ops-setup { grid-template-columns: minmax(0, 1fr); }
+      .ops-setup > div { border: 0; border-top: 1px solid var(--line); padding: 10px 0; }
+      .subscription-providers { grid-template-columns: minmax(0, 1fr); }
+      #pane-overview [id], #orders-title, #diag-heading, #ch-name, #ch-pool-title, #ch-official-title, #subscription-pool-title { scroll-margin-top: 175px; }
+    }
   </style>
 </head>
 <body>
@@ -92,8 +181,8 @@
       <div class="brand"><span class="brand-mark">/</span><span>MOLIPLY.COM</span></div>
       <span class="domain-pill">MOSIKEN LLC · 网关控制面</span>
     </div>
-    <nav class="tabs" id="nav-tabs">
-      <button class="tab-btn active" data-tab="overview" onclick="setTab('overview')">关注台 &amp; 流量</button>
+    <nav class="tabs" id="nav-tabs" aria-label="管理导航">
+      <button class="tab-btn active" data-tab="overview" aria-current="page" onclick="setTab('overview')">运营总览</button>
       <button class="tab-btn" data-tab="channels" onclick="setTab('channels')">上游渠道池</button>
       <button class="tab-btn" data-tab="billing" onclick="setTab('billing')">订单 &amp; 卡密营销</button>
       <button class="tab-btn" data-tab="users" onclick="setTab('users')">客户 &amp; 分组</button>
@@ -125,36 +214,279 @@
 
   <main id="app-view" class="wrap hidden">
     <div id="sec-warn-bar" class="alert-banner bad hidden"></div>
-    <div id="attention-bar" class="alert-banner"></div>
 
-    <!-- TAB 1: OVERVIEW & RECENT LOGS -->
-    <section id="pane-overview">
-      <div class="kpi-grid" id="kpi-box"></div>
-      <div class="card">
-        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px">
+    <section id="pane-overview" aria-labelledby="ops-title">
+      <header class="ops-heading">
+        <div>
+          <h1 id="ops-title">运营总览</h1>
+          <p class="ops-muted">查看网关用量、充值实收与经营利润。</p>
+        </div>
+        <div class="ops-controls">
+          <label for="ops-period">统计范围</label>
+          <select class="field" id="ops-period" onchange="loadAnalytics()">
+            <option value="7">近 7 天</option>
+            <option value="30" selected>近 30 天</option>
+            <option value="90">近 90 天</option>
+          </select>
+          <button class="btn" type="button" onclick="refreshOps()">刷新数据</button>
+        </div>
+      </header>
+
+      <section class="card ops-overview" aria-labelledby="ops-setup-title">
+        <h2 id="ops-setup-title" style="font-size:17px">运营下一步</h2>
+        <div class="ops-setup">
           <div>
-            <h2 style="font-size:15px">最近网关调用流水（零内容留存）</h2>
-            <p style="font-size:12px;color:var(--ink-3)">实时核验模型、分组倍率、Prompt Cache 命中、BYOK 路由与首字延迟 TTFT</p>
+            <h3>上游渠道</h3>
+            <p id="ops-channel-state" role="status">正在检查渠道状态…</p>
+            <button class="btn" id="ops-channel-action" type="button" onclick="openOpsArea('channels', 'ch-official-title')">管理渠道</button>
           </div>
-          <div style="display:flex;gap:8px">
-            <button class="btn" onclick="runPatrolNow()">⚡ 立即巡检号池</button>
-            <button class="btn" onclick="loadAll()">↻ 刷新全局数据</button>
+          <div>
+            <h3>收款与订单</h3>
+            <p id="ops-payment-state" role="status">正在检查收款配置…</p>
+            <button class="btn" id="ops-payment-action" type="button" onclick="openOpsArea('diag', 'diag-heading')">查看收款配置</button>
+          </div>
+          <div>
+            <h3>运营支出</h3>
+            <p id="ops-expense-state" role="status">正在读取运营支出…</p>
+            <button class="btn" type="button" onclick="openOpsArea('overview', 'ops-expense-date')">记录支出</button>
           </div>
         </div>
-        <div style="overflow-x:auto">
-          <table>
-            <thead><tr><th>时间 / Request ID</th><th>模型</th><th>协议 / 分组 / 来源</th><th>输入 / 输出 / 缓存读</th><th>TTFT</th><th>实收 / 上游成本</th><th>状态</th></tr></thead>
-            <tbody id="logs-tbody"></tbody>
-          </table>
+      </section>
+
+      <p class="ops-status" id="ops-status" role="status">正在加载运营数据…</p>
+      <div id="ops-data" hidden aria-busy="true">
+        <div class="ops-kpis" id="ops-kpis" role="group" aria-label="所选期间关键指标"></div>
+        <section class="card ops-card" aria-labelledby="ops-trend-title">
+          <div class="ops-section-head">
+            <div>
+              <h2 id="ops-trend-title">每日趋势</h2>
+              <p class="ops-muted">当前 UTC 日期的数据会随运营活动更新。</p>
+            </div>
+            <div class="ops-controls">
+              <label for="ops-trend-metric">指标</label>
+              <select class="field" id="ops-trend-metric" onchange="renderOpsTrend()">
+                <option value="usage_charged_usd">用量扣费</option>
+                <option value="topup_cash_in_usd">充值实收</option>
+                <option value="upstream_estimated_usd">预计上游成本</option>
+                <option value="gross_profit_estimated_usd">预计毛利</option>
+                <option value="net_profit_estimated_usd">预计净利</option>
+                <option value="expense_usd">已录入支出</option>
+                <option value="requests">请求量</option>
+              </select>
+            </div>
+          </div>
+          <p class="ops-empty" id="ops-trend-empty" hidden></p>
+          <div id="ops-chart" aria-hidden="true"></div>
+          <details class="ops-details" id="ops-trend-details">
+            <summary>查看每日数值</summary>
+            <div class="ops-table" role="region" aria-label="每日数值" tabindex="0">
+              <table>
+                <thead><tr><th scope="col">UTC 日期</th><th class="ops-number" scope="col" id="ops-trend-column">用量扣费</th></tr></thead>
+                <tbody id="ops-trend-rows"></tbody>
+              </table>
+            </div>
+          </details>
+        </section>
+        <div class="ops-split">
+          <section class="card ops-card" aria-labelledby="ops-model-title">
+            <div class="ops-section-head"><div><h2 id="ops-model-title">热门模型</h2><p class="ops-muted">按用量扣费排序，最多 10 项。</p></div></div>
+            <div class="ops-table" role="region" aria-label="模型用量明细" tabindex="0">
+              <table>
+                <thead><tr><th scope="col">模型</th><th class="ops-number" scope="col">请求</th><th class="ops-number" scope="col">扣费</th><th class="ops-number" scope="col">预计成本</th><th class="ops-number" scope="col">预计毛利</th></tr></thead>
+                <tbody id="ops-model-rows"></tbody>
+              </table>
+            </div>
+          </section>
+          <section class="card ops-card" aria-labelledby="ops-channel-title">
+            <div class="ops-section-head"><div><h2 id="ops-channel-title">热门渠道</h2><p class="ops-muted">按用量扣费排序，最多 10 项。</p></div></div>
+            <div class="ops-table" role="region" aria-label="渠道用量明细" tabindex="0">
+              <table>
+                <thead><tr><th scope="col">渠道</th><th class="ops-number" scope="col">请求</th><th class="ops-number" scope="col">扣费</th><th class="ops-number" scope="col">预计成本</th><th class="ops-number" scope="col">预计毛利</th></tr></thead>
+                <tbody id="ops-channel-rows"></tbody>
+              </table>
+            </div>
+          </section>
         </div>
       </div>
+
+      <section class="card ops-card" aria-labelledby="ops-expense-title">
+        <div class="ops-section-head">
+          <div>
+            <h2 id="ops-expense-title">运营支出</h2>
+            <p class="ops-muted">用于估算净利。请填写支付手续费、托管等其他成本；上游成本已从毛利扣除。</p>
+          </div>
+        </div>
+        <div class="ops-expense">
+          <form id="ops-expense-form" onsubmit="saveExpense(event)">
+            <h3>添加记录</h3>
+            <fieldset id="ops-expense-fields">
+              <label class="lbl" for="ops-expense-date">发生日期（UTC）</label>
+              <input class="field" id="ops-expense-date" type="date" onfocus="setExpenseDate()" required />
+              <label class="lbl" for="ops-expense-amount">金额（USD）</label>
+              <input class="field" id="ops-expense-amount" type="number" min="0.000001" max="99999999.999999" step="0.000001" inputmode="decimal" placeholder="例如 12.50" required />
+              <label class="lbl" for="ops-expense-category">类别</label>
+              <select class="field" id="ops-expense-category">
+                <option value="payment_fee">支付手续费</option>
+                <option value="hosting">服务器与托管</option>
+                <option value="ops">日常运营</option>
+                <option value="tax">税费</option>
+                <option value="other">其他</option>
+              </select>
+              <label class="lbl" for="ops-expense-description">备注（选填）</label>
+              <input class="field" id="ops-expense-description" maxlength="240" />
+              <button class="btn btn-primary" id="ops-expense-save" type="submit">保存支出</button>
+            </fieldset>
+            <p class="ops-expense-message" id="ops-expense-message" role="status"></p>
+          </form>
+          <div>
+            <h3 id="ops-expense-list-title" tabindex="-1">期间支出记录</h3>
+            <p class="ops-muted">如需更正，作废旧记录后重新录入。作废的金额会从已录入支出中移除。</p>
+            <div class="ops-table" role="region" aria-label="期间支出记录" tabindex="0">
+              <table>
+                <thead><tr><th scope="col">UTC 日期</th><th scope="col">类别 / 备注</th><th class="ops-number" scope="col">金额</th><th scope="col">操作</th></tr></thead>
+                <tbody id="ops-expense-rows"><tr><td class="ops-empty" colspan="4">正在加载支出记录…</td></tr></tbody>
+              </table>
+            </div>
+            <p class="ops-expense-message" id="ops-expense-list-message" role="status"></p>
+          </div>
+        </div>
+      </section>
+
+      <details class="card ops-card ops-details">
+        <summary>最近调用明细</summary>
+        <div class="ops-section-head">
+          <p class="ops-muted" id="ops-health">正在读取最近 24 小时的网关状态…</p>
+          <button class="btn" type="button" onclick="runPatrolNow()">立即巡检渠道</button>
+        </div>
+        <div class="ops-table" role="region" aria-label="最近网关调用" tabindex="0">
+          <table>
+            <thead><tr><th>时间 / Request ID</th><th>模型</th><th>协议 / 分组 / 来源</th><th>输入 / 输出 / 缓存读</th><th>首字延迟</th><th>扣费 / 预计成本</th><th>状态</th></tr></thead>
+            <tbody id="logs-tbody"><tr><td class="ops-empty" colspan="7">正在加载调用记录…</td></tr></tbody>
+          </table>
+        </div>
+      </details>
     </section>
 
     <!-- TAB 2: UPSTREAM CHANNELS -->
     <section id="pane-channels" class="hidden">
+      <section class="card ops-card subscription-pool" aria-labelledby="subscription-pool-title">
+        <div class="ops-section-head">
+          <div>
+            <h2 id="subscription-pool-title" tabindex="-1">订阅号池</h2>
+            <p class="ops-muted">通过厂商登录授权接入订阅用量。新账号绑定后先暂停，可在渠道列表启用。</p>
+          </div>
+          <button class="btn hidden" type="button" id="subscription-view" onclick="viewSubscriptionPool()">查看订阅渠道</button>
+        </div>
+        <dl class="subscription-providers">
+          <div>
+            <dt>ChatGPT Plus / Pro</dt><dd id="subscription-openai">正在读取配置</dd>
+            <button class="btn btn-primary" type="button" id="subscription-start" onclick="startSubscriptionAuthorization('openai')" disabled>使用 ChatGPT 登录并授权</button>
+          </div>
+          <div>
+            <dt>Claude Pro / Max</dt><dd id="subscription-anthropic">正在读取配置</dd>
+            <button class="btn" type="button" id="subscription-start-anthropic" onclick="startSubscriptionAuthorization('anthropic')" disabled>获取 Claude 授权码</button>
+          </div>
+          <div>
+            <dt>Gemini Google AI Pro / Ultra</dt><dd id="subscription-gemini">正在读取配置</dd>
+            <button class="btn" type="button" id="subscription-start-gemini" onclick="startSubscriptionAuthorization('gemini')" disabled>获取 Google 授权码</button>
+          </div>
+        </dl>
+        <form id="subscription-manual-form" class="hidden" autocomplete="off" onsubmit="completeManualSubscription(event)">
+          <p class="ops-muted" id="subscription-manual-hint"></p>
+          <input class="field" id="subscription-manual-code" autocomplete="off" spellcheck="false" required>
+          <input type="hidden" id="subscription-manual-state">
+          <div class="official-pool-actions">
+            <a class="btn hidden" id="subscription-manual-link" target="_blank" rel="noopener noreferrer">打开授权页面</a>
+            <button class="btn btn-primary" type="submit" id="subscription-manual-submit">提交授权码</button>
+            <button class="btn" type="button" onclick="cancelManualSubscription()">取消</button>
+          </div>
+        </form>
+        <div class="official-pool-actions">
+          <button class="btn hidden" type="button" id="subscription-retry" onclick="loadSubscriptionProviders()">刷新接入状态</button>
+          <p id="subscription-result" role="status"></p>
+        </div>
+        <details id="subscription-setup" class="ops-details hidden">
+          <summary>查看 OAuth 回调地址</summary>
+          <code id="subscription-callback-url"></code>
+        </details>
+        <details id="subscription-import" class="ops-details">
+          <summary>批量导入 refresh token（已有登录态时免逐个授权）</summary>
+          <form onsubmit="importSubscriptionBatch(event)" autocomplete="off">
+            <div class="official-pool-grid">
+              <div>
+                <label class="lbl" for="subscription-import-provider">厂商</label>
+                <select class="field" id="subscription-import-provider">
+                  <option value="openai">ChatGPT</option>
+                  <option value="anthropic">Claude</option>
+                  <option value="gemini">Gemini</option>
+                </select>
+              </div>
+              <div>
+                <label class="lbl" for="subscription-import-lines">refresh token（每行一个）</label>
+                <textarea class="field" id="subscription-import-lines" rows="5" spellcheck="false"
+                  placeholder="Gemini 可写成 &lt;refresh_token&gt;|&lt;项目ID&gt; 跳过项目发现"></textarea>
+              </div>
+            </div>
+            <div class="official-pool-actions">
+              <button class="btn btn-primary" type="submit" id="subscription-import-submit">开始导入</button>
+              <p id="subscription-import-result" role="status"></p>
+            </div>
+          </form>
+        </details>
+      </section>
+      <section class="card official-pool" aria-labelledby="ch-official-title">
+        <div class="ops-section-head">
+          <div>
+            <h2 id="ch-official-title" tabindex="-1">官方 API 号池</h2>
+            <p class="ops-muted">一次导入一家厂商的 API Key。通过验证的密钥会加密存入同一分组。</p>
+          </div>
+          <button class="btn" type="button" onclick="openOpsArea('channels', 'ch-name')">自定义渠道</button>
+        </div>
+        <form id="ch-official-form" onsubmit="importOfficialPool(event)" autocomplete="off">
+          <fieldset class="official-pool-fields" id="ch-official-fields">
+            <div class="official-pool-grid">
+              <div>
+                <label class="lbl" for="ch-official-provider">厂商</label>
+                <select class="field" id="ch-official-provider" required>
+                  <option value="">选择厂商</option>
+                  <option value="anthropic">Anthropic · Claude</option>
+                  <option value="openai">OpenAI</option>
+                  <option value="gemini">Google · Gemini</option>
+                </select>
+                <label class="lbl" for="ch-official-group">使用分组</label>
+                <select class="field" id="ch-official-group" required>
+                  <option value="">正在加载分组…</option>
+                </select>
+                <label class="lbl" for="ch-official-budget">每条渠道日预算（USD，0 为不限）</label>
+                <input class="field" id="ch-official-budget" type="number" min="0" max="100000" step="0.000001" inputmode="decimal" value="0" />
+              </div>
+              <div>
+                <label class="lbl" for="ch-official-keys">官方 API Key</label>
+                <textarea class="field" id="ch-official-keys" rows="6" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="ch-official-help" placeholder="每行粘贴一条 API Key，单次最多 25 条" required></textarea>
+                <p class="ops-muted" id="ch-official-help">验证只读取厂商的模型列表。启用后，分组请求会消耗官方 API 额度。</p>
+              </div>
+            </div>
+            <div class="official-pool-actions">
+              <button class="btn btn-primary" id="ch-official-submit" type="submit">验证并导入</button>
+              <label for="ch-official-activate"><input type="checkbox" id="ch-official-activate" /> 导入后直接启用</label>
+            </div>
+          </fieldset>
+          <div class="official-pool-actions">
+            <p id="ch-official-status" role="status"></p>
+            <button class="btn hidden" id="ch-official-view" type="button">查看号池</button>
+          </div>
+          <ul class="official-pool-errors hidden" id="ch-official-errors" aria-label="验证失败明细"></ul>
+        </form>
+      </section>
       <div class="grid-2">
         <form class="card" onsubmit="createChannel(event)">
-          <h2 style="font-size:15px;margin-bottom:4px">新增上游通道</h2>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px">
+            <h2 style="font-size:15px;margin:0" id="ch-form-title">新增上游通道</h2>
+            <div style="display:flex;gap:4px">
+              <button type="button" class="btn btn-primary" id="btn-mode-single" style="padding:3px 10px;font-size:11.5px" onclick="setChCreateMode('single')">单条接入</button>
+              <button type="button" class="btn" id="btn-mode-batch" style="padding:3px 10px;font-size:11.5px" onclick="setChCreateMode('batch')">批量建池导入</button>
+            </div>
+          </div>
           <p style="font-size:11.5px;color:var(--ink-3);margin-bottom:8px">点击下方快捷模板可一键填入各大厂商标准地址：</p>
           <div class="tpl-pills">
             <button type="button" class="tpl-pill" onclick="applyChTpl('Anthropic-Official','anthropic','https://api.anthropic.com')">Anthropic 官方</button>
@@ -168,8 +500,16 @@
             <button type="button" class="tpl-pill" onclick="applyChTpl('DashScope-Qwen','openai','https://dashscope.aliyuncs.com/compatible-mode/v1','/v1/chat/completions',10,false)">阿里百炼 · 北京</button>
             <button type="button" class="tpl-pill" onclick="applyChTpl('Zhipu-GLM','openai','https://open.bigmodel.cn/api/paas/v4')">智谱 GLM</button>
           </div>
-          <label class="lbl">渠道名称</label>
-          <input class="field" id="ch-name" placeholder="如 Anthropic-Official-Primary" required />
+          <div style="display:grid;grid-template-columns:2fr 1fr;gap:8px">
+            <div>
+              <label class="lbl" id="lbl-ch-name">渠道名称</label>
+              <input class="field" id="ch-name" placeholder="如 Anthropic-Official-Primary" minlength="2" maxlength="96" required />
+            </div>
+            <div>
+              <label class="lbl">号池批次标签</label>
+              <input class="field" id="ch-pool-tag" placeholder="如 anthropic-pool" maxlength="64" />
+            </div>
+          </div>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
             <div>
               <label class="lbl">协议</label>
@@ -183,19 +523,34 @@
               <label class="lbl">鉴权模式</label>
               <select class="field" id="ch-auth">
                 <option value="api_key">商业 API Key</option>
-                <option value="oauth_token">OAuth 订阅令牌池</option>
-                <option value="cce_pool">CCE 本地号池</option>
+                <option value="gcp_service_account">Google Cloud 服务账号 (JSON)</option>
+                <option value="oauth_token">标准 OAuth2 令牌</option>
+                <option value="cce_pool">CCE 本地通道</option>
               </select>
             </div>
           </div>
           <label class="lbl">上游 Base URL</label>
-          <input class="field" id="ch-base" value="https://api.anthropic.com" required />
-          <label class="lbl">API Key / Access Token</label>
-          <input class="field" id="ch-key" type="password" placeholder="AES-256-GCM 加密入库，页面不回显" />
+          <input class="field" id="ch-base" type="url" value="https://api.anthropic.com" maxlength="256" required />
+
+          <div id="box-single-secret">
+            <label class="lbl">API Key / 服务账号 JSON / Access Token</label>
+            <input class="field" id="ch-key" type="password" autocomplete="off" placeholder="加密保存（GCP 模式可直接粘贴单行 JSON）" />
+          </div>
+          <div id="box-batch-secrets" class="hidden">
+            <label class="lbl" for="ch-batch-keys">凭证列表（每行 1 条 API Key 或单行 JSON，最多 500 条，可加上 <code>名称|</code>）</label>
+            <textarea class="field" id="ch-batch-keys" rows="5" spellcheck="false" autocomplete="off" style="font-family:var(--mono);font-size:11.5px" placeholder="sk-ant-api03-xxxx...&#10;备用2号|sk-ant-api03-yyyy..."></textarea>
+            <label class="lbl">出口代理池（选填，每行 1 个 socks5/http 代理，自动轮询分配给各渠道）</label>
+            <textarea class="field" id="ch-batch-proxies" rows="2" spellcheck="false" autocomplete="off" style="font-family:var(--mono);font-size:11.5px" placeholder="socks5://user:pass@proxy.example:1080&#10;http://user:pass@proxy.example:8080"></textarea>
+          </div>
+
           <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px">
-            <div><label class="lbl">所属分组</label><input class="field" id="ch-group" value="default" /></div>
-            <div><label class="lbl">优先级 (小优先)</label><input class="field" id="ch-prio" type="number" value="10" /></div>
-            <div><label class="lbl">最大并发</label><input class="field" id="ch-conc" type="number" value="20" /></div>
+            <div><label class="lbl">所属分组</label><input class="field" id="ch-group" value="default" maxlength="48" /></div>
+            <div><label class="lbl">优先级 (小优先)</label><input class="field" id="ch-prio" type="number" value="10" min="1" max="100" /></div>
+            <div><label class="lbl">单号最大并发</label><input class="field" id="ch-conc" type="number" value="20" min="1" max="500" /></div>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+            <div><label class="lbl">单号总预算封顶 ($，0=不限)</label><input class="field" id="ch-budget-total" type="number" step="0.000001" min="0" max="1000000" value="0" /></div>
+            <div><label class="lbl">单号日预算封顶 ($，0=不限)</label><input class="field" id="ch-budget-daily" type="number" step="0.000001" min="0" max="100000" value="0" /></div>
           </div>
           <label class="lbl" for="ch-allowed-groups">额外可访问的分组（逗号分隔）</label>
           <input class="field" id="ch-allowed-groups" placeholder="留空时仅所属分组可用" />
@@ -206,23 +561,44 @@
           <label class="lbl">模型名映射 Model Map（选填，每行 外部模型=上游真实模型）</label>
           <textarea class="field" id="ch-map" rows="2" placeholder="如 claude-sonnet-5-5=claude-sonnet-4-20250514"></textarea>
           <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px">
-            <div><label class="lbl">代理 Proxy</label><input class="field" id="ch-proxy" placeholder="选填 socks5/http" /></div>
-            <div><label class="lbl">首字超时(s)</label><input class="field" id="ch-ttft-to" type="number" value="15" /></div>
-            <div><label class="lbl">成本倍率</label><input class="field" id="ch-mult" type="number" step="0.05" value="1.0" /></div>
+            <div id="box-single-proxy"><label class="lbl">代理 Proxy</label><input class="field" id="ch-proxy" type="password" autocomplete="off" placeholder="选填 socks5/http" /></div>
+            <div><label class="lbl">首字超时(s)</label><input class="field" id="ch-ttft-to" type="number" value="15" min="1" max="120" /></div>
+            <div><label class="lbl">成本倍率</label><input class="field" id="ch-mult" type="number" step="0.0001" value="1.0" min="0" max="10" /></div>
           </div>
           <label class="lbl"><input id="ch-patrol" type="checkbox" checked /> 定时巡检模型列表</label>
-          <button class="btn btn-primary" type="submit" style="width:100%;margin-top:14px;padding:9px">保存并激活上游渠道</button>
+          <button class="btn btn-primary" id="btn-ch-submit" type="submit" style="width:100%;margin-top:14px;padding:9px">保存并激活上游渠道</button>
         </form>
 
         <div class="card" style="overflow-x:auto">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
-            <h2 style="font-size:15px">已接入上游渠道池</h2>
-            <button class="btn" onclick="runPatrolNow()">⚡ 批量健康探活</button>
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px">
+            <h2 id="ch-pool-title" tabindex="-1" style="font-size:15px;margin:0">已接入上游渠道池</h2>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+              <select class="field" id="ch-filter-pool" style="width:auto;padding:4px 8px;font-size:11.5px" onchange="loadChannelPool(this.value)">
+                <option value="">全部号池批次</option>
+              </select>
+              <select class="field" id="ch-filter-status" style="width:auto;padding:4px 8px;font-size:11.5px" onchange="renderChannelsTable()">
+                <option value="">全部状态</option>
+                <option value="ACTIVE">仅看 ACTIVE</option>
+                <option value="ABNORMAL">仅看熔断/限额/异常</option>
+                <option value="DISABLED">仅看已暂停</option>
+              </select>
+              <button class="btn" onclick="bulkPoolAction('probe')">⚡ 批量探活</button>
+              <button class="btn" onclick="bulkPoolAction('enable')">批量启用</button>
+              <button class="btn" onclick="bulkPoolAction('disable')">批量暂停</button>
+              <button class="btn" onclick="bulkPoolAction('reset_circuit')">解除熔断</button>
+              <button class="btn" onclick="bulkPoolAction('reset_daily_usage')">重置当日用量</button>
+              <button class="btn btn-danger" onclick="bulkPoolAction('delete_dead')">清理失效号</button>
+            </div>
           </div>
           <table>
-            <thead><tr><th>ID / 名称 / 地址</th><th>协议 / 分组</th><th>支持模型 / 映射</th><th>优先级 / 并发</th><th>状态</th><th>操作</th></tr></thead>
+            <thead><tr><th style="width:28px"><input type="checkbox" id="ch-sel-all" aria-label="选择当前显示的所有渠道" onchange="toggleSelectAllCh(this.checked)" /></th><th>ID / 名称 / 批次</th><th>协议 / 分组</th><th>预算消耗 / 实时水位</th><th>优先级 / 并发</th><th>状态</th><th>操作</th></tr></thead>
             <tbody id="ch-tbody"></tbody>
           </table>
+          <div id="ch-pager" class="hidden" style="display:flex;gap:8px;align-items:center;justify-content:flex-end;margin-top:10px;font-size:12px">
+            <button class="btn" type="button" id="ch-prev" onclick="goChannelPage(-1)">← 上一页</button>
+            <span id="ch-page-label" class="ops-muted"></span>
+            <button class="btn" type="button" id="ch-next" onclick="goChannelPage(1)">下一页 →</button>
+          </div>
         </div>
       </div>
     </section>
@@ -273,15 +649,26 @@
         <div class="card" style="overflow-x:auto">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
             <div>
-              <h2 style="font-size:15px">站内充值订单流水（支持人工核销入账）</h2>
-              <p style="font-size:12px;color:var(--ink-3)">客户提交的 USDT 转账或线下收款订单可在此一键确认入账</p>
+              <h2 id="orders-title" tabindex="-1" style="font-size:15px">站内充值订单</h2>
+              <p class="ops-muted">在 Wise 商户后台确认到账后，可在这里为订单发放额度。</p>
             </div>
-            <button class="btn" onclick="loadAll()">↻ 刷新</button>
+            <button class="btn" onclick="loadBillingOrders()">↻ 刷新</button>
           </div>
+          <form id="orders-filter" onsubmit="filterBillingOrders(event)" style="display:flex;align-items:end;gap:10px;flex-wrap:wrap;margin-bottom:12px">
+            <div>
+              <label class="lbl" for="orders-number">订单号</label>
+              <input class="field" id="orders-number" type="search" maxlength="64" autocomplete="off" spellcheck="false" />
+            </div>
+            <label style="display:flex;align-items:center;gap:6px;min-height:34px;font-size:12px">
+              <input id="orders-wise-review" type="checkbox" /> 仅显示待核对的 Wise 订单
+            </label>
+            <button class="btn" type="submit">查询</button>
+          </form>
           <table>
             <thead><tr><th>订单号 / 时间</th><th>客户邮箱</th><th>方式</th><th>金额</th><th>状态</th><th>操作</th></tr></thead>
             <tbody id="orders-tbody"></tbody>
           </table>
+          <p class="ops-muted" id="orders-status" role="status"></p>
         </div>
       </div>
 
@@ -433,7 +820,7 @@
       <div class="card" style="margin-bottom:18px">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px">
           <div>
-            <h2 style="font-size:16px">生产环境就绪度体检清单 (Production Readiness Checklist)</h2>
+            <h2 id="diag-heading" tabindex="-1" style="font-size:16px">生产环境就绪度体检清单 (Production Readiness Checklist)</h2>
             <p style="font-size:12px;color:var(--ink-3)">实时核查密钥安全、企业微信告警、谷歌邮箱验证、收款通道与异地灾备状态</p>
           </div>
           <div style="display:flex;gap:8px">
@@ -495,16 +882,28 @@
         <button type="button" class="btn" onclick="closeEditCh()">×</button>
       </div>
       <input type="hidden" id="ech-id" />
-      <label class="lbl">渠道名称</label>
-      <input class="field" id="ech-name" required />
+      <div style="display:grid;grid-template-columns:2fr 1fr;gap:8px">
+        <div>
+          <label class="lbl">渠道名称</label>
+          <input class="field" id="ech-name" minlength="2" maxlength="96" required />
+        </div>
+        <div>
+          <label class="lbl">号池批次标签</label>
+          <input class="field" id="ech-pool-tag" placeholder="选填" maxlength="64" />
+        </div>
+      </div>
       <label class="lbl">上游 Base URL</label>
-      <input class="field" id="ech-base" required />
-      <label class="lbl">替换密钥（留空则保持原加密密钥不变）</label>
-      <input class="field" id="ech-key" type="password" placeholder="留空不修改" />
+      <input class="field" id="ech-base" type="url" maxlength="256" required />
+      <label class="lbl" for="ech-key" id="lbl-ech-key">替换凭证（选填）</label>
+      <input class="field" id="ech-key" type="password" autocomplete="off" />
       <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px">
-        <div><label class="lbl">所属分组</label><input class="field" id="ech-group" /></div>
-        <div><label class="lbl">优先级</label><input class="field" id="ech-prio" type="number" /></div>
-        <div><label class="lbl">最大并发</label><input class="field" id="ech-conc" type="number" /></div>
+        <div><label class="lbl">所属分组</label><input class="field" id="ech-group" maxlength="48" /></div>
+        <div><label class="lbl">优先级</label><input class="field" id="ech-prio" type="number" min="1" max="100" /></div>
+        <div><label class="lbl">最大并发</label><input class="field" id="ech-conc" type="number" min="1" max="500" /></div>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+        <div><label class="lbl">总预算封顶 ($，0=不限)</label><input class="field" id="ech-budget-total" type="number" step="0.000001" min="0" max="1000000" /></div>
+        <div><label class="lbl">日预算封顶 ($，0=不限)</label><input class="field" id="ech-budget-daily" type="number" step="0.000001" min="0" max="100000" /></div>
       </div>
       <label class="lbl" for="ech-allowed-groups">额外可访问的分组（逗号分隔）</label>
       <input class="field" id="ech-allowed-groups" placeholder="留空时仅所属分组可用" />
@@ -515,29 +914,128 @@
       <label class="lbl">Model Map 模型映射（每行 外部名=上游名）</label>
       <textarea class="field" id="ech-map" rows="3"></textarea>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
-        <div><label class="lbl">首字超时 (s)</label><input class="field" id="ech-ttft" type="number" /></div>
-        <div><label class="lbl">成本系数</label><input class="field" id="ech-mult" type="number" step="0.05" /></div>
+        <div><label class="lbl">首字超时 (s)</label><input class="field" id="ech-ttft" type="number" min="1" max="120" /></div>
+        <div><label class="lbl">成本系数</label><input class="field" id="ech-mult" type="number" step="0.0001" min="0" max="10" /></div>
       </div>
-      <label class="lbl"><input id="ech-patrol" type="checkbox" /> 定时巡检模型列表</label>
+      <div style="display:flex;gap:14px;align-items:center;margin-top:8px">
+        <label class="lbl" style="margin:0"><input id="ech-patrol" type="checkbox" /> 定时巡检模型列表</label>
+        <label class="lbl" style="margin:0"><input id="ech-reset-budget" type="checkbox" /> 清零已消耗预算计数</label>
+      </div>
       <button class="btn btn-primary" type="submit" style="width:100%;margin-top:14px">保存渠道修改</button>
     </form>
   </div>
 
+  <dialog id="wise-order-review" class="modal-box wise-review" aria-labelledby="wise-review-title" aria-describedby="wise-review-help">
+    <form id="wise-review-form" onsubmit="submitWiseReview(event)">
+      <h2 id="wise-review-title" style="font-size:17px">核对 Wise 到账</h2>
+      <p id="wise-review-order" style="margin:6px 0;font-family:var(--mono);overflow-wrap:anywhere"></p>
+      <p id="wise-review-help" class="ops-muted"></p>
+      <p id="wise-review-reported" class="ops-muted" style="overflow-wrap:anywhere"></p>
+      <fieldset id="wise-review-fields">
+        <label class="lbl" for="wise-review-ref">Wise 交易编号</label>
+        <input class="field" id="wise-review-ref" maxlength="128" autocomplete="off" spellcheck="false" required autofocus />
+        <label class="lbl" for="wise-review-amount">付款金额（USD，扣费前）</label>
+        <input class="field" id="wise-review-amount" type="number" inputmode="decimal" min="0.01" step="0.01" required />
+        <div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-top:14px">
+          <button class="btn" type="button" onclick="closeWiseReview()">返回</button>
+          <button class="btn btn-danger hidden" id="wise-review-cancel" type="button" onclick="cancelWiseReview()">取消订单</button>
+          <button class="btn btn-good" type="submit">确认到账并发放额度</button>
+        </div>
+      </fieldset>
+      <p id="wise-review-status" class="ops-muted" role="status" style="margin-top:6px"></p>
+    </form>
+  </dialog>
+
   <div id="toast" class="toast hidden"></div>
 
   <script>
-    if (location.hash.includes('admin_token=')) {
-      const p = new URLSearchParams(location.hash.slice(1));
-      if (p.get('admin_token')) {
-        localStorage.setItem('moli_relay_admin_jwt', p.get('admin_token'));
+    let pendingSubscriptionReturn = null;
+    {
+      const params = new URLSearchParams(location.hash.slice(1));
+      if (params.has('subscription_oauth')) {
+        pendingSubscriptionReturn = {
+          status: params.get('subscription_oauth'),
+          channelId: Number(params.get('subscription_channel_id')),
+        };
+        history.replaceState(null, '', '/admin');
+      } else if (params.get('admin_token')) {
+        localStorage.setItem('moli_relay_admin_jwt', params.get('admin_token'));
         history.replaceState(null, '', '/admin');
       }
     }
 
     let TOKEN = localStorage.getItem('moli_relay_admin_jwt') || '';
+    const ANALYTICS_PATH = '/api/v1/admin/relay/analytics';
+    const OPS_COUNT = new Intl.NumberFormat('zh-CN');
+    const OPS_USD = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 8 });
+    const OPS_TREND_METRICS = {
+      usage_charged_usd: '用量扣费',
+      topup_cash_in_usd: '充值实收',
+      upstream_estimated_usd: '预计上游成本',
+      gross_profit_estimated_usd: '预计毛利',
+      net_profit_estimated_usd: '预计净利',
+      expense_usd: '已录入支出',
+      requests: '请求量',
+    };
+    const OPS_EXPENSE_CATEGORIES = {
+      payment_fee: '支付手续费',
+      hosting: '服务器与托管',
+      ops: '日常运营',
+      tax: '税费',
+      other: '其他',
+    };
+    let activeTab = 'overview';
+    let analyticsSequence = 0;
+    let overviewSequence = 0;
+    let analytics = null;
+    let expenseDraft = null;
+    let expenseSaving = false;
+    let billingOrderSequence = 0;
+    let billingOrders = [];
+    let billingOrderQuery = 'limit=80';
+    let wiseReviewOrder = null;
     let CHANNELS_CACHE = [];
     let GROUPS_CACHE = [];
     let PRICES_CACHE = [];
+    let CH_CREATE_MODE = 'single';
+    let channelLoadSequence = 0;
+    const SUBSCRIPTION_PATH = '/api/v1/admin/relay/subscription-pool';
+    const SUBSCRIPTION_TAGS = { openai: 'subscription-openai', anthropic: 'subscription-anthropic', gemini: 'subscription-gemini' };
+    const SUBSCRIPTION_LABELS = { openai: 'ChatGPT', anthropic: 'Claude', gemini: 'Gemini' };
+    const isManagedChannel = c => managedProvider(c) !== '';
+    const SUBSCRIPTION_PROVIDERS = ['openai', 'anthropic', 'gemini'];
+    let subscriptionLoadSequence = 0;
+    let subscriptionStarting = false;
+
+    function setChCreateMode(mode) {
+      CH_CREATE_MODE = mode;
+      const isBatch = mode === 'batch';
+      const auth = document.getElementById('ch-auth');
+      if (isBatch && auth.value === 'cce_pool') auth.value = 'api_key';
+      auth.querySelector('option[value="cce_pool"]').disabled = isBatch;
+      document.getElementById('btn-mode-single').className = isBatch ? 'btn' : 'btn btn-primary';
+      document.getElementById('btn-mode-batch').className = isBatch ? 'btn btn-primary' : 'btn';
+      document.getElementById('ch-form-title').textContent = isBatch ? '批量建池导入' : '新增上游通道';
+      document.getElementById('lbl-ch-name').textContent = isBatch ? '渠道命名前缀 (自动加 -001)' : '渠道名称';
+      document.getElementById('ch-name').placeholder = isBatch ? '如 Anthropic-Pool' : '如 Anthropic-Official-Primary';
+      document.getElementById('ch-name').maxLength = isBatch ? 64 : 96;
+      document.getElementById('box-single-secret').classList.toggle('hidden', isBatch);
+      document.getElementById('box-single-proxy').classList.toggle('hidden', isBatch);
+      document.getElementById('box-batch-secrets').classList.toggle('hidden', !isBatch);
+      document.getElementById('btn-ch-submit').textContent = isBatch ? '一键加密导入整个号池' : '保存并激活上游渠道';
+    }
+
+    function parseChannelCredential(secret, authType) {
+      if (!secret) return {};
+      if (authType !== 'gcp_service_account' && !secret.startsWith('{')) return { access_token: secret };
+      try {
+        const value = JSON.parse(secret);
+        if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error();
+        return value;
+      } catch {
+        throw new Error('凭证须为有效的 JSON 对象');
+      }
+    }
 
     function esc(v) {
       return String(v == null ? '' : v)
@@ -575,22 +1073,48 @@
     }
 
     async function api(path, opts = {}) {
+      const requestToken = TOKEN;
       const res = await fetch(path, {
         ...opts,
-        headers: { 'Content-Type': 'application/json', ...(TOKEN ? { Authorization: 'Bearer ' + TOKEN } : {}), ...(opts.headers || {}) }
+        headers: { 'Content-Type': 'application/json', ...(requestToken ? { Authorization: 'Bearer ' + requestToken } : {}), ...(opts.headers || {}) }
       });
       if (res.status === 401) {
-        TOKEN = '';
-        localStorage.removeItem('moli_relay_admin_jwt');
-        showAuth();
+        if (requestToken === TOKEN) {
+          TOKEN = '';
+          localStorage.removeItem('moli_relay_admin_jwt');
+          showAuth();
+        }
         throw new Error('请重新登录网关管理员账号');
       }
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(typeof data.detail === 'string' ? data.detail : '请求失败');
+      if (!res.ok) {
+        const err = new Error(typeof data.detail === 'string' ? data.detail : '请求失败');
+        err.status = res.status;
+        throw err;
+      }
       return data;
     }
 
     function showAuth() {
+      ++analyticsSequence;
+      ++overviewSequence;
+      ++subscriptionLoadSequence;
+      ++billingOrderSequence;
+      billingOrders = [];
+      billingOrderQuery = 'limit=80';
+      document.getElementById('orders-filter').reset();
+      document.getElementById('orders-tbody').textContent = '';
+      document.getElementById('orders-status').textContent = '';
+      closeWiseReview();
+      subscriptionStarting = false;
+      for (const providerId of SUBSCRIPTION_PROVIDERS) {
+        const button = document.getElementById(`subscription-start${providerId === 'openai' ? '' : '-' + providerId}`);
+        if (button) button.disabled = true;
+      }
+      document.getElementById('subscription-manual-form').classList.add('hidden');
+      document.getElementById('subscription-result').textContent = '';
+      document.getElementById('ch-official-form').reset();
+      resetOfficialPoolResult();
       document.getElementById('login-view').classList.remove('hidden');
       document.getElementById('app-view').classList.add('hidden');
     }
@@ -602,6 +1126,7 @@
           method: 'POST',
           body: JSON.stringify({ username: document.getElementById('adm-user').value.trim(), password: document.getElementById('adm-pass').value })
         });
+        setTab('overview');
         TOKEN = d.token;
         localStorage.setItem('moli_relay_admin_jwt', TOKEN);
         document.getElementById('login-view').classList.add('hidden');
@@ -617,10 +1142,285 @@
     }
 
     function setTab(t) {
-      document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === t));
+      const wasOverview = activeTab === 'overview';
+      activeTab = t;
+      document.querySelectorAll('.tab-btn').forEach(b => {
+        const selected = b.dataset.tab === t;
+        b.classList.toggle('active', selected);
+        if (selected) b.setAttribute('aria-current', 'page');
+        else b.removeAttribute('aria-current');
+      });
       ['overview', 'channels', 'billing', 'users', 'keys', 'prices', 'diag'].forEach(k => {
         document.getElementById('pane-' + k).classList.toggle('hidden', k !== t);
       });
+      if (t === 'overview' && !wasOverview) loadAnalytics();
+    }
+
+    function openOpsArea(tab, target) {
+      setTab(tab);
+      const el = document.getElementById(target);
+      el.focus({ preventScroll: true });
+      el.scrollIntoView({ block: 'start' });
+    }
+
+    function renderOpsOverview(overview) {
+      const channelState = document.getElementById('ops-channel-state');
+      const channelAction = document.getElementById('ops-channel-action');
+      const health = document.getElementById('ops-health');
+      const security = document.getElementById('sec-warn-bar');
+      if (!overview) {
+        channelState.textContent = '暂时无法获取渠道状态。';
+        health.textContent = '暂时无法获取最近 24 小时的网关状态。';
+        return;
+      }
+      const firstChannel = overview.channels_total === 0;
+      const interrupted = overview.channels_circuit_open + overview.channels_quota_paused;
+      channelState.textContent = firstChannel ? '验证并启用官方 API Key，网关即可转发分组请求。'
+        : overview.channels_active === 0 ? '当前没有可用渠道，请检查配置和额度。'
+        : interrupted ? `${overview.channels_active} 条已启用，${interrupted} 条正在冷却或达到额度。`
+        : `${overview.channels_active} 条已启用，可正常接收请求。`;
+      channelAction.textContent = firstChannel ? '接入官方 API' : interrupted || overview.channels_active === 0 ? '检查渠道' : '管理渠道';
+      channelAction.classList.toggle('btn-primary', firstChannel || overview.channels_active === 0);
+      channelAction.onclick = () => openOpsArea('channels', firstChannel ? 'ch-official-title' : 'ch-pool-title');
+      health.textContent = `最近 24 小时 · ${OPS_COUNT.format(overview.requests_24h)} 次请求 · 平均首字延迟 ${overview.requests_24h ? overview.avg_ttft_ms_24h + ' ms' : '—'} · ${OPS_COUNT.format(overview.cache_read_tokens_24h)} 个缓存读取令牌 · ${overview.keys_active} 个活跃密钥 · ${overview.users_total} 位客户`;
+      const warnings = overview.security_warnings || [];
+      security.classList.toggle('hidden', warnings.length === 0);
+      if (warnings.length) {
+        security.innerHTML = `<span><b>生产安全提醒</b> · ${esc(warnings[0])}${warnings.length > 1 ? `（共 ${warnings.length} 项）` : ''}</span><button class="btn" type="button" onclick="openOpsArea('diag', 'diag-heading')">查看上线自检</button>`;
+      }
+    }
+
+    function renderOpsPayments(overview, diagnostics) {
+      const state = document.getElementById('ops-payment-state');
+      const action = document.getElementById('ops-payment-action');
+      const pending = overview?.pending_orders_count || 0;
+      const config = diagnostics?.payments;
+      const methods = config ? [
+        config.stripe_card_usd && 'Stripe',
+        config.wise_payment_link && 'Wise（人工核对）',
+        config.usdt_wallet && 'USDT',
+        config.epay_public_checkout && config.epay_wechat_alipay && '微信 / 支付宝',
+      ].filter(Boolean) : [];
+      state.textContent = pending ? `有 ${pending} 笔待确认充值订单。`
+        : !config ? '暂时无法获取收款配置。'
+        : methods.length ? `已配置 ${methods.join('、')}。`
+        : '尚未配置直接收款方式。';
+      action.textContent = pending ? '处理订单' : methods.length ? '查看订单' : '查看收款配置';
+      action.classList.toggle('btn-primary', pending > 0);
+      action.onclick = pending || methods.length ? () => openOpsArea('billing', 'orders-title')
+        : () => openOpsArea('diag', 'diag-heading');
+    }
+
+    function renderOpsLogs(logs) {
+      document.getElementById('logs-tbody').innerHTML = (logs?.logs || []).map(r => `
+        <tr>
+          <td style="font-family:var(--mono);font-size:11px;color:var(--ink-2)">${esc(r.created_at.slice(5,19).replace('T',' '))}<div style="opacity:.6">${esc(r.request_id || '')}</div></td>
+          <td><b>${esc(r.model)}</b></td>
+          <td style="font-family:var(--mono);font-size:11px">${esc(r.protocol)} · ${esc(r.group_slug)} · <span style="color:var(--ink-2)">${esc(r.billing_source)}</span></td>
+          <td style="font-family:var(--mono);font-size:11.5px">${Number(r.input_tokens)} / ${Number(r.output_tokens)} / <span style="color:var(--good)">${Number(r.cache_read_tokens)}</span></td>
+          <td style="font-family:var(--mono)">${Number(r.ttft_ms)} ms</td>
+          <td style="font-family:var(--mono)">${OPS_USD.format(r.cost_usd)} <span style="color:var(--ink-3)">(${OPS_USD.format(r.upstream_cost_usd)})</span></td>
+          <td><span class="badge ${r.status_code < 400 ? 'b-good' : 'b-bad'}">${Number(r.status_code)}</span></td>
+        </tr>`).join('') || `<tr><td colspan="7" class="ops-empty">${logs ? '暂无调用记录。' : '暂时无法获取调用记录。'}</td></tr>`;
+    }
+
+    function renderOpsTrend() {
+      if (!analytics) return;
+      const key = document.getElementById('ops-trend-metric').value || 'usage_charged_usd';
+      const label = OPS_TREND_METRICS[key];
+      const format = key === 'requests' ? OPS_COUNT : OPS_USD;
+      const { period, series, totals } = analytics;
+      const estimatedNet = key === 'net_profit_estimated_usd';
+      const netUnavailable = estimatedNet && !totals.expense_count;
+      const values = netUnavailable ? [] : series.map(day => estimatedNet
+        ? Number((day.gross_profit_estimated_usd - day.expense_usd).toFixed(8))
+        : Number(day[key]));
+      const ceiling = Math.max(0, ...values);
+      const floor = Math.min(0, ...values);
+      const span = ceiling - floor;
+      const chart = document.getElementById('ops-chart');
+      const empty = document.getElementById('ops-trend-empty');
+      empty.hidden = span !== 0;
+      empty.textContent = netUnavailable ? '所选范围内未记录运营支出，预计净利待计算。' : '所选范围内，该指标每天均为 0。';
+      document.getElementById('ops-trend-details').hidden = !values.length;
+      document.getElementById('ops-trend-column').textContent = key === 'requests' ? label : `${label}（USD）`;
+      document.getElementById('ops-trend-rows').innerHTML = values.map((value, i) => `<tr><td>${esc(series[i].date)}</td><td class="ops-number">${format.format(value)}</td></tr>`).join('');
+      if (!span) {
+        chart.innerHTML = '';
+        return;
+      }
+      const zero = 100 * ceiling / span;
+      const bars = values.map((value, i) => {
+        const top = 100 * (ceiling - Math.max(0, value)) / span;
+        const height = 100 * Math.abs(value) / span;
+        return `<div class="ops-bar-slot" title="${esc(series[i].date)} · ${label} ${format.format(value)}">
+          <span class="ops-bar${value < 0 ? ' ops-bar-negative' : ''}" style="--top:${top}%;--height:${height}%"></span>
+        </div>`;
+      }).join('');
+      chart.innerHTML = `<div class="ops-plot">
+        <div class="ops-axis"><span>${format.format(ceiling)}</span><span>${format.format(floor)}</span></div>
+        <div class="ops-bars" style="--zero:${zero}%">${bars}</div>
+      </div><div class="ops-chart-dates"><span>${esc(period.start_date)}</span><span>${esc(period.end_date)}</span></div>`;
+    }
+
+    function renderOpsBreakdown(id, rows, getName) {
+      document.getElementById(id).innerHTML = rows.map(row => `<tr>
+        <td>${esc(getName(row))}</td>
+        <td class="ops-number">${OPS_COUNT.format(row.requests)}</td>
+        <td class="ops-number">${OPS_USD.format(row.usage_charged_usd)}</td>
+        <td class="ops-number">${OPS_USD.format(row.upstream_estimated_usd)}</td>
+        <td class="ops-number ${row.gross_profit_estimated_usd < 0 ? 'ops-negative' : ''}">${OPS_USD.format(row.gross_profit_estimated_usd)}</td>
+      </tr>`).join('') || '<tr><td colspan="5" class="ops-empty">所选范围内暂无调用记录。</td></tr>';
+    }
+
+    function renderOpsAnalytics() {
+      const { period, totals, models, channels, expenses } = analytics;
+      const margin = totals.gross_margin_estimated_pct == null ? '' : ` · 毛利率 ${totals.gross_margin_estimated_pct}%`;
+      const requestDetail = totals.success_rate_pct == null
+        ? (totals.requests ? '暂无可统计成功率的请求' : '暂无请求')
+        : `${OPS_COUNT.format(totals.successful_requests)} 成功 · ${OPS_COUNT.format(totals.failed_requests)} 失败 · 成功率 ${totals.success_rate_pct}%`;
+      const metrics = [
+        ['请求量', totals.requests, requestDetail, OPS_COUNT],
+        ['充值实收', totals.topup_cash_in_usd, `${OPS_COUNT.format(totals.paid_orders)} 笔已入账充值`],
+        ['用量扣费', totals.usage_charged_usd, '含试用金和卡密等额度的消耗'],
+        ['预计上游成本', totals.upstream_estimated_usd, '按上游用量和费率估算'],
+        ['预计毛利', totals.gross_profit_estimated_usd, `扣费减上游成本${margin}`],
+        ['预计净利', totals.net_profit_estimated_usd, totals.expense_count ? `毛利减 ${OPS_USD.format(totals.recorded_expenses_usd)} 运营支出` : '未记录运营支出'],
+      ];
+      document.getElementById('ops-kpis').innerHTML = metrics.map(([label, amount, detail, format = OPS_USD], index) => `
+        <div class="card ops-kpi${index >= 4 ? ' ops-kpi-profit' : ''}"><dl><dt>${label}</dt>
+          <dd class="${amount < 0 ? 'ops-negative' : ''}">${amount == null ? '待计算' : format.format(amount)}</dd>
+        </dl><p>${esc(detail)}</p></div>`).join('');
+      const expenseState = document.getElementById('ops-expense-state');
+      expenseState.textContent = totals.expense_count
+        ? `所选范围内已记录 ${OPS_COUNT.format(totals.expense_count)} 笔，共 ${OPS_USD.format(totals.recorded_expenses_usd)}。`
+        : '录入运营支出后，即可查看预计净利。';
+      document.getElementById('ops-expense-rows').innerHTML = expenses.map(entry => `<tr>
+        <td>${esc(entry.expense_date)}</td>
+        <td class="ops-notes"><b>${esc(OPS_EXPENSE_CATEGORIES[entry.category] || entry.category)}</b>${entry.description ? `<div>${esc(entry.description)}</div>` : ''}</td>
+        <td class="ops-number">${OPS_USD.format(entry.amount_usd)}</td>
+        <td><button class="btn btn-danger" type="button" aria-label="作废支出记录 ${Number(entry.id)}" onclick="voidExpense(${Number(entry.id)}, this)">作废</button></td>
+      </tr>`).join('') || '<tr><td colspan="4" class="ops-empty">所选范围内暂无支出记录。</td></tr>';
+      renderOpsBreakdown('ops-model-rows', models, row => row.model);
+      renderOpsBreakdown('ops-channel-rows', channels, row => row.name || (row.channel_id == null ? '未归属渠道' : `已删除渠道 #${row.channel_id}`));
+      renderOpsTrend();
+      document.getElementById('ops-status').textContent = `${period.start_date} 至 ${period.end_date}（UTC） · 金额以美元计`;
+    }
+
+    async function loadAnalytics() {
+      if (!TOKEN) return;
+      setExpenseDate();
+      const sequence = ++analyticsSequence;
+      const dayPicker = document.getElementById('ops-period');
+      const days = dayPicker.value || '30';
+      const status = document.getElementById('ops-status');
+      const panel = document.getElementById('ops-data');
+      const expenseState = document.getElementById('ops-expense-state');
+      const expenseRows = document.getElementById('ops-expense-rows');
+      status.classList.remove('ops-error');
+      status.textContent = '正在加载运营数据…';
+      panel.setAttribute('aria-busy', 'true');
+      panel.hidden = true;
+      expenseState.textContent = '正在读取运营支出…';
+      expenseRows.innerHTML = '<tr><td colspan="4" class="ops-empty">正在加载支出记录…</td></tr>';
+      try {
+        const data = await api(`${ANALYTICS_PATH}?days=${encodeURIComponent(days)}`);
+        if (sequence !== analyticsSequence) return;
+        if (!data.period || !data.totals) throw new Error('服务器返回的数据不完整');
+        analytics = data;
+        renderOpsAnalytics();
+        panel.hidden = false;
+      } catch (err) {
+        if (sequence !== analyticsSequence) return;
+        analytics = null;
+        status.classList.add('ops-error');
+        status.textContent = `加载失败，请刷新数据重试。 ${err.message}`;
+        expenseState.textContent = '暂时无法获取支出汇总。';
+        expenseRows.innerHTML = '<tr><td colspan="4" class="ops-empty">暂时无法获取支出记录。</td></tr>';
+      } finally {
+        if (sequence === analyticsSequence) panel.setAttribute('aria-busy', 'false');
+      }
+    }
+
+    function expenseRequestId() {
+      if (crypto.randomUUID) return crypto.randomUUID();
+      const bytes = crypto.getRandomValues(new Uint8Array(16));
+      bytes[6] = (bytes[6] & 0x0f) | 0x40;
+      bytes[8] = (bytes[8] & 0x3f) | 0x80;
+      const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+      return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-');
+    }
+
+    function setExpenseDate() {
+      const date = document.getElementById('ops-expense-date');
+      date.max = new Date().toISOString().slice(0, 10);
+      if (!date.value) date.value = date.max;
+    }
+
+    function setExpenseMessage(id, text, error = false) {
+      const message = document.getElementById(id);
+      message.classList.toggle('ops-error', error);
+      message.textContent = text;
+    }
+
+    async function saveExpense(event) {
+      event.preventDefault();
+      if (expenseSaving) return;
+      const payload = {
+        expense_date: document.getElementById('ops-expense-date').value,
+        amount_usd: Number(document.getElementById('ops-expense-amount').value),
+        category: document.getElementById('ops-expense-category').value,
+        description: document.getElementById('ops-expense-description').value.trim(),
+      };
+      const serialized = JSON.stringify(payload);
+      const submit = document.getElementById('ops-expense-save');
+      const fields = document.getElementById('ops-expense-fields');
+      const message = 'ops-expense-message';
+      const form = event.currentTarget;
+      const hadFocus = form.contains(document.activeElement);
+      expenseSaving = true;
+      fields.disabled = true;
+      setExpenseMessage(message, '正在保存支出…');
+      try {
+        if (expenseDraft?.serialized !== serialized) expenseDraft = { serialized, requestId: expenseRequestId() };
+        await api(`${ANALYTICS_PATH}/expenses`, {
+          method: 'POST',
+          body: JSON.stringify({ ...payload, request_id: expenseDraft.requestId }),
+        });
+        expenseDraft = null;
+        form.reset();
+        setExpenseDate();
+        setExpenseMessage(message, `支出已记录（${payload.expense_date}）。`);
+      } catch (err) {
+        setExpenseMessage(message, `保存失败，请重试。 ${err.message}`, true);
+        return;
+      } finally {
+        expenseSaving = false;
+        fields.disabled = false;
+        if (hadFocus && document.activeElement === document.body) submit.focus();
+      }
+      await loadAnalytics();
+    }
+
+    async function voidExpense(id, button) {
+      if (!Number.isSafeInteger(id) || id <= 0 || button.disabled || !confirm(`确认作废支出记录 #${id}？金额将从预计净利计算中移除。`)) return;
+      const hadFocus = document.activeElement === button;
+      button.disabled = true;
+      const message = 'ops-expense-list-message';
+      setExpenseMessage(message, '正在作废支出…');
+      try {
+        await api(`${ANALYTICS_PATH}/expenses/${id}/void`, { method: 'POST' });
+        setExpenseMessage(message, '支出已作废。');
+      } catch (err) {
+        setExpenseMessage(message, `作废失败，请重试。 ${err.message}`, true);
+        return;
+      } finally {
+        button.disabled = false;
+      }
+      if (hadFocus && (document.activeElement === button || document.activeElement === document.body)) {
+        document.getElementById('ops-expense-list-title').focus();
+      }
+      await loadAnalytics();
     }
 
     function syncDefaultBase() {
@@ -641,110 +1441,58 @@
       document.getElementById('ch-key').focus();
     }
 
+    async function refreshOps() {
+      if (!TOKEN) return;
+      const sequence = ++overviewSequence;
+      const overview = api('/api/v1/admin/relay/overview').catch(() => null);
+      const diagnostics = api('/api/v1/admin/relay/diagnostics').catch(() => null);
+      const logs = api('/api/v1/admin/relay/logs?limit=50').catch(() => null);
+      await Promise.all([
+        activeTab === 'overview' && loadAnalytics(),
+        overview.then(data => {
+          if (sequence !== overviewSequence) return;
+          renderOpsOverview(data);
+          if (data) document.getElementById('growth-trial-usd').value = data.new_user_trial_usd || 0;
+        }),
+        diagnostics.then(data => {
+          if (sequence !== overviewSequence) return;
+          if (data) renderDiagnostics(data);
+          else document.getElementById('diag-grid').textContent = '暂时无法获取上线自检结果，请重试。';
+        }),
+        logs.then(data => {
+          if (sequence === overviewSequence) renderOpsLogs(data);
+        }),
+        Promise.all([overview, diagnostics]).then(([summary, config]) => {
+          if (sequence === overviewSequence) renderOpsPayments(summary, config);
+        }),
+      ]);
+    }
+
     async function loadAll() {
       if (!TOKEN) return showAuth();
+      const requestToken = TOKEN;
       document.getElementById('login-view').classList.add('hidden');
       document.getElementById('app-view').classList.remove('hidden');
+      refreshOps().catch(err => toast(err.message));
+      loadBillingOrders();
+      loadSubscriptionProviders();
+      const channels = loadChannelPool();
+      showSubscriptionReturn(channels);
       try {
-        const [ov, chs, grps, ks, logs, rk, recs, ords, rcodes, users, mprices, diag, authCfg] = await Promise.all([
-          api('/api/v1/admin/relay/overview'),
-          api('/api/v1/admin/relay/channels'),
-          api('/api/v1/admin/relay/groups'),
+        const [, , ks, rk, recs, rcodes, users, mprices, authCfg] = await Promise.all([
+          channels,
+          loadGroups(),
           api('/api/v1/admin/relay/keys'),
-          api('/api/v1/admin/relay/logs?limit=50'),
           api('/api/v1/admin/relay/risk-policy'),
           api('/api/v1/admin/relay/reconcile/reports'),
-          api('/api/v1/admin/billing/orders?limit=80'),
           api('/api/v1/admin/billing/redeem-codes?limit=100'),
           api('/api/v1/admin/relay/users?limit=150'),
           api('/api/v1/admin/relay/model-prices'),
-          api('/api/v1/admin/relay/diagnostics'),
           api('/api/v1/admin/relay/auth-settings'),
         ]);
 
-        CHANNELS_CACHE = chs.channels || [];
-        GROUPS_CACHE = grps.groups || [];
+        if (requestToken !== TOKEN) return;
         PRICES_CACHE = mprices.models || [];
-
-        // Security warning banner
-        const secBar = document.getElementById('sec-warn-bar');
-        if (ov.security_warnings && ov.security_warnings.length) {
-          secBar.classList.remove('hidden');
-          secBar.innerHTML = `<span>🔐 <b>生产安全提醒：</b>${esc(ov.security_warnings[0])}${ov.security_warnings.length > 1 ? `（共 ${ov.security_warnings.length} 项）` : ''}</span><button class="btn" onclick="setTab('diag')">查看上线体检 →</button>`;
-        } else {
-          secBar.classList.add('hidden');
-        }
-
-        // Attention banner
-        const bar = document.getElementById('attention-bar');
-        if (ov.channels_active === 0) {
-          bar.className = 'alert-banner warn';
-          bar.innerHTML = `<span>⚠️ <b>尚未激活上游渠道：</b>当前活跃上游通道为 0 条，请前往「上游渠道池」填入至少 1 条官方或聚合 API Key 即可正式对外服务。</span><button class="btn btn-primary" onclick="setTab('channels')">立即添加上游通道 →</button>`;
-        } else if (ov.pending_orders_count > 0) {
-          bar.className = 'alert-banner warn';
-          bar.innerHTML = `<span>💰 <b>待处理订单提醒：</b>当前有 ${ov.pending_orders_count} 笔充值订单处于待确认状态。</span><button class="btn btn-primary" onclick="setTab('billing')">前往核销订单 →</button>`;
-        } else if (ov.channels_circuit_open > 0) {
-          bar.className = 'alert-banner warn';
-          bar.innerHTML = `<span>⚠️ <b>熔断提醒：</b>活跃渠道 ${ov.channels_active} 条，熔断冷却中 ${ov.channels_circuit_open} 条。</span><button class="btn" onclick="setTab('channels')">排查渠道 →</button>`;
-        } else {
-          bar.className = 'alert-banner';
-          bar.innerHTML = `<span>✓ <b>网关运行健康：</b>${ov.channels_active} 条上游通道在线 · 24h 平均首字延迟 ${ov.avg_ttft_ms_24h} ms · 活跃密钥 ${ov.keys_active} 枚</span><span style="font-family:var(--mono);font-size:11.5px;color:var(--ink-2)">24h 缓存读取 ${(ov.cache_read_tokens_24h/1000).toFixed(1)}k tok</span>`;
-        }
-
-        document.getElementById('kpi-box').innerHTML = [
-          { l: '24H 网关营收', v: '$' + ov.revenue_usd_24h.toFixed(4), s: `毛利 $${ov.gross_profit_usd_24h.toFixed(4)} (上游 $${ov.upstream_cost_usd_24h.toFixed(4)})` },
-          { l: '24H 请求吞吐', v: ov.requests_24h, s: `平均首字 TTFT ${ov.avg_ttft_ms_24h} ms` },
-          { l: '健康上游渠道', v: `${ov.channels_active} / ${ov.channels_total}`, s: ov.channels_circuit_open ? `${ov.channels_circuit_open} 条熔断冷却中` : '全部在线无熔断' },
-          { l: '活跃 API Keys', v: `${ov.keys_active} / ${ov.keys_total}`, s: `注册客户 ${ov.users_total || 0} 人` },
-          { l: '待核销充值单', v: ov.pending_orders_count || 0, s: `注册赠金 $${Number(ov.new_user_trial_usd||0).toFixed(2)}` },
-        ].map(x => `<div class="card"><div class="kpi-lbl">${esc(x.l)}</div><div class="kpi-val">${esc(x.v)}</div><div class="kpi-sub">${esc(x.s)}</div></div>`).join('');
-
-        document.getElementById('growth-trial-usd').value = ov.new_user_trial_usd || 0;
-
-        // Logs
-        document.getElementById('logs-tbody').innerHTML = (logs.logs || []).map(r => `
-          <tr>
-            <td style="font-family:var(--mono);font-size:11px;color:var(--ink-2)">${esc(r.created_at.slice(5,19).replace('T',' '))}<div style="opacity:.6">${esc(r.request_id || '')}</div></td>
-            <td><b>${esc(r.model)}</b></td>
-            <td style="font-family:var(--mono);font-size:11px">${esc(r.protocol)} · ${esc(r.group_slug)} · <span style="color:var(--ink-2)">${esc(r.billing_source)}</span></td>
-            <td style="font-family:var(--mono);font-size:11.5px">${Number(r.input_tokens)} / ${Number(r.output_tokens)} / <span style="color:var(--good)">${Number(r.cache_read_tokens)}</span></td>
-            <td style="font-family:var(--mono)">${Number(r.ttft_ms)} ms</td>
-            <td style="font-family:var(--mono)">$${Number(r.cost_usd).toFixed(5)} <span style="color:var(--ink-3)">($${Number(r.upstream_cost_usd).toFixed(5)})</span></td>
-            <td><span class="badge ${r.status_code < 400 ? 'b-good' : 'b-bad'}">${Number(r.status_code)}</span></td>
-          </tr>`).join('') || `<tr><td colspan="7" style="text-align:center;color:var(--ink-3);padding:28px">暂无调用记录</td></tr>`;
-
-        // Channels
-        document.getElementById('ch-tbody').innerHTML = CHANNELS_CACHE.map(c => {
-          const mapCnt = Object.keys(c.model_map || {}).length;
-          return `
-          <tr>
-            <td><b>#${c.id} ${esc(c.name)}</b><div style="font-size:11px;color:var(--ink-3)">${esc(c.base_url)}</div></td>
-            <td style="font-family:var(--mono);font-size:11.5px">${esc(c.protocol)} · ${esc(c.group_slug)}</td>
-            <td style="font-family:var(--mono);font-size:11px;max-width:180px;overflow:hidden;text-overflow:ellipsis">${esc((c.models||['*']).join(','))}${mapCnt ? `<div style="color:var(--accent)">+${mapCnt} 映射</div>` : ''}</td>
-            <td style="font-family:var(--mono);font-size:11.5px">P${c.priority} · ${c.inflight}/${c.max_concurrency} · ${c.cost_multiplier}x</td>
-            <td><span class="badge ${c.status === 'ACTIVE' ? 'b-good' : (c.status === 'DISABLED' ? 'b-warn' : 'b-bad')}">${esc(c.status)}</span>${c.last_error ? `<div style="font-size:10.5px;color:var(--bad);max-width:190px;overflow:hidden;text-overflow:ellipsis" title="${esc(c.last_error)}">${esc(c.last_error)}</div>` : ''}</td>
-            <td>
-              <div style="display:flex;gap:5px;flex-wrap:wrap">
-                <button class="btn" onclick="probeCh(${c.id})">探活</button>
-                <button class="btn" onclick="openEditCh(${c.id})">编辑</button>
-                <button class="btn" onclick="toggleChStatus(${c.id}, '${c.status === 'ACTIVE' ? 'DISABLED' : 'ACTIVE'}')">${c.status === 'ACTIVE' ? '暂停' : '启用'}</button>
-                ${c.status !== 'ACTIVE' && c.status !== 'DISABLED' ? `<button class="btn" onclick="resetCh(${c.id})">解除熔断</button>` : ''}
-                <button class="btn btn-danger" onclick="delCh(${c.id})">删除</button>
-              </div>
-            </td>
-          </tr>`;
-        }).join('') || `<tr><td colspan="6" style="text-align:center;color:var(--ink-3);padding:28px">暂未配置上游渠道，请在左侧选择厂商模板添加</td></tr>`;
-
-        // Orders
-        document.getElementById('orders-tbody').innerHTML = (ords.orders || []).map(o => `
-          <tr>
-            <td style="font-family:var(--mono);font-size:11px">${esc(o.order_no)}<div style="color:var(--ink-3)">${esc(o.created_at.slice(5,16).replace('T',' '))}</div></td>
-            <td>${esc(o.user_email)}</td>
-            <td style="font-family:var(--mono)">${esc(o.payment_method)}</td>
-            <td style="font-family:var(--mono)">$${Number(o.amount_usd).toFixed(2)}${o.currency==='CNY' ? ` (¥${Number(o.amount_cny).toFixed(2)})` : ''}</td>
-            <td><span class="badge ${o.status === 'PAID' ? 'b-good' : (o.status === 'PENDING' ? 'b-warn' : 'b-bad')}">${esc(o.status)}</span></td>
-            <td>${o.status === 'PENDING' ? `<button class="btn btn-good" onclick="markOrderPaid('${esc(o.order_no)}')">✓ 确认入账</button>` : `<span style="font-family:var(--mono);font-size:11px;color:var(--ink-3)">${esc(o.issued_key_prefix || '—')}</span>`}</td>
-          </tr>`).join('') || `<tr><td colspan="6" style="text-align:center;color:var(--ink-3);padding:22px">暂无订单记录</td></tr>`;
 
         // Redeem Codes
         document.getElementById('redeem-tbody').innerHTML = (rcodes.codes || []).map(c => `
@@ -830,8 +1578,6 @@
             </td>
           </tr>`).join('');
 
-        // Diagnostics & Auth Settings
-        renderDiagnostics(diag);
         fillAuthSettings(authCfg);
       } catch (err) { toast(err.message); }
     }
@@ -863,7 +1609,10 @@
         { t: '分布式限流 / 黏性存储', ok: d.redis_connected || !d.redis_configured, v: d.redis_connected ? 'Redis 已连接' : '单机内存模式', s: d.redis_connected ? '支持多进程高并发协同' : '单实例可用，多 worker 建议配 Redis' },
         { t: '核心密钥安全强度', ok: (d.security_warnings || []).length === 0, v: (d.security_warnings || []).length === 0 ? '全部强密钥 ✓' : `待加固 ${d.security_warnings.length} 项`, s: (d.security_warnings || [])[0] || 'SECRET_KEY / ADMIN_PASSWORD 已加固' },
         { t: '谷歌邮箱验证 & OAuth', ok: d.auth.gmail_smtp_configured || d.auth.google_oauth, v: d.auth.gmail_smtp_configured ? (d.auth.email_verify_required ? '邮箱验证码强制开启 ✓' : 'SMTP 已配 (找回密码可用)') : (d.auth.google_oauth ? 'Google 一键登录已开 ✓' : '待填下方 Gmail/OAuth'), s: `Google一键登录: ${d.auth.google_oauth ? '开 ✓' : '关'} · SMTP发信: ${d.auth.gmail_smtp_configured ? '开 ✓' : '关'}` },
-        { t: '微信 / 支付宝 (易支付)', ok: d.payments.epay_wechat_alipay, v: d.payments.epay_wechat_alipay ? '已打通直连 ✓' : '未配置商户密钥', s: d.payments.epay_wechat_alipay ? '自动回调入账' : '配置 EPAY_URL/PID/KEY 开启自动收银' },
+        { t: 'Wise 付款链接', ok: d.payments.wise_payment_link, v: d.payments.wise_payment_link ? '已开放 · 人工核对' : '尚未配置链接', s: d.payments.wise_payment_link ? '请在订单列表核对实际到账后入账' : '配置 WISE_PAYMENT_LINK 后显示在收银台' },
+        { t: '微信 / 支付宝 (易支付)', ok: !d.payments.epay_public_checkout || d.payments.epay_wechat_alipay,
+          v: !d.payments.epay_public_checkout ? '前台已隐藏' : (d.payments.epay_wechat_alipay ? '已开放' : '未配置商户密钥'),
+          s: d.payments.epay_wechat_alipay ? '已创建订单仍可通过回调入账' : '商户凭据未配置' },
         { t: 'Stripe 国际卡 (USD)', ok: d.payments.stripe_card_usd, v: d.payments.stripe_card_usd ? '已打通直连 ✓' : '未配置 Stripe', s: '配置 STRIPE_SECRET_KEY + WEBHOOK_SECRET' },
         { t: 'USDT & 预付卡密系统', ok: true, v: `有效卡密 ${d.payments.active_redeem_codes} 批`, s: d.payments.usdt_wallet ? 'USDT 收款地址已配置 ✓' : '卡密系统立即可用于售卡与推广' },
         { t: '企业微信告警 & 异地灾备', ok: Object.values(d.alerts || {}).some(Boolean), v: d.alerts.wecom ? '企业微信机器人在线 ✓' : (Object.values(d.alerts || {}).some(Boolean) ? 'IM 告警已接入 ✓' : '未配置 Webhook'), s: `S3/R2 异地备份: ${d.backup_s3 ? '已配置 ✓' : '本地 WAL 热备'}` },
@@ -876,84 +1625,635 @@
         </div>`).join('');
     }
 
+    async function loadSubscriptionProviders() {
+      const requestToken = TOKEN;
+      const sequence = ++subscriptionLoadSequence;
+      const retry = document.getElementById('subscription-retry');
+      const setup = document.getElementById('subscription-setup');
+      const reasons = {
+        not_configured: '尚未配置合作伙伴 OAuth 客户端',
+        partner_details_required: '等待厂商提供订阅接入接口',
+        group_not_found: '请先创建已配置的订阅分组',
+      };
+      try {
+        const result = await api(SUBSCRIPTION_PATH);
+        if (sequence !== subscriptionLoadSequence || requestToken !== TOKEN) return;
+        const providers = Array.isArray(result.providers) ? result.providers : [];
+        for (const providerId of SUBSCRIPTION_PROVIDERS) {
+          const provider = providers.find(p => p.provider === providerId);
+          const slot = document.getElementById(`subscription-${providerId}`);
+          slot.dataset.available = String(provider?.available === true);
+          slot.textContent = provider?.available === true
+            ? (provider.group_slug ? `可授权 · 分组 ${provider.group_slug}` : '可授权')
+            : (Object.hasOwn(reasons, provider?.reason) ? reasons[provider.reason] : '暂未启用');
+        }
+        const openai = providers.find(p => p.provider === 'openai');
+        for (const providerId of SUBSCRIPTION_PROVIDERS) {
+          const provider = providers.find(p => p.provider === providerId);
+          const button = document.getElementById(`subscription-start${providerId === 'openai' ? '' : '-' + providerId}`);
+          const usable = provider?.available === true;
+          providerAvailable[providerId] = usable;
+          button.disabled = !usable || subscriptionStarting;
+        }
+        retry.classList.add('hidden');
+        setup.classList.toggle('hidden', !openai?.callback_url);
+        document.getElementById('subscription-callback-url').textContent = openai?.callback_url || '';
+      } catch {
+        if (sequence !== subscriptionLoadSequence || requestToken !== TOKEN) return;
+        for (const providerId of SUBSCRIPTION_PROVIDERS) {
+          providerAvailable[providerId] = false;
+          const slot = document.getElementById(`subscription-${providerId}`);
+          slot.dataset.available = 'false';
+          slot.textContent = '暂时无法读取接入状态';
+        }
+        retry.classList.remove('hidden');
+        setup.classList.add('hidden');
+      }
+    }
+
+    const SUBSCRIPTION_ORIGINS = {
+      openai: ['https://auth.openai.com', '/api/accounts/authorize'],
+      anthropic: ['https://claude.ai', '/oauth/authorize'],
+      gemini: ['https://accounts.google.com', '/o/oauth2/v2/auth'],
+    };
+    const providerAvailable = { openai: false, anthropic: false, gemini: false };
+
+    async function startSubscriptionAuthorization(providerId = 'openai') {
+      if (!providerAvailable[providerId] || subscriptionStarting) return;
+      const requestToken = TOKEN;
+      const button = document.getElementById(`subscription-start${providerId === 'openai' ? '' : '-' + providerId}`);
+      const status = document.getElementById('subscription-result');
+      subscriptionStarting = true;
+      button.disabled = true;
+      status.textContent = '正在创建授权请求…';
+      try {
+        const result = await api(`${SUBSCRIPTION_PATH}/${providerId}/start`, { method: 'POST' });
+        if (requestToken !== TOKEN) return;
+        const url = new URL(result.authorization_url);
+        const [origin, pathname] = SUBSCRIPTION_ORIGINS[providerId];
+        if (url.origin !== origin || url.pathname !== pathname || url.username || url.password || url.hash) {
+          throw new Error('invalid authorization endpoint');
+        }
+        if (result.flow === 'manual') {
+          subscriptionStarting = false;
+          button.disabled = false;
+          showManualSubscriptionForm(providerId, result.authorization_url);
+          return;
+        }
+        status.textContent = '正在跳转至 ChatGPT…';
+        location.assign(url.href);
+      } catch {
+        if (requestToken !== TOKEN) return;
+        subscriptionStarting = false;
+        button.disabled = !providerAvailable[providerId];
+        status.textContent = '无法启动授权，请检查接入配置后重试。';
+      }
+    }
+
+    function showManualSubscriptionForm(providerId, url) {
+      const form = document.getElementById('subscription-manual-form');
+      const link = document.getElementById('subscription-manual-link');
+      const hint = document.getElementById('subscription-manual-hint');
+      const state = new URL(url).searchParams.get('state') || '';
+      document.getElementById('subscription-manual-state').value = providerId === 'anthropic' ? state : '';
+      hint.textContent = providerId === 'anthropic'
+        ? '在新窗口登录 Claude，把页面显示的完整授权码（形如 code#state）粘贴到这里。'
+        : '在新窗口登录 Google 并同意授权，把页面显示的授权码粘贴到这里。';
+      link.href = url;
+      form.dataset.provider = providerId;
+      form.classList.remove('hidden');
+      document.getElementById('subscription-result').textContent = '等待粘贴授权码。';
+      document.getElementById('subscription-manual-code').focus();
+    }
+
+    function cancelManualSubscription() {
+      document.getElementById('subscription-manual-form').classList.add('hidden');
+      document.getElementById('subscription-manual-code').value = '';
+      document.getElementById('subscription-result').textContent = '已取消，可重新获取授权码。';
+    }
+
+    async function completeManualSubscription(event) {
+      event.preventDefault();
+      const form = document.getElementById('subscription-manual-form');
+      const providerId = form.dataset.provider;
+      const submit = document.getElementById('subscription-manual-submit');
+      const status = document.getElementById('subscription-result');
+      const code = document.getElementById('subscription-manual-code').value.trim();
+      if (!providerId || !code || submit.disabled) return;
+      const requestToken = TOKEN;
+      submit.disabled = true;
+      status.textContent = '正在验证授权码…';
+      const messages = {
+        invalid_code: '授权码不完整，请重新复制完整内容。',
+        missing_scope: '未授予订阅推理权限，请在授权页面重新确认。',
+        invalid_identity: '无法验证授权账号，请重新登录。',
+        project_unavailable: '该 Google 账号未开通可用的 Code Assist 项目。',
+        denied: '授权码已被使用或无效，请重新获取。',
+        upstream_error: '厂商暂未完成授权，请稍后重试。',
+      };
+      try {
+        const result = await api(`${SUBSCRIPTION_PATH}/${providerId}/complete`, {
+          method: 'POST',
+          body: JSON.stringify({
+            code,
+            state: document.getElementById('subscription-manual-state').value,
+          }),
+        });
+        if (requestToken !== TOKEN) return;
+        cancelManualSubscription();
+        status.textContent = `授权已绑定渠道 #${result.channel_id}，前往渠道列表启用即可。`;
+        await loadAll();
+      } catch (err) {
+        if (requestToken !== TOKEN) return;
+        const detail = (err.message || '').toLowerCase();
+        const code = Number(err.status || 0);
+        const key = Object.keys(messages).find(k => detail.includes(k))
+          || (code === 502 || code === 504 ? 'upstream_error' : '')
+          || (code === 409 ? 'denied' : '');
+        status.textContent = key ? messages[key] : '未能完成授权，请重新获取授权码。';
+      } finally {
+        submit.disabled = false;
+      }
+    }
+
+    async function importSubscriptionBatch(event) {
+      event.preventDefault();
+      const providerId = document.getElementById('subscription-import-provider').value;
+      const box = document.getElementById('subscription-import-lines');
+      const submit = document.getElementById('subscription-import-submit');
+      const status = document.getElementById('subscription-import-result');
+      const lines = box.value.split(String.fromCharCode(10))
+        .map(s => s.trim()).filter(Boolean);
+      if (!lines.length || submit.disabled) return;
+      const requestToken = TOKEN;
+      submit.disabled = true;
+      status.textContent = `正在校验并导入 ${lines.length} 条…`;
+      const codeLabels = {
+        invalid_format: '格式不对', invalid_project: '项目 ID 无效', reauth_required: '令牌已失效',
+        upstream_error: '厂商接口异常', save_failed: '写入失败',
+      };
+      try {
+        const result = await api(`${SUBSCRIPTION_PATH}/${providerId}/import`, {
+          method: 'POST', body: JSON.stringify({ lines }),
+        });
+        if (requestToken !== TOKEN) return;
+        const failed = Array.isArray(result.failed) ? result.failed : [];
+        status.textContent = `成功导入 ${result.created_count} 条，失败 ${failed.length} 条。`
+          + (failed.length ? ' 失败行：' + failed.slice(0, 8).map(f => `第${f.line}行 ${codeLabels[f.code] || f.code}`).join('；') : '');
+        if (result.created_count) {
+          box.value = '';
+          await loadAll();
+        }
+      } catch (err) {
+        if (requestToken === TOKEN) status.textContent = err.message || '导入失败，请重试。';
+      } finally {
+        submit.disabled = false;
+      }
+    }
+
+    function showSubscriptionReturn(channelLoad) {
+      const result = pendingSubscriptionReturn;
+      if (!result) return;
+      pendingSubscriptionReturn = null;
+      const requestToken = TOKEN;
+      const status = document.getElementById('subscription-result');
+      const messages = {
+        denied: '授权已取消。',
+        expired: '授权链接已失效，请重新发起。',
+        missing_scope: '未授予订阅推理权限，请在授权页面确认。',
+        invalid_identity: '无法验证授权账号，请重新登录 ChatGPT。',
+        upstream_error: '厂商暂未完成授权，请稍后重试。',
+        not_configured: '订阅接入配置已变更，请重新发起授权。',
+        account_conflict: '该账号与现有绑定冲突，请检查原有渠道。',
+      };
+      openOpsArea('channels', 'subscription-pool-title');
+      if (result.status !== 'connected') {
+        status.textContent = Object.hasOwn(messages, result.status) ? messages[result.status] : '未能确认订阅授权，请重新发起。';
+        return;
+      }
+      status.textContent = '正在确认已授权的订阅渠道…';
+      channelLoad.then(() => {
+        if (requestToken !== TOKEN) return;
+        const channel = CHANNELS_CACHE.find(c => c.id === result.channelId
+          && c.subscription_connected === true);
+        status.textContent = channel ? `订阅授权已绑定渠道 #${channel.id}。可在渠道列表查看启用状态。` : '未能确认订阅渠道，请刷新渠道列表后检查。';
+      }).catch(() => {
+        if (requestToken === TOKEN) status.textContent = '暂时无法读取授权渠道，请刷新后台。';
+      });
+    }
+
+    async function viewSubscriptionPool() {
+      const requestToken = TOKEN;
+      try {
+        await loadChannelPool();
+        if (requestToken === TOKEN) openOpsArea('channels', 'ch-pool-title');
+      } catch {
+        if (requestToken === TOKEN) document.getElementById('subscription-result').textContent = '暂时无法读取订阅渠道，请重试。';
+      }
+    }
+
+    function guideSubscriptionReauthorization(id) {
+      openOpsArea('channels', 'subscription-pool-title');
+      const providerId = managedProvider(CHANNELS_CACHE.find(c => c.id === id) || {}) || 'openai';
+      const label = SUBSCRIPTION_LABELS[providerId] || '厂商';
+      document.getElementById('subscription-result').textContent = `重新授权时请选择此渠道原先绑定的 ${label} 账号。`;
+      const start = document.getElementById(`subscription-start${providerId === 'openai' ? '' : '-' + providerId}`);
+      if (start && !start.disabled) start.focus({ preventScroll: true });
+    }
+
+    async function disconnectSubscription(id) {
+      if (!confirm(`确认断开渠道 #${id} 的订阅授权？此渠道会暂停，已保存的授权会从 Moliply 清除。`)) return;
+      try {
+        await api(`/api/v1/admin/relay/channels/${id}/disconnect-subscription`, { method: 'POST' });
+        toast('订阅授权已断开，渠道已暂停');
+        loadAll();
+      } catch { toast('无法断开订阅授权，请刷新渠道状态后重试。'); }
+    }
+
+    const CHANNEL_PAGE_SIZE = 200;
+    let channelPage = 1;
+    let channelTotal = 0;
+
+    async function loadChannelPool(poolTag, { keepPage = false } = {}) {
+      const requestToken = TOKEN;
+      const sequence = ++channelLoadSequence;
+      const poolSel = document.getElementById('ch-filter-pool');
+      if (!keepPage) channelPage = 1;
+      const selectedPool = poolTag ?? poolSel.value;
+      const qs = new URLSearchParams({ page: channelPage, page_size: CHANNEL_PAGE_SIZE });
+      if (selectedPool) qs.set('pool_tag', selectedPool);
+      const result = await api(`/api/v1/admin/relay/channels?${qs}`);
+      if (sequence !== channelLoadSequence || requestToken !== TOKEN) return;
+      CHANNELS_CACHE = result.channels || [];
+      channelTotal = result.total || CHANNELS_CACHE.length;
+      if (!keepPage && !selectedPool) {
+        const poolTags = [...new Set(CHANNELS_CACHE.map(c => c.pool_tag).filter(Boolean))].sort();
+        poolSel.innerHTML = `<option value="">全部号池批次 (${channelTotal})</option>`
+          + poolTags.map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join('');
+      }
+      if (poolTags_of(selectedPool)) poolSel.value = selectedPool;
+      if (poolTag) document.getElementById('ch-filter-status').value = '';
+      renderChannelsTable();
+    }
+
+    function poolTags_of(value) {
+      return value && [...document.getElementById('ch-filter-pool').options].some(o => o.value === value);
+    }
+
+    function goChannelPage(delta) {
+      const next = channelPage + delta;
+      const pages = Math.max(1, Math.ceil(channelTotal / CHANNEL_PAGE_SIZE));
+      if (next < 1 || next > pages) return;
+      channelPage = next;
+      loadChannelPool(document.getElementById('ch-filter-pool').value, { keepPage: true });
+    }
+
+    async function loadGroups() {
+      const requestToken = TOKEN;
+      const picker = document.getElementById('ch-official-group');
+      try {
+        const result = await api('/api/v1/admin/relay/groups');
+        if (requestToken !== TOKEN) return;
+        GROUPS_CACHE = result.groups || [];
+      } catch (err) {
+        if (requestToken === TOKEN) picker.replaceChildren(new Option('分组加载失败，请刷新后台', ''));
+        throw err;
+      }
+      const previousGroup = picker.value;
+      const choices = GROUPS_CACHE.map(g => new Option(`${g.name} (${g.slug})`, g.slug));
+      picker.replaceChildren(new Option(choices.length ? '选择分组' : '请先在「客户 & 分组」创建分组', ''), ...choices);
+      if (choices.some(option => option.value === previousGroup)) picker.value = previousGroup;
+      else if (choices.some(option => option.value === 'owner-subscriptions')) picker.value = 'owner-subscriptions';
+    }
+
+    function resetOfficialPoolResult() {
+      document.getElementById('ch-official-status').textContent = '';
+      const errors = document.getElementById('ch-official-errors');
+      errors.replaceChildren();
+      errors.classList.add('hidden');
+      const view = document.getElementById('ch-official-view');
+      view.classList.add('hidden');
+      view.onclick = null;
+    }
+
+    async function importOfficialPool(event) {
+      event.preventDefault();
+      const fields = document.getElementById('ch-official-fields');
+      if (fields.disabled || !TOKEN) return;
+      resetOfficialPoolResult();
+      const status = document.getElementById('ch-official-status');
+      const editor = document.getElementById('ch-official-keys');
+      const entries = editor.value.split(/\r?\n/).map((value, index) => ({ key: value.trim(), line: index + 1 })).filter(entry => entry.key);
+      if (entries.length < 1 || entries.length > 25) {
+        status.textContent = '每次请粘贴 1 至 25 条 API Key。';
+        editor.focus();
+        return;
+      }
+      const requestToken = TOKEN;
+      const activateField = document.getElementById('ch-official-activate');
+      const activate = activateField.checked;
+      fields.disabled = true;
+      status.textContent = `正在向官方验证 ${entries.length} 条密钥…`;
+      let result;
+      try {
+        result = await api('/api/v1/admin/relay/channels/official-pool', {
+          method: 'POST',
+          body: JSON.stringify({
+            provider: document.getElementById('ch-official-provider').value,
+            group_slug: document.getElementById('ch-official-group').value,
+            keys: entries.map(entry => entry.key),
+            activate,
+            daily_budget_usd: Number(document.getElementById('ch-official-budget').value || 0),
+          }),
+        });
+      } catch {
+        if (requestToken === TOKEN) status.textContent = '导入请求未确认。密钥仍在输入框，可以重试。';
+        return;
+      } finally {
+        fields.disabled = false;
+      }
+      if (requestToken !== TOKEN) return;
+      editor.value = '';
+      activateField.checked = false;
+      const failures = result.failed || [];
+      const failReasons = {
+        invalid_key_format: '密钥格式有误', invalid_key: '官方拒绝该密钥', permission_denied: '密钥无权读取模型列表',
+        rate_limited: '官方请求限流，可稍后验证', network_error: '暂时无法连接官方服务', upstream_unavailable: '官方服务暂不可用',
+        invalid_response: '官方返回格式不符', no_models: '密钥未返回可用模型', upstream_rejected: '官方拒绝验证请求',
+      };
+      const errors = document.getElementById('ch-official-errors');
+      for (const failure of failures) {
+        const row = document.createElement('li');
+        const sourceLine = entries[failure.line - 1]?.line;
+        const reason = Object.hasOwn(failReasons, failure.code) ? failReasons[failure.code] : '验证失败';
+        row.textContent = sourceLine == null ? reason : `第 ${sourceLine} 行：${reason}`;
+        errors.appendChild(row);
+      }
+      errors.classList.toggle('hidden', failures.length === 0);
+      const summary = [
+        result.created_count ? `已导入 ${result.created_count} 条${activate ? '并启用' : '，保持暂停'}` : '没有新增渠道',
+        result.skipped_duplicates ? `跳过 ${result.skipped_duplicates} 条重复密钥` : '',
+        failures.length ? `${failures.length} 条验证失败` : '',
+      ].filter(Boolean).join(' · ');
+      status.textContent = summary;
+      if (!result.pool_tag || !(result.created_count || result.skipped_duplicates)) return;
+      const view = document.getElementById('ch-official-view');
+      view.classList.remove('hidden');
+      view.onclick = async () => {
+        try {
+          if (document.getElementById('ch-filter-pool').value !== result.pool_tag) await loadChannelPool(result.pool_tag);
+          if (requestToken === TOKEN) openOpsArea('channels', 'ch-pool-title');
+        } catch {
+          if (requestToken === TOKEN) status.textContent = `${summary}。渠道列表暂未刷新，请重试。`;
+        }
+      };
+      try {
+        await loadChannelPool(result.pool_tag);
+      } catch {
+        if (requestToken === TOKEN) status.textContent = `${summary}。渠道列表暂未刷新，请重试。`;
+      }
+    }
+
+    function managedProvider(c) {
+      const auth = c.auth_type || '';
+      return auth === 'chatgpt_subscription' ? 'openai' : (auth.endsWith('_subscription') ? auth.slice(0, -13) : '');
+    }
+
+    function renderChannelsTable() {
+      const poolFilter = document.getElementById('ch-filter-pool').value;
+      const statusFilter = document.getElementById('ch-filter-status').value;
+      document.getElementById('subscription-view').classList.toggle('hidden', !CHANNELS_CACHE.some(isManagedChannel));
+      const rows = CHANNELS_CACHE.filter(c => {
+        if (poolFilter && c.pool_tag !== poolFilter) return false;
+        if (statusFilter === 'ACTIVE' && (c.status !== 'ACTIVE' || c.subscription_limited)) return false;
+        if (statusFilter === 'DISABLED' && c.status !== 'DISABLED') return false;
+        if (statusFilter === 'ABNORMAL' && !c.subscription_limited && (c.status === 'ACTIVE' || c.status === 'DISABLED')) return false;
+        return true;
+      });
+      document.getElementById('ch-sel-all').checked = false;
+      const pages = Math.max(1, Math.ceil(channelTotal / CHANNEL_PAGE_SIZE));
+      const pager = document.getElementById('ch-pager');
+      pager.classList.toggle('hidden', channelTotal <= CHANNEL_PAGE_SIZE);
+      pager.style.display = channelTotal <= CHANNEL_PAGE_SIZE ? 'none' : 'flex';
+      document.getElementById('ch-page-label').textContent = `第 ${channelPage} / ${pages} 页 · 共 ${channelTotal} 条`;
+      document.getElementById('ch-prev').disabled = channelPage <= 1;
+      document.getElementById('ch-next').disabled = channelPage >= pages;
+      document.getElementById('ch-tbody').innerHTML = rows.map(c => {
+        const providerId = managedProvider(c);
+        const managed = providerId !== '';
+        const providerLabel = SUBSCRIPTION_LABELS[providerId] || '';
+        const channelLabel = managed ? `${providerLabel} 订阅` : c.name;
+        const authorized = !managed || c.subscription_connected === true;
+        const canToggle = authorized && (!managed || !['AUTH_EXPIRED', 'DISABLED_BANNED'].includes(c.status));
+        const limited = managed && c.subscription_limited;
+        const retryAt = limited && c.subscription_retry_at ? new Date(c.subscription_retry_at).toLocaleString('zh-CN') : '';
+        const mapCnt = Object.keys(c.model_map || {}).length;
+        const totCap = c.budget_limit_usd > 0 ? `$${Number(c.used_budget_usd||0).toFixed(2)}/$${Number(c.budget_limit_usd).toFixed(0)}` : `$${Number(c.used_budget_usd||0).toFixed(2)}/∞`;
+        const dayCap = c.daily_budget_usd > 0 ? `日 $${Number(c.daily_used_usd||0).toFixed(2)}/$${Number(c.daily_budget_usd).toFixed(0)}` : '';
+        const wm = Number(c.watermark_factor ?? 1.0);
+        const wmBadge = wm < 1.0 ? `<span class="badge b-warn" title="上游剩余配额偏低，自动降权分流">${Math.round(wm*100)}% 水位</span>` : `<span style="color:var(--good)">100% 水位</span>`;
+        return `
+        <tr>
+          <td><input type="checkbox" class="ch-row-cb" value="${c.id}" aria-label="选择渠道 #${c.id} ${esc(channelLabel)}" /></td>
+          <td>
+            <b>#${c.id} ${esc(channelLabel)}</b>${c.pool_tag ? ` <span class="badge" style="font-family:var(--mono)">${esc(c.pool_tag)}</span>` : ''}${c.has_proxy ? ` <span class="badge" title="已绑定独立出口代理">Proxy</span>` : ''}
+            <div style="font-size:11px;color:var(--ink-3)">${esc(c.base_url)} · ${esc((c.models||['*']).join(','))}${mapCnt ? ` (+${mapCnt}映射)` : ''}</div>
+          </td>
+          <td style="font-family:var(--mono);font-size:11.5px">${esc(c.protocol)} · ${esc(c.group_slug)}<div style="font-size:10.5px;color:var(--ink-3)">${managed ? (authorized ? `${providerLabel} 订阅授权` : '订阅授权已断开') : esc(c.auth_type)}</div></td>
+          <td style="font-family:var(--mono);font-size:11px"><div>总 ${totCap}</div>${dayCap ? `<div style="color:var(--ink-2)">${dayCap}</div>` : ''}<div>${wmBadge}</div></td>
+          <td style="font-family:var(--mono);font-size:11.5px">P${c.priority} · ${c.inflight}/${c.max_concurrency} · ${c.cost_multiplier}x</td>
+          <td><span class="badge ${limited ? 'b-warn' : (c.status === 'ACTIVE' ? 'b-good' : (c.status === 'DISABLED' ? 'b-warn' : 'b-bad'))}">${limited ? '订阅限额' : esc(c.status)}</span>${limited ? `<div class="ops-muted">${retryAt ? `可于 ${esc(retryAt)} 后重试` : '请在厂商后台查看用量'}</div>` : (c.last_error ? `<div style="font-size:10.5px;color:var(--bad);max-width:190px;overflow:hidden;text-overflow:ellipsis" title="${esc(c.last_error)}">${esc(c.last_error)}</div>` : '')}</td>
+          <td>
+            <div style="display:flex;gap:5px;flex-wrap:wrap">
+              ${canToggle ? `<button class="btn" onclick="probeCh(${c.id})">探活</button>` : ''}
+              ${managed ? `<button class="btn" onclick="guideSubscriptionReauthorization(${c.id})">重新授权</button>` : `<button class="btn" onclick="openEditCh(${c.id})">编辑</button>`}
+              ${canToggle ? `<button class="btn" onclick="toggleChStatus(${c.id}, '${c.status === 'ACTIVE' ? 'DISABLED' : 'ACTIVE'}')">${c.status === 'ACTIVE' ? '暂停' : '启用'}</button>` : ''}
+              ${canToggle && limited && !retryAt && c.status === 'ACTIVE' ? `<button class="btn" onclick="resumeSubscriptionLimit(${c.id})">恢复接单</button>` : ''}
+              ${canToggle && c.status === 'CIRCUIT_OPEN' ? `<button class="btn" onclick="resetCh(${c.id})">解除熔断</button>` : ''}
+              ${managed && authorized ? `<button class="btn" onclick="disconnectSubscription(${c.id})">断开授权</button>` : ''}
+              <button class="btn btn-danger" onclick="delCh(${c.id})">删除</button>
+            </div>
+          </td>
+        </tr>`;
+      }).join('') || `<tr><td colspan="7" style="text-align:center;color:var(--ink-3);padding:28px">暂无符合筛选条件的上游渠道</td></tr>`;
+    }
+
+    function toggleSelectAllCh(checked) {
+      document.querySelectorAll('.ch-row-cb').forEach(cb => { cb.checked = checked; });
+    }
+
+    async function bulkPoolAction(action) {
+      const checkedIds = [...document.querySelectorAll('.ch-row-cb:checked')].map(cb => Number(cb.value));
+      const poolTag = document.getElementById('ch-filter-pool').value;
+      const statusFilter = document.getElementById('ch-filter-status').value;
+      if (!checkedIds.length && (!poolTag || statusFilter)) {
+        toast('请勾选渠道，或选择号池并清除状态筛选');
+        return;
+      }
+      if (checkedIds.length > 500) {
+        toast('最多同时勾选 500 条渠道');
+        return;
+      }
+      const scope = checkedIds.length ? `勾选的 ${checkedIds.length} 条渠道` : `号池 [${poolTag}]`;
+      if (action === 'delete_dead' && !confirm(`确认永久清理${scope}中的封禁和凭证过期渠道？有用量记录或在途请求的渠道会保留。`)) return;
+      if (action === 'reset_daily_usage' && !confirm(`确认将${scope}的当日用量清零？`)) return;
+      try {
+        const res = await api('/api/v1/admin/relay/channels/bulk-action', {
+          method: 'POST',
+          body: JSON.stringify({
+            action,
+            channel_ids: checkedIds,
+            pool_tag: checkedIds.length ? '' : poolTag,
+          })
+        });
+        if (action === 'probe') {
+          toast(`批量探活完成：共检测 ${res.affected || 0} 条，健康在线 ${res.healthy || 0} 条`);
+        } else {
+          const skipped = [res.skipped_in_use ? `保留 ${res.skipped_in_use} 条有用量记录或在途请求的渠道` : '',
+            res.skipped_subscription_limit ? `跳过 ${res.skipped_subscription_limit} 条达到订阅限额的渠道` : '',
+            res.skipped_reauthorize ? `跳过 ${res.skipped_reauthorize} 条需检查订阅授权的渠道` : ''].filter(Boolean);
+          toast([`影响 ${res.affected || 0} 条渠道`, ...skipped].join(' · '));
+        }
+        loadAll();
+      } catch (err) { toast(err.message); }
+    }
+
     async function createChannel(e) {
       e.preventDefault();
+      const submit = document.getElementById('btn-ch-submit');
+      if (submit.disabled) return;
+      submit.disabled = true;
       try {
         const authType = document.getElementById('ch-auth').value;
-        const secret = document.getElementById('ch-key').value.trim();
         const models = (document.getElementById('ch-models').value || '*').split(',').map(s => s.trim()).filter(Boolean);
         const grp = document.getElementById('ch-group').value.trim() || 'default';
+        const poolTag = document.getElementById('ch-pool-tag').value.trim();
+        const shared = {
+          protocol: document.getElementById('ch-proto').value,
+          auth_type: authType,
+          base_url: document.getElementById('ch-base').value.trim(),
+          pool_tag: poolTag,
+          group_slug: grp,
+          allowed_groups: document.getElementById('ch-allowed-groups').value.split(',').map(s => s.trim()).filter(Boolean),
+          models: models.length ? models : ['*'],
+          model_map: parseModelMapText(document.getElementById('ch-map').value),
+          request_paths: document.getElementById('ch-paths').value.split(',').map(s => s.trim()).filter(Boolean),
+          priority: Number(document.getElementById('ch-prio').value) || 10,
+          max_concurrency: Number(document.getElementById('ch-conc').value) || 20,
+          health_check_enabled: document.getElementById('ch-patrol').checked,
+          first_byte_timeout_sec: Number(document.getElementById('ch-ttft-to').value) || 15,
+          cost_multiplier: Number(document.getElementById('ch-mult').value || 1),
+          budget_limit_usd: Number(document.getElementById('ch-budget-total').value) || 0,
+          daily_budget_usd: Number(document.getElementById('ch-budget-daily').value) || 0,
+        };
+
+        if (CH_CREATE_MODE === 'batch') {
+          const keys = document.getElementById('ch-batch-keys').value.split('\n').map(s => s.trim()).filter(s => s && !s.startsWith('#'));
+          const proxies = document.getElementById('ch-batch-proxies').value.split('\n').map(s => s.trim()).filter(s => s && !s.startsWith('#'));
+          if (!keys.length || keys.length > 500 || proxies.length > 500) throw new Error('请提供 1 至 500 条凭证，以及最多 500 条可选代理');
+          const r = await api('/api/v1/admin/relay/channels/batch', {
+            method: 'POST',
+            body: JSON.stringify({
+              ...shared,
+              name_prefix: document.getElementById('ch-name').value.trim(),
+              keys,
+              proxies,
+            })
+          });
+          document.getElementById('ch-batch-keys').value = '';
+          document.getElementById('ch-batch-proxies').value = '';
+          toast(`✓ 成功批量导入 ${r.created_count} 条渠道至号池 [${r.pool_tag}]${r.skipped_duplicates ? `（去重跳过 ${r.skipped_duplicates} 条）` : ''}`);
+          loadAll();
+          return;
+        }
+
+        const secret = document.getElementById('ch-key').value.trim();
+        if (!secret && authType !== 'cce_pool') throw new Error('请填写上游凭证');
+        const creds = authType === 'api_key' ? {} : parseChannelCredential(secret, authType);
         await api('/api/v1/admin/relay/channels', {
           method: 'POST',
           body: JSON.stringify({
+            ...shared,
             name: document.getElementById('ch-name').value.trim(),
-            protocol: document.getElementById('ch-proto').value,
-            auth_type: authType,
-            base_url: document.getElementById('ch-base').value.trim(),
             api_key: authType === 'api_key' ? secret : '',
-            credentials: authType !== 'api_key' && secret ? { access_token: secret } : {},
-            group_slug: grp,
-            allowed_groups: document.getElementById('ch-allowed-groups').value.split(',').map(s => s.trim()).filter(Boolean),
-            models: models.length ? models : ['*'],
-            model_map: parseModelMapText(document.getElementById('ch-map').value),
-            request_paths: document.getElementById('ch-paths').value.split(',').map(s => s.trim()).filter(Boolean),
-            priority: Number(document.getElementById('ch-prio').value) || 10,
-            max_concurrency: Number(document.getElementById('ch-conc').value) || 20,
+            credentials: creds,
             proxy_url: document.getElementById('ch-proxy').value.trim(),
-            health_check_enabled: document.getElementById('ch-patrol').checked,
-            first_byte_timeout_sec: Number(document.getElementById('ch-ttft-to').value) || 15,
-            cost_multiplier: Number(document.getElementById('ch-mult').value) || 1.0
           })
         });
         document.getElementById('ch-name').value = '';
         document.getElementById('ch-key').value = '';
+        document.getElementById('ch-proxy').value = '';
         document.getElementById('ch-map').value = '';
         toast('上游渠道已加密保存并上线');
         loadAll();
       } catch (err) { toast(err.message); }
+      finally { submit.disabled = false; }
     }
 
     function openEditCh(id) {
       const c = CHANNELS_CACHE.find(x => x.id === id);
       if (!c) return;
+      if (isManagedChannel(c)) return guideSubscriptionReauthorization(c.id);
       document.getElementById('ech-id').value = c.id;
       document.getElementById('ech-name').value = c.name;
+      document.getElementById('ech-pool-tag').value = c.pool_tag || '';
       document.getElementById('ech-base').value = c.base_url;
       document.getElementById('ech-key').value = '';
+      document.getElementById('lbl-ech-key').textContent = c.auth_type === 'gcp_service_account'
+        ? '替换服务账号 JSON（选填）' : '替换凭证（选填）';
       document.getElementById('ech-group').value = c.group_slug || 'default';
       document.getElementById('ech-prio').value = c.priority;
       document.getElementById('ech-conc').value = c.max_concurrency;
+      document.getElementById('ech-budget-total').value = c.budget_limit_usd || 0;
+      document.getElementById('ech-budget-daily').value = c.daily_budget_usd || 0;
+      document.getElementById('ech-reset-budget').checked = false;
       document.getElementById('ech-allowed-groups').value = (c.allowed_groups || []).join(', ');
       document.getElementById('ech-models').value = (c.models || ['*']).join(', ');
       document.getElementById('ech-paths').value = (c.request_paths || []).join(', ');
       document.getElementById('ech-patrol').checked = c.health_check_enabled;
       document.getElementById('ech-map').value = formatModelMapText(c.model_map);
       document.getElementById('ech-ttft').value = c.first_byte_timeout_sec || 15;
-      document.getElementById('ech-mult').value = c.cost_multiplier || 1.0;
+      document.getElementById('ech-mult').value = c.cost_multiplier ?? 1;
       document.getElementById('edit-ch-modal').classList.remove('hidden');
     }
-    function closeEditCh() { document.getElementById('edit-ch-modal').classList.add('hidden'); }
+    function closeEditCh() {
+      document.getElementById('ech-key').value = '';
+      document.getElementById('edit-ch-modal').classList.add('hidden');
+    }
 
     async function submitEditCh(e) {
       e.preventDefault();
       const id = Number(document.getElementById('ech-id').value);
+      const authType = CHANNELS_CACHE.find(c => c.id === id)?.auth_type;
+      if (authType && authType.endsWith('_subscription')) return closeEditCh();
       const payload = {
         name: document.getElementById('ech-name').value.trim(),
+        pool_tag: document.getElementById('ech-pool-tag').value.trim(),
         base_url: document.getElementById('ech-base').value.trim(),
         group_slug: document.getElementById('ech-group').value.trim() || 'default',
         priority: Number(document.getElementById('ech-prio').value) || 10,
         max_concurrency: Number(document.getElementById('ech-conc').value) || 20,
+        budget_limit_usd: Number(document.getElementById('ech-budget-total').value) || 0,
+        daily_budget_usd: Number(document.getElementById('ech-budget-daily').value) || 0,
+        reset_used_budget: document.getElementById('ech-reset-budget').checked,
         allowed_groups: document.getElementById('ech-allowed-groups').value.split(',').map(s => s.trim()).filter(Boolean),
         models: document.getElementById('ech-models').value.split(',').map(s => s.trim()).filter(Boolean),
         request_paths: document.getElementById('ech-paths').value.split(',').map(s => s.trim()).filter(Boolean),
         model_map: parseModelMapText(document.getElementById('ech-map').value),
         health_check_enabled: document.getElementById('ech-patrol').checked,
         first_byte_timeout_sec: Number(document.getElementById('ech-ttft').value) || 15,
-        cost_multiplier: Number(document.getElementById('ech-mult').value) || 1.0,
+        cost_multiplier: Number(document.getElementById('ech-mult').value || 1),
       };
-      const newKey = document.getElementById('ech-key').value.trim();
-      if (newKey) payload.api_key = newKey;
       try {
+        const newKey = document.getElementById('ech-key').value.trim();
+        if (newKey) {
+          if (authType === 'gcp_service_account' || authType === 'oauth_token') {
+            payload.credentials = parseChannelCredential(newKey, authType);
+          } else {
+            payload.api_key = newKey;
+          }
+        }
+        if (payload.reset_used_budget && !confirm('确认将此渠道的累计用量和当日用量清零？')) return;
         await api(`/api/v1/admin/relay/channels/${id}`, { method: 'PATCH', body: JSON.stringify(payload) });
         closeEditCh();
         toast('渠道配置已更新');
@@ -961,16 +2261,27 @@
       } catch (err) { toast(err.message); }
     }
 
+    function resumeSubscriptionLimit(id) {
+      if (confirm('已在 ChatGPT 中确认订阅用量恢复？')) toggleChStatus(id, 'ACTIVE');
+    }
     async function toggleChStatus(id, status) {
-      await api(`/api/v1/admin/relay/channels/${id}`, { method: 'PATCH', body: JSON.stringify({ status }) });
-      toast(status === 'ACTIVE' ? '渠道已启用' : '渠道已暂停切流');
-      loadAll();
+      try {
+        const r = await api(`/api/v1/admin/relay/channels/${id}`, { method: 'PATCH', body: JSON.stringify({ status }) });
+        toast(`当前渠道状态为 ${r.channel.status}`);
+        loadAll();
+      } catch (err) { toast(err.message); }
     }
     async function probeCh(id) {
       const r = await api(`/api/v1/admin/relay/channels/${id}/test`, { method: 'POST' });
       toast(r.ok ? `✓ 渠道 #${id} 探活正常 (${r.latency_ms} ms)` : `✗ 探活异常: ${r.detail || ('HTTP ' + r.status_code)}`);
     }
-    async function resetCh(id) { await api(`/api/v1/admin/relay/channels/${id}/reset-circuit`, { method: 'POST' }); toast('已解除熔断并恢复 ACTIVE'); loadAll(); }
+    async function resetCh(id) {
+      try {
+        const r = await api(`/api/v1/admin/relay/channels/${id}/reset-circuit`, { method: 'POST' });
+        toast(`当前渠道状态为 ${r.status}`);
+        loadAll();
+      } catch (err) { toast(err.message); }
+    }
     async function delCh(id) { if (!confirm(`确认永久删除渠道 #${id}？`)) return; await api(`/api/v1/admin/relay/channels/${id}`, { method: 'DELETE' }); loadAll(); }
     async function runPatrolNow() {
       const r = await api('/api/v1/admin/relay/patrol/run', { method: 'POST' });
@@ -1022,12 +2333,149 @@
       loadAll();
     }
 
+    function renderBillingOrders(orders) {
+      document.getElementById('orders-tbody').innerHTML = orders.map(o => {
+        const wise = o.payment_method === 'wise';
+        const references = wise ? `<div class="ops-muted">客户填报 ${esc(o.payment_reference || '待填报')}</div>
+          ${o.status === 'PAID' && o.provider_ref ? `<div class="ops-muted">已核对交易 ${esc(o.provider_ref)}</div>` : ''}` : '';
+        const canReview = o.status === 'PENDING' || (wise && o.status === 'CANCELLED');
+        const actionLabel = o.status === 'CANCELLED' ? '补录 Wise 到账' : wise ? '核对 Wise 到账' : '确认入账';
+        const action = canReview
+          ? `<button class="btn ${o.status === 'PENDING' ? 'btn-good' : ''}" type="button" data-order-no="${esc(o.order_no)}">${actionLabel}</button>`
+          : `<span class="ops-muted" style="font-family:var(--mono)">${esc(o.issued_key_prefix || '—')}</span>`;
+        const statusLabel = wise && o.status === 'PENDING' && o.payment_reference ? '待核对' : o.status;
+        return `<tr>
+          <td style="font-family:var(--mono);font-size:11px">${esc(o.order_no)}<div class="ops-muted">${esc(o.created_at.slice(5,16).replace('T',' '))}</div></td>
+          <td>${esc(o.user_email)}</td>
+          <td style="font-family:var(--mono);overflow-wrap:anywhere">${wise ? 'Wise' : esc(o.payment_method)}${references}</td>
+          <td style="font-family:var(--mono)">$${Number(o.amount_usd).toFixed(2)}${o.currency === 'CNY' ? ` (¥${Number(o.amount_cny).toFixed(2)})` : ''}</td>
+          <td><span class="badge ${o.status === 'PAID' ? 'b-good' : (o.status === 'PENDING' ? 'b-warn' : 'b-bad')}">${esc(statusLabel)}</span></td>
+          <td>${action}</td>
+        </tr>`;
+      }).join('') || `<tr><td colspan="6" style="text-align:center;color:var(--ink-3);padding:22px">暂无订单记录</td></tr>`;
+    }
+
+    function filterBillingOrders(event) {
+      event.preventDefault();
+      const params = new URLSearchParams({ limit: '80' });
+      const orderNo = document.getElementById('orders-number').value.trim();
+      if (orderNo) params.set('order_no', orderNo);
+      if (document.getElementById('orders-wise-review').checked) params.set('wise_review', 'true');
+      billingOrderQuery = params.toString();
+      return loadBillingOrders();
+    }
+
+    async function loadBillingOrders() {
+      const sequence = ++billingOrderSequence;
+      const requestToken = TOKEN;
+      try {
+        const result = await api(`/api/v1/admin/billing/orders?${billingOrderQuery}`);
+        if (sequence !== billingOrderSequence || requestToken !== TOKEN) return;
+        billingOrders = result.orders || [];
+        renderBillingOrders(billingOrders);
+        document.getElementById('orders-status').textContent = '';
+      } catch {
+        if (sequence === billingOrderSequence && requestToken === TOKEN) {
+          document.getElementById('orders-status').textContent = '暂时无法读取订单，请刷新后重试。';
+        }
+      }
+    }
+
+    function openWiseReview(order) {
+      const dialog = document.getElementById('wise-order-review');
+      if (dialog.open) return;
+      wiseReviewOrder = order;
+      const pending = order.status === 'PENDING';
+      document.getElementById('wise-review-order').textContent = `${order.order_no} · 应付 ${OPS_USD.format(order.amount_usd)} USD`;
+      const help = '请在 Wise 商户后台确认这笔美元交易对应此订单且已到账，并填写交易编号及扣手续费前的付款金额。';
+      document.getElementById('wise-review-help').textContent = pending ? help : `此订单已取消。确认收到这笔款项后，可以补录。${help}`;
+      document.getElementById('wise-review-reported').textContent = `客户填报 ${order.payment_reference || '待填报'}`;
+      document.getElementById('wise-review-cancel').classList.toggle('hidden', !pending);
+      dialog.showModal();
+    }
+
+    function closeWiseReview() {
+      wiseReviewOrder = null;
+      document.getElementById('wise-order-review').close();
+      document.getElementById('wise-review-form').reset();
+      document.getElementById('wise-review-fields').disabled = false;
+      for (const id of ['wise-review-order', 'wise-review-help', 'wise-review-reported', 'wise-review-status']) {
+        document.getElementById(id).textContent = '';
+      }
+    }
+
+    async function submitWiseReview(event) {
+      event.preventDefault();
+      const order = wiseReviewOrder;
+      const fields = document.getElementById('wise-review-fields');
+      if (!order || fields.disabled) return;
+      const status = document.getElementById('wise-review-status');
+      const reference = document.getElementById('wise-review-ref');
+      const amount = document.getElementById('wise-review-amount');
+      const providerRef = reference.value.trim();
+      if (!providerRef) {
+        status.textContent = '请填写在 Wise 商户后台查到的交易编号。';
+        reference.focus();
+        return;
+      }
+      if (Number(amount.value) !== Number(order.amount_usd)) {
+        status.textContent = '付款金额与此订单不符，请核对对应交易。';
+        amount.focus();
+        return;
+      }
+      await applyWiseReview(order, 'mark-paid', { provider_ref: providerRef, received_amount_usd: amount.value });
+    }
+
+    async function cancelWiseReview() {
+      const order = wiseReviewOrder;
+      if (order?.status !== 'PENDING' || document.getElementById('wise-review-fields').disabled) return;
+      if (!confirm(`确认尚未收到订单 ${order.order_no} 的 Wise 付款并取消订单？若之后确认这笔款项到账，仍可补录。`)) return;
+      await applyWiseReview(order, 'wise-cancel');
+    }
+
+    async function applyWiseReview(order, action, body) {
+      const fields = document.getElementById('wise-review-fields');
+      const status = document.getElementById('wise-review-status');
+      const cancelling = action === 'wise-cancel';
+      fields.disabled = true;
+      status.textContent = cancelling ? '正在取消订单…' : '正在确认到账并发放额度…';
+      try {
+        await api(`/api/v1/admin/billing/orders/${encodeURIComponent(order.order_no)}/${action}`, {
+          method: 'POST',
+          body: body ? JSON.stringify(body) : undefined,
+        });
+        if (wiseReviewOrder !== order) return;
+        closeWiseReview();
+        toast(`订单 ${order.order_no} ${cancelling ? '已取消' : '已入账并发放额度'}`);
+        loadAll();
+      } catch (err) {
+        if (wiseReviewOrder === order) status.textContent = err.message;
+      } finally {
+        if (wiseReviewOrder === order) fields.disabled = false;
+      }
+    }
+
     async function markOrderPaid(orderNo) {
       if (!confirm(`确认已收到款项并将订单 ${orderNo} 设为已支付入账？`)) return;
-      await api(`/api/v1/admin/billing/orders/${encodeURIComponent(orderNo)}/mark-paid`, { method: 'POST' });
-      toast(`订单 ${orderNo} 已入账并发放额度`);
-      loadAll();
+      try {
+        await api(`/api/v1/admin/billing/orders/${encodeURIComponent(orderNo)}/mark-paid`, { method: 'POST' });
+        toast(`订单 ${orderNo} 已入账并发放额度`);
+        loadAll();
+      } catch (err) { toast(err.message); }
     }
+
+    document.getElementById('orders-tbody').addEventListener('click', event => {
+      const button = event.target.closest('button[data-order-no]');
+      const order = button && billingOrders.find(o => o.order_no === button.dataset.orderNo);
+      if (!order) return;
+      if (order.payment_method === 'wise' && ['PENDING', 'CANCELLED'].includes(order.status)) openWiseReview(order);
+      else if (order.status === 'PENDING') markOrderPaid(order.order_no);
+    });
+
+    document.getElementById('wise-order-review').addEventListener('cancel', event => {
+      event.preventDefault();
+      if (!document.getElementById('wise-review-fields').disabled) closeWiseReview();
+    });
 
     // Users & Groups
     function fillGroupForm(slug) {

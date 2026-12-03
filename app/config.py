@@ -30,6 +30,24 @@ class Settings(BaseSettings):
     github_oauth_client_id: str = ""
     github_oauth_client_secret: str = Field(default="", repr=False)
 
+    chatgpt_subscription_client_id: str = ""
+    chatgpt_subscription_client_secret: str = Field(default="", repr=False)
+    chatgpt_subscription_token_auth_method: str = "none"
+    chatgpt_subscription_group_slug: str = "owner-subscriptions"
+
+    # Claude / Gemini plan usage is bound through the vendor CLI OAuth clients.
+    # The client ids are public installed-app defaults and can be overridden.
+    anthropic_subscription_client_id: str = "9d1c250a-e61b-44d9-88ed-5944d1962f5e"
+    anthropic_subscription_group_slug: str = "owner-subscriptions"
+    gemini_subscription_client_id: str = (
+        "681255809395-oo8ft2oprdrnp9e3aqf6av3hmdib135j"
+        ".apps.googleusercontent.com"
+    )
+    gemini_subscription_client_secret: str = Field(
+        default="GOCSPX-" "4uHgMPm-1o7Sk-geV6Cu5clXFsxl", repr=False,
+    )
+    gemini_subscription_group_slug: str = "owner-subscriptions"
+
     # Email Verification & Password Reset (Gmail SMTP `smtp.gmail.com:587` default)
     smtp_host: str = "smtp.gmail.com"
     smtp_port: int = 587
@@ -54,6 +72,10 @@ class Settings(BaseSettings):
     stream_read_timeout_sec: float = 300.0
     patrol_enabled: bool = True
     patrol_interval_seconds: int = 120
+    # Every candidate costs a watermark read, so large pools are sampled down to
+    # this many (0 = unbounded). The best priority tier and the caller's pinned
+    # channel are always retained.
+    selection_candidate_limit: int = 200
 
     # Module 3: Risk Control, Spend Anomaly Thresholds & Anti-Abuse
     anomaly_spend_5m_usd: float = 5.0
@@ -74,11 +96,14 @@ class Settings(BaseSettings):
     backup_s3_region: str = "auto"
     backup_retention_days: int = 14
 
-    # In-site Billing, Growth & Payment Rails (WeChat / Alipay / Stripe Card USD / USDT / Redeem)
+    # In-site billing and payment methods.
     new_user_trial_usd: float = 0.0
     usd_to_cny_rate: float = 7.25
     stripe_secret_key: str = Field(default="", repr=False)
     stripe_webhook_secret: str = Field(default="", repr=False)
+    wise_payment_link: str = ""
+    wise_fixed_amount_usd: str = ""
+    epay_checkout_enabled: bool = False
     epay_url: str = ""
     epay_pid: str = ""
     epay_key: str = Field(default="", repr=False)

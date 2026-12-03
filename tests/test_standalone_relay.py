@@ -10,7 +10,8 @@ from app.config import settings
 from app.main import app
 
 
-def test_standalone_portal_pricing_auth_and_internal_bridge() -> None:
+def test_standalone_portal_pricing_auth_and_internal_bridge(monkeypatch) -> None:
+    monkeypatch.setattr(settings, "epay_checkout_enabled", True)
     with TestClient(app) as client:
         # 1. Solais Ice-Blue Portal HTML + Deep-link /models & /workspace + Static Character Assets
         home = client.get("/")

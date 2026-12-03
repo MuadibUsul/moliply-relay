@@ -1,0 +1,41 @@
+name: Verify relay
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+      - run: python -m pip install -r requirements.txt
+      - run: python -m pytest -q
+      - name: Start relay and Redis with Docker Compose
+        env:
+          RELAY_BIND_IP: 127.0.0.1
+        run: |
+          python scripts/preflight_check.py --init-env > /dev/null
+          docker compose up --build --wait --wait-timeout 120
+      - name: Check the running container
+        run: |
+          python - <<'PY'
+          import json
+          from urllib.request import urlopen
+
+          def get(path):
+              with urlopen(f'http://127.0.0.1:18090{path}', timeout=5) as response:
+                  return json.load(response)
+
+          assert get('/healthz')['ok'] is True
+          assert get('/readyz')['checks'] == {'database': 'ready', 'schema': 'ready', 'redis': 'ready'}
+          assert get('/v1/status')['overall_status'] == 'unconfigured'
+          PY

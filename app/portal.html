@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <title>MOLIPLY by Mosiken LLC — Multi-Model AI API Gateway &amp; Workspace</title>
-  <meta name="description" content="MOLIPLY (by Mosiken LLC) 零畸变多模型 AI API 统一网关 — 原生直通 Anthropic Claude、OpenAI GPT、Google Gemini、DeepSeek 与 Grok，支持 0.1× Prompt Caching、黏性会话路由与站内即时充值。" />
+  <meta name="description" content="MOLIPLY (by Mosiken LLC) 零畸变多模型 AI API 统一网关 — 原生直通 Anthropic Claude、OpenAI GPT、Google Gemini、DeepSeek 与 Grok，支持 0.1× Prompt Caching、黏性会话路由与站内充值。" />
   <meta property="og:title" content="MOLIPLY by Mosiken LLC — Multi-Model AI API Gateway &amp; Workspace" />
   <meta property="og:description" content="Operated by Mosiken LLC. Zero-mutation pass-through AI API gateway for Claude, GPT, Gemini, DeepSeek &amp; Grok with 0.1x Prompt Caching and automatic failover." />
   <meta property="og:type" content="website" />
@@ -749,6 +749,7 @@
     .pay-presets { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 10px; }
     .pay-preset { padding: 9px 6px; border-radius: var(--r-pill); border: 1.5px solid var(--line); font-size: 14.5px; }
     .pay-preset.active { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 500; }
+    .pay-preset:disabled { opacity: 0.45; cursor: default; }
     .pay-methods { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 14px; }
     @media (max-width: 500px) { .pay-methods { grid-template-columns: 1fr; } }
     .pay-method { padding: 11px 13px; border-radius: 16px; border: 1.5px solid var(--line); background: var(--panel-2); text-align: left; }
@@ -835,7 +836,7 @@
         <b id="mm-2-t">真实遥测控制台</b><span id="mm-2-d">实时消费账单、TTFT 首字延迟、子 Key 拆分与 BYOK 托管</span>
       </button>
       <button class="mega-item" onclick="toggleMegaMenu();openCheckoutModal(20)">
-        <b id="mm-3-t">站内多通道充值 &amp; 卡密</b><span id="mm-3-d">支持微信、支付宝、国际银行卡 (USD)、USDT 与预付卡密即时激活</span>
+        <b id="mm-3-t">站内充值与卡密兑换</b><span id="mm-3-d">选择收银台的可用方式充值，或使用兑换码</span>
       </button>
     </div>
   </header>
@@ -1032,7 +1033,7 @@
       <div style="max-width:720px">
         <div class="label-mono" id="pr-kicker" style="margin-bottom:10px">PRICING</div>
         <h2 class="section-title" id="pr-title" style="margin-bottom:16px">按量透明计费，额度永不过期</h2>
-        <p class="lead" id="pr-sub">支持微信支付、支付宝、国际银行卡 (USD)、USDT 以及预付卡密即时兑换，同一余额池通享全部前沿模型。</p>
+        <p class="lead" id="pr-sub">付款方式以收银台为准。充值或兑换的额度可用于同一余额池的模型。</p>
       </div>
       <div class="pricing-3col" id="pricing-grid"></div>
     </section>
@@ -1262,7 +1263,7 @@
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:18px">
           <div>
             <h2 class="card-title" id="ws-bill-h1">站内充值与卡密兑换</h2>
-            <p style="font-size:14px;color:var(--ink-2);margin-top:3px" id="ws-bill-sub">支持微信支付 · 支付宝 · 国际银行卡 (USD) · USDT · 预付卡密/体验码即时激活</p>
+            <p style="font-size:14px;color:var(--ink-2);margin-top:3px" id="ws-bill-sub">充值、兑换卡密或查看订单进度。</p>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
             <button class="btn-line" onclick="openCheckoutModal(20, 'redeem')" id="ws-bill-btn-redeem">使用兑换码激活</button>
@@ -1592,7 +1593,7 @@
         <h3 class="card-title" id="co-title">账户额度充值</h3>
         <button class="round-btn" style="width:32px;height:32px" onclick="closeCheckoutModal()">×</button>
       </div>
-      <p style="font-size:13.5px;color:var(--ink-2);margin-bottom:14px" id="co-sub">支持微信、支付宝、国际银行卡 (USD)、USDT 或预付兑换码即时入账。</p>
+      <p style="font-size:13.5px;color:var(--ink-2);margin-bottom:14px" id="co-sub">选择支付方式或使用兑换码充值。</p>
 
       <div class="seg-tabs">
         <button type="button" class="seg-tab active" id="co-tab-pay" onclick="setCheckoutMode('pay')">在线支付充值</button>
@@ -1600,7 +1601,7 @@
       </div>
 
       <div id="co-target-key-wrap" style="margin-bottom:12px">
-        <label class="label-mono" style="display:block;margin-bottom:5px">入账目标密钥</label>
+        <label class="label-mono" for="co-target-key" id="co-target-key-label" style="display:block;margin-bottom:5px">入账目标密钥</label>
         <select class="field" id="co-target-key"></select>
       </div>
 
@@ -1613,20 +1614,21 @@
             <button type="button" class="pay-preset" onclick="setCheckoutAmt(50, this)">$50</button>
             <button type="button" class="pay-preset" onclick="setCheckoutAmt(100, this)">$100</button>
           </div>
-          <input class="field" id="co-amount" type="number" min="1" max="5000" value="20" style="margin-bottom:12px" oninput="updateCheckoutPreview()" />
+          <input class="field" id="co-amount" type="number" min="1" max="5000" step="0.01" value="20" required style="margin-bottom:12px" oninput="updateCheckoutPreview()" aria-labelledby="co-pay-lbl" aria-describedby="co-fixed-payment-note" />
+          <p class="hidden" id="co-fixed-payment-note" style="font-size:13px;color:var(--ink-2);margin-bottom:12px"></p>
           <div class="pay-methods" id="co-methods"></div>
           <div style="display:flex;justify-content:space-between;align-items:center;padding:12px 16px;background:var(--panel-2);border-radius:14px;margin-bottom:14px">
             <span class="label-mono" id="co-pay-lbl">应付总额</span>
             <strong style="font-size:18px" id="co-pay-due">$20.00 USD</strong>
           </div>
-          <button class="btn-main" style="width:100%" onclick="submitTopupOrder()"><span id="co-btn-pay">创建充值订单</span><span class="go">→</span></button>
+          <button class="btn-main" id="co-submit" type="button" style="width:100%" onclick="submitTopupOrder()" disabled><span id="co-btn-pay">创建充值订单</span><span class="go">→</span></button>
         </div>
 
         <div id="co-step-order" class="hidden">
           <div style="background:var(--panel-2);padding:20px;border-radius:18px;text-align:center;margin-bottom:14px">
             <div class="label-mono" id="co-ord-no">ORDER</div>
             <div style="font-family:var(--font-display);font-size:36px;margin:6px 0" id="co-ord-due"></div>
-            <div style="margin-bottom:12px" id="co-ord-status"></div>
+            <div style="margin-bottom:12px" id="co-ord-status" role="status"></div>
             <div id="co-ord-action"></div>
           </div>
           <div style="display:flex;gap:8px">
@@ -1643,7 +1645,7 @@
         <div id="redeem-result-box" class="tone-mint hidden" style="padding:14px;border-radius:14px;margin-bottom:12px;font-size:13.5px"></div>
         <button class="btn-main" style="width:100%" onclick="submitRedeemCode()">立即激活到账 →</button>
       </div>
-      <div style="margin-top:14px;padding-top:10px;border-top:1px dashed var(--line);text-align:center;font-size:11.5px;color:var(--ink-3)" id="co-corp-note">结算与服务主体：Mosiken LLC · 全链路加密实时核销</div>
+      <div style="margin-top:14px;padding-top:10px;border-top:1px dashed var(--line);text-align:center;font-size:11.5px;color:var(--ink-3)" id="co-corp-note">结算与服务主体为 Mosiken LLC</div>
     </div>
   </div>
 
@@ -1685,11 +1687,14 @@
       publicStatus: null,
       presets: JSON.parse(localStorage.getItem('moli_presets_v2') || '[]'),
       billingMeta: { usd_to_cny_rate: 7.25, methods: [], support_contact: '' },
+      billingMethodsStatus: 'idle',
       checkoutMode: 'pay',
-      checkoutMethod: 'wechat',
+      checkoutMethod: '',
+      orderStarting: false,
       activeOrderNo: '',
       orderPollTimer: null,
       orderPolls: new Set(),
+      orderPollRevision: 0,
       transferMode: 'split',
       pgHistory: [],
       pgAbortCtrl: null,
@@ -1758,7 +1763,7 @@
         ['panel-card', 'HA CIRCUIT BREAKER', '4 Hops', 'SINGLE-FLIGHT PROBE', 'Instant failover on 429/502/529 with Retry-After parsing and anti-herd half-open recovery.'],
         ['panel-card', 'HYBRID BYOK', '$0 Fee', 'BRING YOUR OWN KEY', 'Host AES-256-GCM encrypted upstream keys at zero gateway markup with automatic pool fallback.'],
         ['tone-mint', 'PRIVACY & AUDIT', '0 Bytes', 'ZERO PROMPT STORAGE', 'Prompts and completions are never written to disk; inspect exact per-request tokens, TTFT, and CSV exports.'],
-        ['tone-flame', 'FLEXIBLE BILLING', '5 Rails', 'NEVER EXPIRES', 'Top up via WeChat Pay, Alipay, Stripe Card (USD), USDT, or instant prepaid redeem codes.']
+        ['tone-flame', 'FLEXIBLE BILLING', 'USD', 'PAY AS YOU GO', 'Top up in the checkout or redeem a prepaid code.']
       ],
       zh: [
         ['tone-olive', '协议零畸变', '0 ms', 'RAW 原生直通', 'Anthropic / OpenAI / Gemini 请求体原样直达上游，深度思考链与工具调用永不丢字段。'],
@@ -1766,7 +1771,7 @@
         ['panel-card', '高可用熔断容灾', '4 跳', '单飞防惊群探活', '遇 429 / 502 / 529 自动跨优先级号池无感切流，内置单飞半开探活与主动健康巡检。'],
         ['panel-card', '混合 BYOK 托管', '$0 服务费', '自有密钥无感兜底', 'AES-256-GCM 加密托管自有上游密钥免收平台差价，上游限流时可自动回退平台算力池。'],
         ['tone-mint', '隐私与财务透明', '0 字节', '绝不留存对话正文', '严格执行零内容日志策略，仅计量真实 Token 与 TTFT 延迟，支持逐笔核验与 CSV 导出。'],
-        ['tone-flame', '五通道灵活入账', '5 Rails', '按量计费永不过期', '原生支持微信、支付宝、国际银行卡 (USD)、USDT 及预付卡密兑换，支持子 Key 自由拆分。']
+        ['tone-flame', '灵活充值', 'USD', '按量计费', '在收银台充值额度，或使用预付兑换码。']
       ]
     };
 
@@ -1788,12 +1793,12 @@
     const PRICING_I18N = {
       en: [
         { tone: 'panel-card', pop: '', name: 'Starter', desc: 'For individual builders testing multi-model workflows and coding agents', price: '$5', usd: 5, note: 'PAY-AS-YOU-GO CREDITS · NEVER EXPIRES', btnCls: 'btn-line', cta: 'Top up $5', items: ['Instant sk-moliply-... key issuance', 'All 38+ frontier & classic models unlocked', 'Full 0.1× Prompt Caching discount', 'Sub-key quota split & key rotation', 'Zero-content real-time request logs'] },
-        { tone: 'tone-mint', pop: 'Most popular', name: 'Growth', desc: 'For daily Claude Code, Cursor, and production multi-agent workloads', price: '$20', usd: 20, note: 'PAY-AS-YOU-GO CREDITS · NEVER EXPIRES', btnCls: 'btn-main', cta: 'Top up $20', items: ['High-availability multi-channel failover', 'Unlimited sub-key splitting & transfers', 'Native /v1/messages, /v1/responses & /v1beta', 'WeChat / Alipay / Card (USD) / USDT / Code', 'CSV billing export & cache savings ledger'] },
+        { tone: 'tone-mint', pop: 'Most popular', name: 'Growth', desc: 'For daily Claude Code, Cursor, and production multi-agent workloads', price: '$20', usd: 20, note: 'PAY-AS-YOU-GO CREDITS · NEVER EXPIRES', btnCls: 'btn-main', cta: 'Top up $20', items: ['High-availability multi-channel failover', 'Unlimited sub-key splitting & transfers', 'Native /v1/messages, /v1/responses & /v1beta', 'Online top-ups & prepaid codes', 'CSV billing export & cache savings ledger'] },
         { tone: 'panel-card', pop: '', name: 'Scale & Enterprise', desc: 'For engineering teams running high-concurrency pipelines and hybrid BYOK', price: '$100', usd: 100, note: 'PAY-AS-YOU-GO CREDITS · NEVER EXPIRES', btnCls: 'btn-line', cta: 'Top up $100', items: ['Encrypted BYOK hosting ($0 gateway fee)', 'Isolated enterprise channel group option', '3-tier RPM/TPM & model whitelist ACLs', 'Live /v1/status & Prometheus /metrics', 'Dedicated technical & invoice support'] }
       ],
       zh: [
         { tone: 'panel-card', pop: '', name: 'Starter 轻量包', desc: '适合个人开发者日常体验多模型编程与 Agent 调试', price: '$5', usd: 5, note: '按量计费额度包 · 永不过期', btnCls: 'btn-line', cta: '充值 $5 额度', items: ['即时签发 sk-moliply-... 专属密钥', '全系 38+ 前沿与兼容模型全部开放', '完整享受 0.1× 提示词缓存读取折扣', '支持子密钥额度划转与无损重置密钥', '零内容留存真实逐笔调用日志'] },
-        { tone: 'tone-mint', pop: '最受欢迎', name: 'Growth 主力包', desc: '适合 Claude Code、Cursor 重度开发与生产环境高频调用', price: '$20', usd: 20, note: '按量计费额度包 · 永不过期', btnCls: 'btn-main', cta: '充值 $20 额度', items: ['多级高优通道池自动熔断无感容灾', '无限创建子项目 Key 与余额自由调拨', '原生直通 /v1/messages、/v1/responses 与 /v1beta', '支持微信 / 支付宝 / 银行卡 / USDT / 卡密', '支持缓存省钱统计与财务 CSV 账单导出'] },
+        { tone: 'tone-mint', pop: '最受欢迎', name: 'Growth 主力包', desc: '适合 Claude Code、Cursor 重度开发与生产环境高频调用', price: '$20', usd: 20, note: '按量计费额度包 · 永不过期', btnCls: 'btn-main', cta: '充值 $20 额度', items: ['多级高优通道池自动熔断无感容灾', '无限创建子项目 Key 与余额自由调拨', '原生直通 /v1/messages、/v1/responses 与 /v1beta', '支持在线充值与预付兑换码', '支持缓存省钱统计与财务 CSV 账单导出'] },
         { tone: 'panel-card', pop: '', name: 'Scale 团队与企业包', desc: '适合多项目工程团队、高并发流水线与混合 BYOK 架构', price: '$100', usd: 100, note: '按量计费额度包 · 永不过期', btnCls: 'btn-line', cta: '充值 $100 额度', items: ['免费托管自有上游密钥 BYOK + 平台兜底', '可申请升级官转高稳组 / 企业独享算力组', '单 Key 速率上限、模型白名单与秒级热吊销', '开放 /v1/status 探针与 Prometheus 监控', '专属技术对接、批量卡密与企业对账支持'] }
       ]
     };
@@ -1804,14 +1809,14 @@
         ['Does MOLIPLY log or train on my prompts?', 'Never. MOLIPLY enforces a strict zero-content architecture: request bodies and streamed responses pass through memory only; the database records exclusively token counts, latency, and USD cost.'],
         ['What happens if I lose my sk-moliply-... plaintext key?', 'Open Workspace → Keys and click "Rotate". MOLIPLY atomically invalidates the old hash and issues a new sk-moliply-... secret on the exact same key record with 100% of your remaining balance preserved.'],
         ['How does Bring Your Own Key (BYOK) work?', 'Save your own Anthropic, OpenAI, Gemini, or DeepSeek key in Workspace → BYOK (encrypted with AES-256-GCM). Matching requests use your key at $0 MOLIPLY fee, and optionally fail over to MOLIPLY pools if your key hits rate limits.'],
-        ['Which payment & activation methods are supported?', 'WeChat Pay, Alipay, International Bank Cards (USD via Stripe), USDT (TRC20/ERC20), and instant prepaid Redeem Codes (MOLI-XXXX-...) are built right into the Billing modal.']
+        ['Which payment methods are available?', 'Open the checkout to see available payment methods. You can also redeem prepaid codes in Billing.']
       ],
       zh: [
         ['MOLIPLY 与普通格式转换反代有什么本质区别？', '传统反代把所有请求强行转成 OpenAI 格式，导致 Extended Thinking 思考链与缓存控制头丢失。MOLIPLY 原生直通 /v1/messages、/v1/chat/completions、/v1/responses 与 /v1beta，实现字节级零畸变透传。'],
         ['平台会记录或存储我的代码与对话内容吗？', '绝不存储。MOLIPLY 严格执行零内容留存架构：请求体与流式响应仅在内存中直通转发，数据库仅记录 Token 数量、首字延迟与扣费金额。'],
         ['如果忘记了已充值密钥的明文怎么办？会丢余额吗？', '完全不会。在「控制台 → 密钥管理」点击该密钥右侧的「重置密钥」，系统将立即作废旧密钥并签发全新的 sk-moliply-... 明文，原密钥内的全部剩余额度与历史账单 100% 无损保留。'],
         ['自有密钥托管 (BYOK) 是如何计费和容灾的？', '您可以在「自有密钥 BYOK」页面加密填入自己的官方密钥。命中匹配模型时优先使用您的密钥且平台免收任何 Token 差价；勾选兜底开关后，当自有密钥遭遇 429 限流时自动切至平台算力池保障业务不中断。'],
-        ['支持哪些充值与激活方式？', '站内收银台支持微信支付、支付宝、国际银行卡 (USD)、USDT 稳定币，同时支持「预付卡密 / 活动兑换码」一键秒级到账，额度永不过期。']
+        ['支持哪些充值方式？', '收银台会显示当前可用的付款方式。也可以在控制台使用预付卡密或活动兑换码。']
       ]
     };
 
@@ -2238,7 +2243,7 @@
         'mm-1-t': ['全系模型广场', 'Model Plaza'], 'mm-1-d': ['贯通 Claude、GPT、Gemini、DeepSeek、Grok、Kimi、Qwen 与 GLM', 'Claude, GPT, Gemini, DeepSeek, Grok, Kimi, Qwen & GLM'],
         'mm-4-t': ['30 秒快速接入文档', 'Developer Quickstart'], 'mm-4-d': ['Claude Code、Cursor、Cline 及原生 SDK 零改代码配置指南', 'Drop-in guides for Claude Code, Cursor, Cline & official SDKs'],
         'mm-2-t': ['真实遥测控制台', 'Workspace Console'], 'mm-2-d': ['实时消费账单、TTFT 首字延迟、子 Key 拆分与 BYOK 托管', 'Real-time spend, TTFT, sub-key splitting & encrypted BYOK'],
-        'mm-3-t': ['站内充值 & 卡密兑换', 'Multi-Rail Billing & Redeem'], 'mm-3-d': ['支持微信、支付宝、国际银行卡 (USD)、USDT 与预付卡密激活', 'WeChat, Alipay, Stripe USD, USDT & instant redeem codes'],
+        'mm-3-t': ['站内充值与卡密兑换', 'Top Up & Redeem'], 'mm-3-d': ['选择收银台的可用方式充值，或使用兑换码', 'Choose an available payment method or redeem prepaid credits'],
         'hero-pill': ['多模型统一 API 网关 · 零畸变原生透传', 'MULTI-MODEL API GATEWAY · ZERO MUTATION'],
         'hero-title': ['The future is multi-model', 'The future is multi-model'],
         'hero-sub': ['在一个中立、零畸变的统一平台上运行全部 AI 负载 — 原生透传 Anthropic、OpenAI 与 Gemini 协议，内置 0.1× 提示词缓存与自动容灾。', 'Run every AI workload on one neutral, zero-mutation gateway — native Anthropic, OpenAI, and Gemini pass-through with 0.1× Prompt Caching and automatic failover.'],
@@ -2270,7 +2275,7 @@
         'how-sub': ['无需安装任何私有 SDK，只需把现有 OpenAI、Anthropic 或 Gemini 客户端指向 MOLIPLY 即可上线。', 'No proprietary SDKs to learn. Point your existing OpenAI, Anthropic, or Gemini client at MOLIPLY and ship.'],
         'how-cta': ['免费注册账户', 'Create free account'], 'how-docs-cta': ['查看接入文档', 'Read Docs'],
         'pr-title': ['按量透明计费，额度永不过期', 'Pay-as-you-go credits that never expire'],
-        'pr-sub': ['支持微信支付、支付宝、国际银行卡 (USD)、USDT 以及预付卡密即时兑换，同一余额池通享全部前沿模型。', 'Instant in-site settlement via WeChat Pay, Alipay, Stripe Card (USD), USDT, or prepaid redeem codes.'],
+        'pr-sub': ['付款方式以收银台为准。充值或兑换的额度可用于同一余额池的模型。', 'See the checkout for available payment methods. Top-ups and prepaid codes add to the same model balance.'],
         'faq-title': ['常见问题解答', 'Questions, answered'],
         'faq-cta-1': ['打开控制台', 'Open Workspace'], 'faq-cta-2': ['站内充值 / 兑换码', 'Top up / Redeem'],
         'cl-title': ['一把密钥，连接所有前沿智能', 'One key. Every frontier model.'],
@@ -2287,6 +2292,7 @@
         'ph-top-keys': ['活跃密钥消耗排行', 'Top API Keys'], 'ph-top-proto': ['按原生协议分布', 'By Protocol'], 'ph-usage-mod': ['各模型真实调用明细', 'Usage by Model'],
         'ws-logs-h1': ['请求流水日志（零内容留存）', 'Request Ledger (Zero Content Stored)'],
         'ws-keys-h1': ['API 密钥管理', 'API Keys'], 'ws-bill-h1': ['站内充值与卡密兑换', 'Billing & Redeem Codes'],
+        'ws-bill-sub': ['充值、兑换卡密或查看订单进度。', 'Top up credits, redeem a code, or check an order.'],
         'ws-gr-h1': ['三级配额护栏与预算风控', '3-Tier Rate & Quota Guardrails'],
         'ws-byok-h1': ['自有上游密钥托管 (BYOK · 0 服务费)', 'Bring Your Own Key (BYOK · $0 Fee)'],
         'ws-rt-h1': ['智能路由分组与快速接入配置', 'Routing Tier & Quickstart Snippets'],
@@ -2299,7 +2305,16 @@
         'ws-corp-lbl': ['企业级 AI 基础设施运营主体', 'Enterprise AI Infrastructure Operator'],
         'sub-corp-copy': ['© 2026 Mosiken LLC 版权所有 · MOLIPLY 零内容留存企业级 AI 网关', '© 2026 Mosiken LLC. All rights reserved. · MOLIPLY Zero-Content Logging AI Gateway'],
         'auth-corp-note': ['© 2026 Mosiken LLC · 企业级零内容留存隐私安全保障', '© 2026 Mosiken LLC · Enterprise Zero-Content Logging Privacy'],
-        'co-corp-note': ['结算与服务主体：Mosiken LLC · 全链路加密实时核销', 'Merchant & Operator: Mosiken LLC · Encrypted Instant Settlement'],
+        'co-title': ['账户额度充值', 'Top up account credits'],
+        'co-sub': ['选择支付方式或使用兑换码充值。', 'Choose a payment method or redeem a prepaid code.'],
+        'co-tab-pay': ['在线支付充值', 'Pay online'],
+        'co-tab-redeem': ['兑换码 / 卡密激活', 'Redeem a code'],
+        'co-target-key-label': ['入账目标密钥', 'API key to credit'],
+        'co-pay-lbl': ['应付总额', 'Amount due'],
+        'co-btn-pay': ['创建充值订单', 'Create top-up order'],
+        'co-btn-check': ['刷新支付状态', 'Refresh payment status'],
+        'co-btn-back': ['返回', 'Back'],
+        'co-corp-note': ['结算与服务主体为 Mosiken LLC', 'Operated by Mosiken LLC'],
         'hero-pill': ['MOSIKEN LLC · 多模型 AI 统一网关 · 零畸变协议直通', 'MOSIKEN LLC · MULTI-MODEL API GATEWAY · ZERO MUTATION'],
         'ft-c1': ['产品', 'PRODUCT'], 'ft-c2': ['工作台', 'WORKSPACE'], 'ft-c3': ['充值与卡密', 'BILLING'], 'ft-c4': ['系统可观测', 'SYSTEM'],
         'ftl-1': ['模型广场', 'Model Plaza'], 'ftl-2': ['接入文档', 'Docs'], 'ftl-3': ['价格方案', 'Pricing'],
@@ -2332,6 +2347,7 @@
       renderPlaza();
       renderDocsView();
       renderCheckoutMethods();
+      updateCheckoutPreview();
       updateAuthUI();
       if (STATE.publicStatus) {
         renderStatusCards('public-status-box', STATE.publicStatus);
@@ -2524,7 +2540,7 @@
         box.innerHTML = `
           <div>
             <strong style="font-size:16.5px;display:block">${zh ? '第 2/3 步：当前可用余额为 $0.00 — 充值额度或绑定自有密钥即可调用' : 'Step 2 of 3: Balance is $0.00 — Top up credits, redeem a code, or attach BYOK'}</strong>
-            <span style="font-size:13.5px;color:var(--ink-2)">${zh ? '支持微信、支付宝、银行卡、USDT 充值，输入兑换码秒到账，或免费托管您的自有 BYOK 密钥。' : 'Top up via WeChat/Alipay/Card/USDT, redeem a prepaid code, or add an encrypted BYOK key at $0 fee.'}</span>
+            <span style="font-size:13.5px;color:var(--ink-2)">${zh ? '选择可用方式充值，也可使用兑换码或免费托管自有密钥。' : 'Choose an available payment method, redeem a code, or add your own encrypted API key at no fee.'}</span>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
             <button class="btn-main" onclick="openCheckoutModal(20)">${zh ? '立即充值额度' : 'Top up credits'} →</button>
@@ -3307,29 +3323,60 @@
       sessionStorage.removeItem('moli_pg_key');
       closeCheckoutModal();
       const orderAction = document.getElementById('co-ord-action');
-      delete orderAction.dataset.revealedOrder;
+      for (const key of Object.keys(orderAction.dataset)) delete orderAction.dataset[key];
       orderAction.textContent = '';
+      document.getElementById('ws-billing-body').textContent = '';
       updateAuthUI(); loadWorkspaceData();
       showToast(STATE.lang === 'zh' ? '已安全退出登录' : 'Signed out');
     }
 
     /* ======================== BILLING, CHECKOUT POLLING & REDEEM CODES ======================== */
     async function loadBillingMethods() {
+      if (STATE.billingMethodsStatus === 'loading') return;
+      STATE.billingMethodsStatus = 'loading';
+      renderCheckoutMethods();
       try {
-        STATE.billingMeta = await (await fetch('/api/v1/billing/methods')).json();
-        renderCheckoutMethods();
-        updateCheckoutPreview();
-      } catch {}
+        const response = await fetch('/api/v1/billing/methods', { cache: 'no-store' });
+        if (!response.ok) throw new Error('Billing methods unavailable');
+        const meta = await response.json();
+        if (!Array.isArray(meta.methods)) throw new Error('Invalid billing methods');
+        STATE.billingMeta = meta;
+        STATE.billingMethodsStatus = 'ready';
+      } catch {
+        STATE.billingMethodsStatus = 'error';
+      }
+      renderCheckoutMethods();
+      updateCheckoutPreview();
     }
 
     function renderCheckoutMethods() {
       const wrap = document.getElementById('co-methods');
-      if (!wrap) return;
-      wrap.innerHTML = (STATE.billingMeta.methods || []).map(m => `
-        <button type="button" class="pay-method ${STATE.checkoutMethod === m.id ? 'active' : ''}" onclick="STATE.checkoutMethod='${esc(m.id)}';renderCheckoutMethods();updateCheckoutPreview()">
+      const zh = STATE.lang === 'zh';
+      const status = STATE.billingMethodsStatus;
+      const available = status === 'ready' ? STATE.billingMeta.methods : [];
+      if (status === 'ready' && !available.some(m => m.id === STATE.checkoutMethod)) {
+        STATE.checkoutMethod = available[0]?.id || '';
+      }
+      document.getElementById('co-submit').disabled = STATE.orderStarting || !available.length;
+      if (!available.length) {
+        const msg = status === 'error' ? (zh ? '无法读取付款方式，请重试。' : 'Could not load payment methods.')
+          : status === 'ready' ? (zh ? '暂时没有可用的在线付款方式。' : 'No online payment methods are available.')
+          : (zh ? '正在读取付款方式…' : 'Loading payment methods…');
+        wrap.innerHTML = `<p role="status" style="font-size:13px;color:var(--ink-2)">${msg}</p>`
+          + (status === 'error' ? `<button type="button" class="btn-line" onclick="loadBillingMethods()">${zh ? '重试' : 'Retry'}</button>` : '');
+        return;
+      }
+      wrap.innerHTML = available.map(m => `
+        <button type="button" class="pay-method ${STATE.checkoutMethod === m.id ? 'active' : ''}" aria-pressed="${STATE.checkoutMethod === m.id}" data-method="${esc(m.id)}" onclick="selectCheckoutMethod(this.dataset.method)">
           <strong>${esc(STATE.lang === 'zh' ? m.name_zh : m.name_en)}</strong>
           <small>${esc(STATE.lang === 'zh' ? m.badge_zh : m.badge_en)}</small>
         </button>`).join('');
+    }
+
+    function selectCheckoutMethod(method) {
+      STATE.checkoutMethod = method;
+      renderCheckoutMethods();
+      updateCheckoutPreview();
     }
 
     function setCheckoutMode(mode) {
@@ -3342,17 +3389,38 @@
     }
 
     function setCheckoutAmt(v, btn) {
-      document.querySelectorAll('.pay-preset').forEach(b => b.classList.remove('active'));
-      if (btn) btn.classList.add('active');
-      document.getElementById('co-amount').value = String(v);
+      const amount = document.getElementById('co-amount');
+      if (btn && amount.readOnly) return;
+      if (amount.readOnly) amount.dataset.editableValue = String(v);
+      else amount.value = String(v);
       updateCheckoutPreview();
     }
 
     function updateCheckoutPreview() {
-      const usd = Math.max(1, Number(document.getElementById('co-amount').value || 20));
+      const amount = document.getElementById('co-amount');
+      const fixedUsd = STATE.billingMeta.methods.find(m => m.id === STATE.checkoutMethod)?.fixed_amount_usd;
+      const fixed = Number.isFinite(fixedUsd) && fixedUsd >= 1;
+      if (fixed) {
+        if (!amount.readOnly) amount.dataset.editableValue = amount.value;
+        amount.value = fixedUsd.toFixed(2);
+      } else if (amount.readOnly) {
+        amount.value = amount.dataset.editableValue ?? amount.defaultValue;
+        delete amount.dataset.editableValue;
+      }
+      amount.readOnly = fixed;
+      document.querySelectorAll('.pay-preset').forEach(btn => {
+        btn.disabled = fixed;
+        btn.classList.toggle('active', !fixed && Number(btn.textContent.slice(1)) === Number(amount.value));
+      });
+      const note = document.getElementById('co-fixed-payment-note');
+      note.classList.toggle('hidden', !fixed);
+      note.textContent = fixed ? (STATE.lang === 'zh' ? 'Wise 充值金额固定。付款后请提交交易编号，等待人工核对。'
+        : 'Wise uses a fixed amount. After paying, submit your transaction reference for manual review.') : '';
+      const usd = Math.max(1, Number(amount.value || 20));
       const rate = Number(STATE.billingMeta.usd_to_cny_rate || 7.25);
       const isCny = STATE.checkoutMethod === 'wechat' || STATE.checkoutMethod === 'alipay';
-      document.getElementById('co-pay-due').textContent = isCny ? `¥${(usd * rate).toFixed(2)} CNY ($${usd.toFixed(2)})` : `$${usd.toFixed(2)} USD`;
+      document.getElementById('co-pay-due').textContent = STATE.billingMethodsStatus !== 'ready' || !STATE.checkoutMethod ? '—'
+        : isCny ? `¥${(usd * rate).toFixed(2)} CNY ($${usd.toFixed(2)})` : `$${usd.toFixed(2)} USD`;
     }
 
     function populateCheckoutTargetKeys(preselectedKeyId) {
@@ -3377,14 +3445,12 @@
       stopOrderPolling();
       resetCheckoutForm();
       populateCheckoutTargetKeys(targetKeyId);
-      if (usd) {
-        document.getElementById('co-amount').value = String(usd);
-        document.querySelectorAll('.pay-preset').forEach(b => b.classList.toggle('active', b.textContent === '$' + usd));
-      }
+      if (usd) setCheckoutAmt(usd);
       setCheckoutMode(mode || 'pay');
       renderCheckoutMethods();
       updateCheckoutPreview();
       document.getElementById('checkout-modal').classList.remove('hidden');
+      if (STATE.checkoutMode === 'pay') loadBillingMethods();
     }
 
     function stopOrderPolling() {
@@ -3394,29 +3460,51 @@
       }
     }
     function closeCheckoutModal() { stopOrderPolling(); STATE.activeOrderNo = ''; document.getElementById('checkout-modal').classList.add('hidden'); }
-    function resetCheckoutForm() { stopOrderPolling(); STATE.activeOrderNo = ''; document.getElementById('co-step-form').classList.remove('hidden'); document.getElementById('co-step-order').classList.add('hidden'); }
+    function resetCheckoutForm() {
+      stopOrderPolling();
+      STATE.activeOrderNo = '';
+      document.getElementById('co-step-form').classList.remove('hidden');
+      document.getElementById('co-step-order').classList.add('hidden');
+      updateCheckoutPreview();
+    }
 
     async function submitTopupOrder() {
+      const { token, checkoutMethod: method } = STATE;
+      if (STATE.orderStarting || !token || STATE.billingMethodsStatus !== 'ready' || !STATE.billingMeta.methods.some(m => m.id === method)) return;
+      const amount = document.getElementById('co-amount');
+      if (!amount.reportValidity()) return;
       const targetVal = document.getElementById('co-target-key').value;
+      const submit = document.getElementById('co-submit');
+      STATE.orderStarting = true;
+      submit.disabled = true;
       try {
         const res = await fetch('/api/v1/billing/orders', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + STATE.token },
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
           body: JSON.stringify({
-            amount_usd: Number(document.getElementById('co-amount').value || 20),
-            payment_method: STATE.checkoutMethod,
+            amount_usd: Number(amount.value),
+            payment_method: method,
             target_key_id: targetVal ? Number(targetVal) : null,
           }),
         });
         const ord = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(formatApiError(ord, 'Order failed'));
+        if (STATE.token !== token) return;
+        if (!res.ok) {
+          if ([400, 409, 503].includes(res.status)) loadBillingMethods();
+          throw new Error(formatApiError(ord, STATE.lang === 'zh' ? '无法创建订单' : 'Order failed'));
+        }
+        loadBillingOrders();
+        if (document.getElementById('checkout-modal').classList.contains('hidden') || STATE.checkoutMode !== 'pay' || STATE.activeOrderNo) return;
         STATE.activeOrderNo = ord.order_no;
         document.getElementById('co-step-form').classList.add('hidden');
         document.getElementById('co-step-order').classList.remove('hidden');
         renderActiveOrder(ord);
-        loadBillingOrders();
         startOrderPolling();
-      } catch (e) { showToast(e.message); }
+      } catch (e) { if (STATE.token === token) showToast(e.message); }
+      finally {
+        STATE.orderStarting = false;
+        submit.disabled = STATE.billingMethodsStatus !== 'ready' || !STATE.checkoutMethod;
+      }
     }
 
     function startOrderPolling() {
@@ -3424,16 +3512,112 @@
       STATE.orderPollTimer = setInterval(() => pollActiveOrder(false), 3500);
     }
 
+    function orderStatusLabel(order) {
+      const zh = STATE.lang === 'zh';
+      if (order.status === 'PAID') return zh ? '已入账' : 'Paid & credited';
+      if (order.status === 'CANCELLED') return zh ? '已取消' : 'Cancelled';
+      if (order.status === 'PENDING') {
+        if (order.payment_method === 'wise' && order.payment_reference) return zh ? '待核对' : 'Awaiting review';
+        return zh ? '待付款' : 'Awaiting payment';
+      }
+      return order.status;
+    }
+
+    function wiseHostedLink(value) {
+      try {
+        const url = new URL(value);
+        if (url.origin !== 'https://wise.com' || url.username || url.password || url.hash) return '';
+        if (/^\/pay\/r\/[A-Za-z0-9]{1,128}\/?$/.test(url.pathname)) {
+          return value === url.origin + url.pathname ? url.href : '';
+        }
+        if (!/^\/pay\/business\/[A-Za-z0-9][A-Za-z0-9._-]{0,127}\/?$/.test(url.pathname)) return '';
+        if (!url.search) return url.href;
+        const params = url.searchParams;
+        if ([...params.keys()].length === 3 && /^\d+\.\d{2}$/.test(params.get('amount') || '')
+          && params.get('currency') === 'USD' && params.get('description')) return url.href;
+      } catch {}
+      return '';
+    }
+
+    function renderWisePendingOrder(order, action) {
+      const zh = STATE.lang === 'zh';
+      const reference = order.payment_reference || '';
+      const checkoutUrl = wiseHostedLink(order.checkout_url);
+      // Polling the same pending order must leave the receipt field and focus intact.
+      const view = JSON.stringify([order.order_no, STATE.lang, reference, checkoutUrl]);
+      if (action.dataset.wiseView === view) return;
+      action.dataset.wiseView = view;
+      const instructions = reference
+        ? (zh ? '付款编号已提交。核对到账后，额度会自动显示在账户中。如填错，可在下方更正。' : 'Your reference is submitted. Credits will appear after we verify the payment. You can correct the reference below.')
+        : (zh ? '请在 Wise 核对收款币种为 USD，且收款金额与上方一致。如页面要求备注，填写上方订单号。付款后在下方提交回执上的交易编号。' : 'In Wise, check that the recipient will receive the USD amount shown above. If Wise asks for a payment reference, enter the order number above. Then submit the transaction number from your receipt.');
+      const payment = !reference && checkoutUrl
+        ? `<a class="btn-main" style="width:100%" href="${esc(checkoutUrl)}" target="_blank" rel="noopener noreferrer">${zh ? '前往 Wise 付款 ↗' : 'Pay with Wise ↗'}</a>`
+        : !reference ? `<p style="font-size:13px;color:var(--ink-2)">${zh ? '付款链接暂不可用，请联系客服。' : 'This payment link is unavailable. Contact support.'}</p>` : '';
+      action.innerHTML = `${payment}
+        <p style="margin:12px 0;font-size:13px;color:var(--ink-2);text-align:left">${instructions}</p>
+        <form onsubmit="submitWiseReference(event)" style="text-align:left">
+          <label class="label-mono" for="co-wise-reference" style="display:block;margin-bottom:5px">${zh ? 'Wise 交易编号' : 'Wise receipt or transaction number'}</label>
+          <input class="field" id="co-wise-reference" name="reference" type="text" maxlength="128" autocomplete="off" required value="${esc(reference)}" />
+          <button class="btn-line" type="submit" style="width:100%;margin-top:8px">${reference ? (zh ? '更新交易编号' : 'Update reference') : (zh ? '提交交易编号' : 'Submit reference')}</button>
+        </form>`;
+    }
+
+    async function submitWiseReference(event) {
+      event.preventDefault();
+      const { activeOrderNo: orderNo, token } = STATE;
+      const form = event.currentTarget;
+      const input = form.querySelector('input[name="reference"]');
+      const button = form.querySelector('button');
+      const reference = input.value.trim();
+      const zh = STATE.lang === 'zh';
+      if (!reference) {
+        showToast(zh ? '请填写 Wise 交易编号' : 'Enter the Wise transaction number');
+        input.focus();
+        return;
+      }
+      if (!token || !orderNo || button.disabled) return;
+      button.disabled = true;
+      try {
+        const res = await fetch(`/api/v1/billing/orders/${encodeURIComponent(orderNo)}/wise-reference`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+          body: JSON.stringify({ reference }),
+        });
+        const order = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(formatApiError(order, zh ? '无法提交交易编号' : 'Could not submit the reference'));
+        if (STATE.token !== token) return;
+        if (STATE.activeOrderNo === orderNo) {
+          STATE.orderPollRevision++;
+          renderActiveOrder(order);
+        }
+        loadBillingOrders();
+        showToast(zh ? '交易编号已提交，等待核对' : 'Reference submitted for review');
+      } catch (e) { if (STATE.token === token) showToast(e.message); }
+      finally { button.disabled = false; }
+    }
+
     function renderActiveOrder(ord) {
       const zh = STATE.lang === 'zh';
-      document.getElementById('co-ord-no').textContent = ord.order_no;
-      document.getElementById('co-ord-due').textContent = ord.currency === 'CNY' ? `¥${Number(ord.amount_cny).toFixed(2)}` : `$${Number(ord.amount_usd).toFixed(2)}`;
-      document.getElementById('co-ord-status').innerHTML = ord.status === 'PAID'
-        ? `<span class="badge-ok">✓ ${zh ? '支付成功 · 已实时入账' : 'PAID & CREDITED'}</span>`
-        : `<span class="badge-warn">● ${esc(ord.status)}</span>`;
-
       const act = document.getElementById('co-ord-action');
+      const sameOrder = act.dataset.orderNo === ord.order_no;
+      if (sameOrder && ['PAID', 'CANCELLED'].includes(act.dataset.orderStatus) && ord.status === 'PENDING') return;
+      act.dataset.orderNo = ord.order_no;
+      act.dataset.orderStatus = ord.status;
+      document.getElementById('co-ord-no').textContent = ord.order_no;
+      document.getElementById('co-ord-due').textContent = ord.currency === 'CNY' ? `¥${Number(ord.amount_cny).toFixed(2)}` : `$${Number(ord.amount_usd).toFixed(2)} USD`;
+      const status = document.getElementById('co-ord-status');
+      if (status.dataset.label !== orderStatusLabel(ord)) {
+        status.dataset.label = orderStatusLabel(ord);
+        const badge = ord.status === 'PAID' ? 'badge-ok' : ord.status === 'PENDING' ? 'badge-warn' : 'badge-err';
+        status.innerHTML = `<span class="${badge}">${esc(status.dataset.label)}</span>`;
+      }
+
       if (act.dataset.revealedOrder !== ord.order_no || ord.status !== 'PAID') delete act.dataset.revealedOrder;
+      if (ord.payment_method === 'wise' && ord.status === 'PENDING') {
+        renderWisePendingOrder(ord, act);
+        return;
+      }
+      delete act.dataset.wiseView;
       if (ord.status === 'PAID') {
         stopOrderPolling();
         if (ord.plaintext_key) {
@@ -3445,6 +3629,12 @@
         }
         loadWorkspaceData();
         loadBillingOrders();
+      } else if (ord.status !== 'PENDING') {
+        stopOrderPolling();
+        const contact = STATE.billingMeta.support_contact ? ` (${STATE.billingMeta.support_contact})` : '';
+        act.textContent = ord.payment_method === 'wise' && ord.status === 'CANCELLED'
+          ? (zh ? `如果已在 Wise 付款，请将上方订单号和 Wise 交易编号发给客服${contact}核对。` : `If you paid in Wise, send the order number above and your Wise transaction number to support${contact} for review.`)
+          : '';
       } else if (ord.checkout_url) {
         act.innerHTML = `<a class="btn-main" style="width:100%" href="${esc(ord.checkout_url)}" target="_blank" rel="noopener">${zh ? '前往安全收银台完成支付 ↗' : 'Open Secure Checkout ↗'}</a><div class="label-mono" style="margin-top:8px;font-size:10.5px">${zh ? '支付完成后此窗口将每 3 秒自动同步入账状态' : 'Auto-checking payment status every 3s...'}</div>`;
       } else if (ord.wallet_address || ord.wallet_erc20_address) {
@@ -3457,7 +3647,7 @@
     }
 
     async function pollActiveOrder(manualToast) {
-      const { activeOrderNo: orderNo, token } = STATE;
+      const { activeOrderNo: orderNo, token, orderPollRevision } = STATE;
       if (!orderNo || !token || STATE.orderPolls.has(orderNo)) return;
       STATE.orderPolls.add(orderNo);
       try {
@@ -3465,12 +3655,12 @@
         if (r.ok) {
           const ord = await r.json();
           if (STATE.token !== token) return;
-          if (STATE.activeOrderNo !== orderNo) {
+          if (STATE.activeOrderNo !== orderNo || STATE.orderPollRevision !== orderPollRevision) {
             rememberPlaintextKey(ord.plaintext_key);
             return;
           }
           renderActiveOrder(ord);
-          if (manualToast) showToast(ord.status === 'PAID' ? (STATE.lang === 'zh' ? '✓ 订单已入账！' : 'Order paid!') : (STATE.lang === 'zh' ? `当前状态：${ord.status}` : `Status: ${ord.status}`));
+          if (manualToast) showToast(orderStatusLabel(ord));
         }
       } catch {} finally { STATE.orderPolls.delete(orderNo); }
     }
@@ -3503,21 +3693,27 @@
     async function loadBillingOrders() {
       const b = document.getElementById('ws-billing-body');
       const zh = STATE.lang === 'zh';
-      if (!b || !STATE.token) return;
+      const { token } = STATE;
+      if (!b || !token) return;
       try {
-        const rows = ((await (await fetch('/api/v1/billing/orders', { headers: { Authorization: 'Bearer ' + STATE.token } })).json()).orders) || [];
+        const response = await fetch('/api/v1/billing/orders', { headers: { Authorization: 'Bearer ' + token }, cache: 'no-store' });
+        if (!response.ok) return;
+        const { orders: rows = [] } = await response.json();
+        if (STATE.token !== token) return;
         b.innerHTML = rows.length
           ? rows.map(o => {
               const paid = o.status === 'PAID';
               const pending = o.status === 'PENDING';
+              const isWise = o.payment_method === 'wise';
+              const canCancel = pending && (!isWise || !o.payment_reference);
               const stCls = paid ? 'badge-ok' : (pending ? 'badge-warn' : 'badge-err');
-              const openButton = paid || pending ? `<button class="menu-pill" style="padding:3px 9px;font-size:11.5px" onclick="resumeOrder('${esc(o.order_no)}')">${zh ? '查看' : 'Open'}</button>` : '';
-              const cancelButton = pending ? `<button class="menu-pill danger-pill" style="padding:3px 9px;font-size:11.5px" onclick="cancelOrder('${esc(o.order_no)}')">${zh ? '取消' : 'Cancel'}</button>` : '';
+              const openButton = paid || pending || (isWise && o.status === 'CANCELLED') ? `<button class="menu-pill" style="padding:3px 9px;font-size:11.5px" onclick="resumeOrder('${esc(o.order_no)}')">${zh ? '查看' : 'Open'}</button>` : '';
+              const cancelButton = canCancel ? `<button class="menu-pill danger-pill" style="padding:3px 9px;font-size:11.5px" onclick="cancelOrder('${esc(o.order_no)}', ${isWise})">${zh ? '取消' : 'Cancel'}</button>` : '';
               return `<tr>
                 <td class="label-mono">${esc(o.order_no)}</td>
-                <td class="label-mono">${esc(o.payment_method)}</td>
+                <td class="label-mono">${isWise ? 'Wise' : esc(o.payment_method)}</td>
                 <td class="label-mono">${o.currency === 'CNY' ? '¥' + Number(o.amount_cny).toFixed(2) + ' ($' + Number(o.amount_usd).toFixed(2) + ')' : '$' + Number(o.amount_usd).toFixed(2)}</td>
-                <td><span class="${stCls}">${esc(o.status)}</span></td>
+                <td><span class="${stCls}">${esc(orderStatusLabel(o))}</span></td>
                 <td class="label-mono">${esc(o.issued_key_prefix || '—')}</td>
                 <td class="label-mono">${esc(o.created_at.slice(5,16).replace('T',' '))}</td>
                 <td>${openButton ? `<div style="display:flex;gap:5px">${openButton}${cancelButton}</div>` : '—'}</td>
@@ -3528,6 +3724,16 @@
     }
 
     async function resumeOrder(orderNo) {
+      const action = document.getElementById('co-ord-action');
+      if (action.dataset.orderNo !== orderNo) {
+        action.textContent = '';
+        delete action.dataset.wiseView;
+        document.getElementById('co-ord-no').textContent = orderNo;
+        document.getElementById('co-ord-due').textContent = '';
+        const status = document.getElementById('co-ord-status');
+        delete status.dataset.label;
+        status.textContent = STATE.lang === 'zh' ? '正在查询订单…' : 'Loading order…';
+      }
       STATE.activeOrderNo = orderNo;
       setCheckoutMode('pay');
       document.getElementById('co-step-form').classList.add('hidden');
@@ -3537,8 +3743,20 @@
       await pollActiveOrder(false);
     }
 
-    async function cancelOrder(orderNo) {
-      await fetch(`/api/v1/billing/orders/${encodeURIComponent(orderNo)}/cancel`, { method: 'POST', headers: { Authorization: 'Bearer ' + STATE.token } });
+    async function cancelOrder(orderNo, isWise) {
+      const { token } = STATE;
+      const zh = STATE.lang === 'zh';
+      if (isWise && !confirm(zh ? '仅在尚未付款时取消此订单。已在 Wise 付款的款项需由客服核对。确定取消订单？'
+        : 'Cancel only if you have yet to pay. Contact support to review any payment already made in Wise. Cancel this order?')) return;
+      const fallback = zh ? '无法取消该订单' : 'Could not cancel this order';
+      try {
+        const response = await fetch(`/api/v1/billing/orders/${encodeURIComponent(orderNo)}/cancel`, { method: 'POST', headers: { Authorization: 'Bearer ' + token } });
+        if (!response.ok) throw new Error(formatApiError(await response.json().catch(() => ({})), fallback));
+        if (STATE.token === token && STATE.activeOrderNo === orderNo) {
+          STATE.orderPollRevision++;
+          pollActiveOrder(false);
+        }
+      } catch (e) { if (STATE.token === token) showToast(e.message || fallback); }
       loadBillingOrders();
     }
 

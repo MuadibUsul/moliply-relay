@@ -82,6 +82,17 @@ end
 return {1, next_val}
 """
 
+_LUA_RELEASE_LOCK = """
+if redis.call('GET', KEYS[1]) == ARGV[1] then
+    return redis.call('DEL', KEYS[1])
+end
+return 0
+"""
+
+
+class LockStoreUnavailable(RuntimeError):
+    """Redis is configured but exclusive lock ownership cannot be established."""
+
 
 class StateStore:
     def __init__(self) -> None:
@@ -90,6 +101,8 @@ class StateStore:
         self._redis_checked_at = 0.0
         self._mem_sticky: dict[str, tuple[int, float]] = {}
         self._mem_probes: dict[int, float] = {}
+        self._mem_locks: dict[str, tuple[str, float]] = {}
+        self._mem_watermarks: dict[int, tuple[float, dict, float]] = {}
         self._mem_conc: dict[str, dict[str, float]] = {}
         self._mem_rpm: dict[str, tuple[float, float]] = {}
         self._mem_tpm: dict[str, tuple[int, float]] = {}
@@ -124,6 +137,8 @@ class StateStore:
         with self._lock:
             self._mem_sticky.clear()
             self._mem_probes.clear()
+            self._mem_locks.clear()
+            self._mem_watermarks.clear()
             self._mem_conc.clear()
             self._mem_rpm.clear()
             self._mem_tpm.clear()
@@ -403,6 +418,102 @@ class StateStore:
             c60 += amt
             self._mem_spend[k60] = (c60, mono + 7200.0)
             return c5, c60
+
+    # --- 6. Distributed Named Locks & Rate-Limit Watermarks --------------------
+
+    def try_acquire_lock(self, lock_name: str, owner_token: str, ttl_seconds: int = 20) -> bool:
+        ttl = max(3, int(ttl_seconds))
+        key = self._pfx(f"lock:{lock_name}")
+        if (settings.redis_url or "").strip():
+            try:
+                redis_client = self._client()
+                if redis_client is not None:
+                    return bool(redis_client.set(key, owner_token, nx=True, ex=ttl))
+            except Exception as exc:  # noqa: BLE001
+                raise LockStoreUnavailable("Redis lock store unavailable") from exc
+            raise LockStoreUnavailable("Redis lock store unavailable")
+        now = time.monotonic()
+        with self._lock:
+            cur = self._mem_locks.get(key)
+            if cur is not None and cur[1] > now:
+                return False
+            self._mem_locks[key] = (owner_token, now + ttl)
+            return True
+
+    def owns_lock(self, lock_name: str, owner_token: str) -> bool:
+        key = self._pfx(f"lock:{lock_name}")
+        if (settings.redis_url or "").strip():
+            try:
+                redis_client = self._client()
+                if redis_client is not None:
+                    return redis_client.get(key) == owner_token
+            except Exception as exc:  # noqa: BLE001
+                raise LockStoreUnavailable("Redis lock store unavailable") from exc
+            raise LockStoreUnavailable("Redis lock store unavailable")
+        with self._lock:
+            cur = self._mem_locks.get(key)
+            return cur is not None and cur[0] == owner_token and cur[1] > time.monotonic()
+
+    def release_lock(self, lock_name: str, owner_token: str) -> None:
+        key = self._pfx(f"lock:{lock_name}")
+        r = self._client()
+        if r is not None:
+            try:
+                r.eval(_LUA_RELEASE_LOCK, 1, key, owner_token)
+            except Exception:  # noqa: BLE001
+                pass
+        with self._lock:
+            cur = self._mem_locks.get(key)
+            if cur is not None and cur[0] == owner_token:
+                self._mem_locks.pop(key, None)
+
+    def set_channel_watermark(
+        self,
+        channel_id: int,
+        factor: float,
+        *,
+        ttl_seconds: int = 60,
+        detail: dict | None = None,
+    ) -> None:
+        import json
+
+        clamped = round(max(0.05, min(1.0, float(factor))), 4)
+        ttl = max(5, int(ttl_seconds))
+        meta = dict(detail or {})
+        r = self._client()
+        if r is not None:
+            try:
+                payload = json.dumps({"factor": clamped, "detail": meta}, separators=(",", ":"))
+                r.set(self._pfx(f"wm:ch:{channel_id}"), payload, ex=ttl)
+                return
+            except Exception:  # noqa: BLE001
+                pass
+        with self._lock:
+            self._mem_watermarks[int(channel_id)] = (clamped, meta, time.monotonic() + ttl)
+
+    def get_channel_watermark(self, channel_id: int) -> tuple[float, dict]:
+        import json
+
+        r = self._client()
+        if r is not None:
+            try:
+                raw = r.get(self._pfx(f"wm:ch:{channel_id}"))
+                if not raw:
+                    return 1.0, {}
+                parsed = json.loads(raw)
+                return float(parsed.get("factor", 1.0)), dict(parsed.get("detail") or {})
+            except Exception:  # noqa: BLE001
+                pass
+        now = time.monotonic()
+        with self._lock:
+            hit = self._mem_watermarks.get(int(channel_id))
+            if hit is None:
+                return 1.0, {}
+            factor, meta, exp = hit
+            if exp <= now:
+                self._mem_watermarks.pop(int(channel_id), None)
+                return 1.0, {}
+            return factor, dict(meta)
 
 
 state_store = StateStore()

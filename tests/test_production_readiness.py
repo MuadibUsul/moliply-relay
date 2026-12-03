@@ -121,6 +121,7 @@ def test_portal_has_zero_fake_demo_telemetry_and_serves_docs_status_seo() -> Non
 
 
 def test_webhooks_block_spoofing_when_unconfigured_and_validate_signatures(monkeypatch) -> None:
+    monkeypatch.setattr(settings, "epay_checkout_enabled", True)
     accounting.reset_runtime_state()
     with TestClient(app) as client:
         email = f"sec-{uuid.uuid4().hex[:6]}@example.com"

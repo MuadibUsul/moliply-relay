@@ -54,6 +54,7 @@ class StreamMonitor:
         self._json_closed = False
         self._completed = False
         self._upstream_error = False
+        self.upstream_error_code = ""
 
     def add(self, chunk: bytes) -> None:
         if not self.ttft_ms:
@@ -123,6 +124,11 @@ class StreamMonitor:
         kind = obj.get("type")
         if obj.get("error") or kind in ("error", "response.failed"):
             self._upstream_error = True
+            response = obj.get("response")
+            error = response.get("error") if isinstance(response, dict) else obj.get("error")
+            code = error.get("code") if isinstance(error, dict) else obj.get("code")
+            if isinstance(code, str) and len(code) <= 80:
+                self.upstream_error_code = code
         elif self.protocol == "anthropic":
             self._completed |= kind == "message_stop"
         elif self.protocol == "gemini":

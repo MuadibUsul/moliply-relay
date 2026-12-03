@@ -4,6 +4,7 @@ Supports:
 - WeChat Pay (CNY via Epay / native QR)
 - Alipay (CNY via Epay / face-to-face QR)
 - International Bank Card / Apple Pay (USD via Stripe Checkout)
+- Wise Business hosted payment links with manual USD reconciliation
 - USDT TRC20 / ERC20 (USD stablecoin)
 - Prepaid Gift Cards & Campaign Redeem Codes (`MOLI-...`, 1-per-user anti-abuse)
 """
@@ -13,6 +14,7 @@ from __future__ import annotations
 from datetime import timedelta
 import hashlib
 import hmac
+import re
 import secrets
 import time
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
@@ -23,7 +25,8 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import case, select, update
+from sqlalchemy import case, or_, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.auth_routes import require_admin, require_user
@@ -45,7 +48,11 @@ from app.models import (
 billing_router = APIRouter(prefix="/api/v1", tags=["billing"])
 
 _EPAY_TYPES = {"wechat": "wxpay", "alipay": "alipay"}
-_SUPPORTED_METHODS = {*_EPAY_TYPES, "stripe_card", "usdt"}
+_SUPPORTED_METHODS = {*_EPAY_TYPES, "wise", "stripe_card", "usdt"}
+_WISE_OPEN_LINK = re.compile(r"https://wise\.com/pay/business/[A-Za-z0-9][A-Za-z0-9._-]{0,127}/?")
+_WISE_FIXED_LINK = re.compile(r"https://wise\.com/pay/r/[A-Za-z0-9]{1,128}/?")
+_WISE_FIXED_AMOUNT = re.compile(r"[0-9]{1,4}(?:\.[0-9]{1,2})?")
+_WISE_REFERENCE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{2,127}")
 _STRIPE_TOLERANCE_SEC = 300
 _ENCRYPTED_KEY_PREFIX = "enc:"
 
@@ -54,6 +61,15 @@ class CreateTopupBody(BaseModel):
     amount_usd: float = Field(ge=1.0, le=5000.0)
     payment_method: str = Field(min_length=2, max_length=32)
     target_key_id: int | None = None
+
+
+class WiseReferenceBody(BaseModel):
+    reference: str = Field(min_length=3, max_length=128)
+
+
+class WiseConfirmationBody(BaseModel):
+    provider_ref: str = Field(min_length=3, max_length=128)
+    received_amount_usd: Decimal = Field(ge=1, le=5000, decimal_places=2)
 
 
 class RedeemCodeBody(BaseModel):
@@ -76,6 +92,29 @@ def _epay_sign(params: dict[str, str], secret: str) -> str:
     items = sorted((k, v) for k, v in params.items() if k not in {"sign", "sign_type"} and v != "")
     raw = "&".join(f"{k}={v}" for k, v in items) + secret
     return hashlib.md5(raw.encode("utf-8")).hexdigest()
+
+
+def _wise_checkout_settings() -> tuple[str, Decimal | None]:
+    link = settings.wise_payment_link.strip()
+    if _WISE_OPEN_LINK.fullmatch(link):
+        return link, None
+    amount = settings.wise_fixed_amount_usd.strip()
+    if _WISE_FIXED_LINK.fullmatch(link) and _WISE_FIXED_AMOUNT.fullmatch(amount):
+        fixed_amount = Decimal(amount)
+        if 1 <= fixed_amount <= 5000:
+            return link, fixed_amount
+    return "", None
+
+
+def wise_checkout_link() -> str:
+    return _wise_checkout_settings()[0]
+
+
+def _wise_reference(raw: str) -> str:
+    ref = raw.strip().removeprefix("#").strip()
+    if not _WISE_REFERENCE.fullmatch(ref):
+        raise HTTPException(status_code=422, detail="使用 Wise 付款凭证上的交易编号 / Enter the Wise transaction reference")
+    return ref
 
 
 def _credit_user_key(
@@ -124,13 +163,16 @@ def _credit_user_key(
     return row, plaintext
 
 
-def _fulfill_order_idempotent(db: Session, order: RelayTopupOrder, *, provider_ref: str = "") -> RelayTopupOrder:
+def _fulfill_order_idempotent(
+    db: Session, order: RelayTopupOrder, *, provider_ref: str = "", allow_cancelled: bool = False,
+) -> RelayTopupOrder:
     values = {"status": "PAID", "paid_at": utcnow()}
     if provider_ref:
         values["provider_ref"] = provider_ref[:128]
+    payable_statuses = ("PENDING", "CANCELLED") if allow_cancelled else ("PENDING",)
     claimed = db.execute(
         update(RelayTopupOrder)
-        .where(RelayTopupOrder.id == order.id, RelayTopupOrder.status == "PENDING")
+        .where(RelayTopupOrder.id == order.id, RelayTopupOrder.status.in_(payable_statuses))
         .values(**values)
         .execution_options(synchronize_session=False)
     )
@@ -195,6 +237,7 @@ def _serialize_order(o: RelayTopupOrder, *, plaintext_key: str = "") -> dict[str
         "wallet_address": settings.usdt_trc20_address if o.payment_method == "usdt" else "",
         "wallet_erc20_address": settings.usdt_erc20_address if o.payment_method == "usdt" else "",
         "provider_ref": o.provider_ref,
+        "payment_reference": o.payment_reference,
         "issued_key_prefix": o.issued_key_prefix,
         "plaintext_key": plaintext_key,
         "paid_at": (o.paid_at.isoformat() + "Z") if o.paid_at else None,
@@ -207,49 +250,63 @@ def list_billing_methods() -> dict[str, Any]:
     epay_ready = bool(settings.epay_url.strip() and settings.epay_pid.strip() and settings.epay_key.strip())
     stripe_ready = bool(settings.stripe_secret_key.strip())
     usdt_ready = bool(settings.usdt_trc20_address.strip() or settings.usdt_erc20_address.strip())
+    methods = [
+        {
+            "id": "wechat",
+            "name_zh": "微信支付",
+            "name_en": "WeChat Pay",
+            "currency": "CNY",
+            "badge_zh": "实时汇率 · 扫码秒到" if epay_ready else "扫码下单 · 客服核销",
+            "badge_en": "Instant CNY QR" if epay_ready else "Order & Admin Confirm",
+            "live": epay_ready,
+        },
+        {
+            "id": "alipay",
+            "name_zh": "支付宝",
+            "name_en": "Alipay",
+            "currency": "CNY",
+            "badge_zh": "实时汇率 · 扫码/跳转" if epay_ready else "扫码下单 · 客服核销",
+            "badge_en": "Instant CNY Checkout" if epay_ready else "Order & Admin Confirm",
+            "live": epay_ready,
+        },
+        {
+            "id": "stripe_card",
+            "name_zh": "国际银行卡 / Apple Pay",
+            "name_en": "Bank Card / Apple Pay",
+            "currency": "USD",
+            "badge_zh": "Visa · Mastercard · USD" if stripe_ready else "USD 账单 · 客服核销",
+            "badge_en": "Visa · Mastercard · USD" if stripe_ready else "USD Invoice",
+            "live": stripe_ready,
+        },
+        {
+            "id": "usdt",
+            "name_zh": "USDT (TRC20 / ERC20)",
+            "name_en": "USDT (TRC20 / ERC20)",
+            "currency": "USD",
+            "badge_zh": "美元稳定币 · 0 汇损",
+            "badge_en": "USD Stablecoin · Zero FX",
+            "live": usdt_ready,
+        },
+    ]
+    if not settings.epay_checkout_enabled:
+        methods = [method for method in methods if method["id"] not in _EPAY_TYPES]
+    wise_link, wise_fixed_amount = _wise_checkout_settings()
+    if wise_link:
+        wise_method = {
+            "id": "wise", "name_zh": "Wise (USD)", "name_en": "Wise (USD)", "currency": "USD",
+            "badge_zh": "提交交易编号 · 人工核对", "badge_en": "Payment reference · Manual review", "live": True,
+        }
+        if wise_fixed_amount is not None:
+            wise_method["fixed_amount_usd"] = float(wise_fixed_amount)
+            wise_method["badge_zh"] = f"固定 ${wise_fixed_amount:.2f} · 人工核对"
+            wise_method["badge_en"] = f"Fixed ${wise_fixed_amount:.2f} · Manual review"
+        methods.insert(0, wise_method)
     return {
         "usd_to_cny_rate": float(settings.usd_to_cny_rate),
         "presets_usd": [5, 20, 50, 100],
         "redeem_enabled": True,
         "support_contact": settings.support_contact.strip(),
-        "methods": [
-            {
-                "id": "wechat",
-                "name_zh": "微信支付",
-                "name_en": "WeChat Pay",
-                "currency": "CNY",
-                "badge_zh": "实时汇率 · 扫码秒到" if epay_ready else "扫码下单 · 客服核销",
-                "badge_en": "Instant CNY QR" if epay_ready else "Order & Admin Confirm",
-                "live": epay_ready,
-            },
-            {
-                "id": "alipay",
-                "name_zh": "支付宝",
-                "name_en": "Alipay",
-                "currency": "CNY",
-                "badge_zh": "实时汇率 · 扫码/跳转" if epay_ready else "扫码下单 · 客服核销",
-                "badge_en": "Instant CNY Checkout" if epay_ready else "Order & Admin Confirm",
-                "live": epay_ready,
-            },
-            {
-                "id": "stripe_card",
-                "name_zh": "国际银行卡 / Apple Pay",
-                "name_en": "Bank Card / Apple Pay",
-                "currency": "USD",
-                "badge_zh": "Visa · Mastercard · USD" if stripe_ready else "USD 账单 · 客服核销",
-                "badge_en": "Visa · Mastercard · USD" if stripe_ready else "USD Invoice",
-                "live": stripe_ready,
-            },
-            {
-                "id": "usdt",
-                "name_zh": "USDT (TRC20 / ERC20)",
-                "name_en": "USDT (TRC20 / ERC20)",
-                "currency": "USD",
-                "badge_zh": "美元稳定币 · 0 汇损",
-                "badge_en": "USD Stablecoin · Zero FX",
-                "live": usdt_ready,
-            },
-        ],
+        "methods": methods,
     }
 
 
@@ -260,10 +317,16 @@ async def create_topup_order(
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     method = body.payment_method.strip().lower()
-    if method not in _SUPPORTED_METHODS:
+    if method not in _SUPPORTED_METHODS or (method in _EPAY_TYPES and not settings.epay_checkout_enabled):
         raise HTTPException(status_code=400, detail="不支持的支付方式 / Unsupported payment method")
+    wise_link, wise_fixed_amount = _wise_checkout_settings() if method == "wise" else ("", None)
+    if method == "wise" and not wise_link:
+        raise HTTPException(status_code=400, detail="Wise 收款暂未开放 / Wise payments are not available")
 
-    amt_usd = Decimal(str(body.amount_usd)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    requested_usd = Decimal(str(body.amount_usd))
+    if wise_fixed_amount is not None and requested_usd != wise_fixed_amount:
+        raise HTTPException(status_code=400, detail=f"Wise 订单金额须为 ${wise_fixed_amount:.2f} / Wise order amount must be ${wise_fixed_amount:.2f}")
+    amt_usd = requested_usd.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     amt_cny = (amt_usd * Decimal(str(settings.usd_to_cny_rate))).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     currency = "CNY" if method in _EPAY_TYPES else "USD"
     order_no = f"TOP-{time.strftime('%Y%m%d%H%M%S')}-{secrets.token_hex(3).upper()}"
@@ -287,7 +350,18 @@ async def create_topup_order(
     provider_ref = ""
     base = settings.public_base_url.rstrip("/")
 
-    if method == "stripe_card" and settings.stripe_secret_key.strip():
+    if method == "wise":
+        checkout_url = wise_link
+        if wise_fixed_amount is None:
+            payment_details = urlencode({
+                "amount": f"{amt_usd:.2f}",
+                "currency": currency,
+                "description": f"Moliply order {order_no}",
+            })
+            checkout_url = f"{wise_link}?{payment_details}"
+        gateway_mode = "manual"
+
+    elif method == "stripe_card" and settings.stripe_secret_key.strip():
         cents = int((amt_usd * 100).to_integral_value())
         async with httpx.AsyncClient(timeout=15.0) as client:
             resp = await client.post(
@@ -504,14 +578,47 @@ def cancel_my_order(order_no: str, user: RelayUser = Depends(require_user), db: 
         raise HTTPException(status_code=404, detail="订单不存在")
     changed = db.execute(
         update(RelayTopupOrder)
-        .where(RelayTopupOrder.id == row.id, RelayTopupOrder.status == "PENDING")
+        .where(
+            RelayTopupOrder.id == row.id, RelayTopupOrder.status == "PENDING",
+            or_(RelayTopupOrder.payment_method != "wise", RelayTopupOrder.payment_reference == ""),
+        )
         .values(status="CANCELLED")
         .execution_options(synchronize_session=False)
     )
     if changed.rowcount != 1:
+        db.refresh(row)
+        if row.payment_method == "wise" and row.status == "PENDING" and row.payment_reference:
+            raise HTTPException(status_code=409, detail="Wise 付款凭证已提交。如需取消，请联系客服。")
         raise HTTPException(status_code=400, detail="仅待支付订单可取消")
     db.commit()
     return {"order_no": order_no, "status": "CANCELLED"}
+
+
+@billing_router.post("/billing/orders/{order_no}/wise-reference")
+def submit_wise_reference(
+    order_no: str,
+    body: WiseReferenceBody,
+    response: Response,
+    user: RelayUser = Depends(require_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    row = db.query(RelayTopupOrder).filter_by(order_no=order_no, user_email=user.email, payment_method="wise").first()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Wise 订单不存在")
+    ref = _wise_reference(body.reference)
+    changed = db.execute(
+        update(RelayTopupOrder)
+        .where(RelayTopupOrder.id == row.id, RelayTopupOrder.status == "PENDING")
+        .values(payment_reference=ref)
+        .execution_options(synchronize_session=False)
+    )
+    if changed.rowcount != 1:
+        raise HTTPException(status_code=409, detail="订单已结束，无法更新付款凭证")
+    # Keep the submission snapshot even if staff confirms payment just after commit.
+    db.refresh(row)
+    db.commit()
+    response.headers["Cache-Control"] = "no-store"
+    return _serialize_order(row)
 
 
 @billing_router.post("/billing/webhook/stripe")
@@ -606,26 +713,73 @@ async def epay_webhook(request: Request, db: Session = Depends(get_db)) -> Plain
 def admin_list_orders(
     status: str = Query(default=""),
     limit: int = Query(default=100, ge=1, le=300),
+    order_no: str = Query(default="", max_length=64),
+    wise_review: bool = False,
     _: dict[str, Any] = Depends(require_admin),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     q = db.query(RelayTopupOrder)
     if status.strip():
         q = q.filter(RelayTopupOrder.status == status.strip().upper())
-    rows = q.order_by(RelayTopupOrder.id.desc()).limit(limit).all()
+    if order_no.strip():
+        q = q.filter(RelayTopupOrder.order_no == order_no.strip())
+    if wise_review:
+        q = q.filter_by(payment_method="wise", status="PENDING").filter(RelayTopupOrder.payment_reference != "")
+    order_by = RelayTopupOrder.id.asc() if wise_review else RelayTopupOrder.id.desc()
+    rows = q.order_by(order_by).limit(limit).all()
     return {"orders": [_serialize_order(r) for r in rows]}
+
+
+@billing_router.post("/admin/billing/orders/{order_no}/wise-cancel")
+def admin_cancel_wise_order(
+    order_no: str,
+    _: dict[str, Any] = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    order = db.query(RelayTopupOrder).filter_by(order_no=order_no, payment_method="wise").first()
+    if order is None:
+        raise HTTPException(status_code=404, detail="Wise 订单不存在")
+    result = db.execute(
+        update(RelayTopupOrder)
+        .where(RelayTopupOrder.id == order.id, RelayTopupOrder.status == "PENDING")
+        .values(status="CANCELLED")
+        .execution_options(synchronize_session=False)
+    )
+    if result.rowcount != 1:
+        db.refresh(order)
+        if order.status != "CANCELLED":
+            raise HTTPException(status_code=409, detail="仅待处理的 Wise 订单可取消")
+    db.commit()
+    return {"order_no": order_no, "status": "CANCELLED"}
 
 
 @billing_router.post("/admin/billing/orders/{order_no}/mark-paid")
 def admin_mark_order_paid(
     order_no: str,
+    body: WiseConfirmationBody | None = None,
     _: dict[str, Any] = Depends(require_admin),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     order = db.query(RelayTopupOrder).filter(RelayTopupOrder.order_no == order_no).first()
     if order is None:
         raise HTTPException(status_code=404, detail="Order not found")
-    fulfilled = _fulfill_order_idempotent(db, order, provider_ref="" if order.provider_ref else "admin_confirmed")
+    if order.payment_method == "wise":
+        if body is None:
+            raise HTTPException(status_code=422, detail="请输入已核实的 Wise 交易编号和美元原始金额")
+        if order.currency != "USD" or body.received_amount_usd != order.amount_usd:
+            raise HTTPException(status_code=422, detail="Wise 付款原始金额须与订单美元金额一致")
+        verified_ref = _wise_reference(body.provider_ref).upper()
+        try:
+            fulfilled = _fulfill_order_idempotent(db, order, provider_ref=verified_ref, allow_cancelled=True)
+        except IntegrityError:
+            db.rollback()
+            if db.query(RelayTopupOrder.id).filter_by(payment_method="wise", provider_ref=verified_ref).first():
+                raise HTTPException(status_code=409, detail="此 Wise 交易已用于其他订单") from None
+            raise
+        if fulfilled.status == "PAID" and fulfilled.provider_ref != verified_ref:
+            raise HTTPException(status_code=409, detail="订单已通过另一笔 Wise 交易确认")
+    else:
+        fulfilled = _fulfill_order_idempotent(db, order, provider_ref="" if order.provider_ref else "admin_confirmed")
     if fulfilled.status != "PAID":
         raise HTTPException(status_code=400, detail="Only pending orders can be marked paid")
     return _serialize_order(fulfilled)

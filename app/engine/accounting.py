@@ -20,6 +20,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.config import settings
+from app.engine import router as channel_router
 from app.engine.state_store import state_store
 from app.models import RelayApiKey, RelayCreditReservation, RelayGroup, RelayUsageLog, RelayUser, utcnow
 
@@ -217,10 +218,14 @@ def settle_credit(
         )
     )
     db.execute(stmt)
+    pause = None
     if usage_log is not None:
         usage_log.cost_usd = cost
+        pause = channel_router.record_channel_spend(db, usage_log.channel_id, usage_log.upstream_cost_usd)
         db.add(usage_log)
     db.commit()
+    if pause is not None:
+        channel_router.notify_channel_budget_pause(pause)
     return True
 
 

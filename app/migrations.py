@@ -312,6 +312,53 @@ def _down_0007(conn) -> None:
     pass
 
 
+def _up_0008(conn) -> None:
+    _add_col_if_missing(conn, "relay_channels", "pool_tag", "VARCHAR(64) NOT NULL DEFAULT ''")
+    _add_col_if_missing(conn, "relay_channels", "budget_limit_usd", "NUMERIC(14, 6) NOT NULL DEFAULT 0")
+    _add_col_if_missing(conn, "relay_channels", "daily_budget_usd", "NUMERIC(14, 6) NOT NULL DEFAULT 0")
+    _add_col_if_missing(conn, "relay_channels", "used_budget_usd", "NUMERIC(14, 6) NOT NULL DEFAULT 0")
+    _add_col_if_missing(conn, "relay_channels", "daily_used_usd", "NUMERIC(14, 6) NOT NULL DEFAULT 0")
+    _add_col_if_missing(conn, "relay_channels", "daily_budget_date", "VARCHAR(10) NOT NULL DEFAULT ''")
+
+
+def _down_0008(conn) -> None:
+    _drop_col_if_present(conn, "relay_channels", "daily_budget_date")
+    _drop_col_if_present(conn, "relay_channels", "daily_used_usd")
+    _drop_col_if_present(conn, "relay_channels", "used_budget_usd")
+    _drop_col_if_present(conn, "relay_channels", "daily_budget_usd")
+    _drop_col_if_present(conn, "relay_channels", "budget_limit_usd")
+    _drop_col_if_present(conn, "relay_channels", "pool_tag")
+
+
+def _up_0009(conn) -> None:
+    from app.models import RelayOperatingExpense
+
+    RelayOperatingExpense.__table__.create(conn, checkfirst=True)
+    if _has_table(conn, "relay_topup_orders"):
+        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_relay_topup_orders_paid_at ON relay_topup_orders (paid_at)"))
+
+
+def _down_0009(conn) -> None:
+    from app.models import RelayOperatingExpense
+
+    conn.execute(text("DROP INDEX IF EXISTS ix_relay_topup_orders_paid_at"))
+    RelayOperatingExpense.__table__.drop(conn, checkfirst=True)
+
+
+def _up_0010(conn) -> None:
+    _add_col_if_missing(conn, "relay_topup_orders", "payment_reference", "VARCHAR(128) NOT NULL DEFAULT ''")
+    if _has_table(conn, "relay_topup_orders"):
+        conn.execute(text("""
+            CREATE UNIQUE INDEX IF NOT EXISTS uq_relay_topup_orders_wise_provider_ref
+            ON relay_topup_orders (provider_ref) WHERE payment_method = 'wise' AND provider_ref <> ''
+        """))
+
+
+def _down_0010(conn) -> None:
+    conn.execute(text("DROP INDEX IF EXISTS uq_relay_topup_orders_wise_provider_ref"))
+    _drop_col_if_present(conn, "relay_topup_orders", "payment_reference")
+
+
 MIGRATIONS: tuple[tuple[str, Callable, Callable], ...] = (
     ("0001_groups_and_isolation", _up_0001, _down_0001),
     ("0002_channel_ha_patrol", _up_0002, _down_0002),
@@ -320,6 +367,9 @@ MIGRATIONS: tuple[tuple[str, Callable, Callable], ...] = (
     ("0005_channel_request_paths", _up_0005, _down_0005),
     ("0006_durable_credit_reservations", _up_0006, _down_0006),
     ("0007_protect_order_key_delivery", _up_0007, _down_0007),
+    ("0008_channel_pool_budgets", _up_0008, _down_0008),
+    ("0009_operator_analytics", _up_0009, _down_0009),
+    ("0010_wise_checkout", _up_0010, _down_0010),
 )
 
 

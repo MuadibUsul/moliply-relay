@@ -38,28 +38,41 @@ def test_reversible_migrations_upgrade_and_downgrade(tmp_path) -> None:
         conn.execute(text("CREATE TABLE relay_usage_logs (id INTEGER PRIMARY KEY, api_key_id INTEGER)"))
 
     applied = upgrade(eng)
-    assert len(applied) == 7
+    assert len(applied) == 10
     cols_ch = {c["name"] for c in inspect(eng).get_columns("relay_channels")}
-    assert {"group_slug", "allowed_groups_json", "first_byte_timeout_sec", "health_check_enabled", "request_paths_json"}.issubset(cols_ch)
+    assert {
+        "group_slug",
+        "allowed_groups_json",
+        "first_byte_timeout_sec",
+        "health_check_enabled",
+        "request_paths_json",
+        "pool_tag",
+        "budget_limit_usd",
+        "daily_budget_usd",
+    }.issubset(cols_ch)
     assert "relay_groups" in inspect(eng).get_table_names()
     assert "relay_reconciliation_reports" in inspect(eng).get_table_names()
     assert "relay_redeem_codes" in inspect(eng).get_table_names()
     assert "relay_user_byok_keys" in inspect(eng).get_table_names()
     assert "relay_credit_reservations" in inspect(eng).get_table_names()
+    assert "relay_operating_expenses" in inspect(eng).get_table_names()
 
     reverted = downgrade(eng, target="base")
-    assert len(reverted) == 7
+    assert reverted == applied[::-1]
     cols_after = {c["name"] for c in inspect(eng).get_columns("relay_channels")}
     assert "group_slug" not in cols_after
     assert "first_byte_timeout_sec" not in cols_after
     assert "request_paths_json" not in cols_after
+    assert "pool_tag" not in cols_after
+    assert "budget_limit_usd" not in cols_after
     assert "relay_groups" not in inspect(eng).get_table_names()
     assert "relay_redeem_codes" not in inspect(eng).get_table_names()
     assert "relay_credit_reservations" not in inspect(eng).get_table_names()
+    assert "relay_operating_expenses" not in inspect(eng).get_table_names()
 
     # Re-apply cleanly
     reapplied = upgrade(eng)
-    assert len(reapplied) == 7
+    assert reapplied == applied
     eng.dispose()
 
 

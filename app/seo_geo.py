@@ -46,7 +46,7 @@ FAQS_DATA: dict[str, list[tuple[str, str]]] = {
         ),
         (
             "支持哪些充值与结算方式？余额会过期吗？",
-            "支持微信支付、支付宝、Stripe 国际银行卡（USD）、USDT 加密货币以及 MOLI 预付卡密即时兑换；按实际消耗 Token 扣费，账户余额永不过期，并可在 moliply.shop 与 moliply.com 间免密互通。",
+            "充值时可查看当前可用的支付方式，也可以即时兑换 MOLI 预付卡密。按实际消耗 Token 扣费，账户余额永不过期，并可在 moliply.shop 与 moliply.com 间免密互通。",
         ),
         (
             "当单一上游通道遇到 429 限流或 502 抖动时会发生什么？",
@@ -68,7 +68,7 @@ FAQS_DATA: dict[str, list[tuple[str, str]]] = {
         ),
         (
             "Which payment rails are supported and do credits expire?",
-            "You can top up via Stripe Card / Apple Pay (USD), USDT, WeChat Pay, Alipay, or prepaid MOLI redeem codes. Pay-as-you-go credits never expire and work across every frontier model in one unified balance.",
+            "See the available methods at checkout or apply a prepaid MOLI redeem code. Pay-as-you-go credits never expire and work across every frontier model in one unified balance.",
         ),
         (
             "What happens if an upstream provider returns HTTP 429 or 502?",
@@ -83,7 +83,7 @@ ROUTE_META: dict[str, dict[str, dict[str, str]]] = {
             "path": "/",
             "en_path": "/en",
             "title": "MOLIPLY by Mosiken LLC — 零畸变多模型 AI API 统一网关 (Claude · GPT · Gemini · DeepSeek)",
-            "desc": "Mosiken LLC 旗下零畸变多模型 AI API 统一网关：原生直通 Anthropic /v1/messages、OpenAI 与 Gemini /v1beta，支持 0.1× Prompt Caching、黏性会话路由、4 跳熔断容灾与微信/支付宝/Stripe/USDT 即时充值。",
+            "desc": "Mosiken LLC 旗下零畸变多模型 AI API 统一网关，原生直通 Anthropic /v1/messages、OpenAI 与 Gemini /v1beta，支持 0.1× Prompt Caching、黏性会话路由、4 跳熔断容灾与站内充值。",
         },
         "en": {
             "path": "/en",
@@ -516,7 +516,7 @@ def build_llms_txt(base_url: str, models: list[dict[str, Any]], *, full: bool = 
         "- **0.1× Prompt Caching + Prefix Sticky Routing**: Multi-turn agent workloads (Claude Code, Cursor, Cline, Roo Code) are pinned to warm upstream nodes via prefix-hash affinity; cached reads bill at **10%** of base input cost with strict disjoint token accounting.",
         "- **High-Availability Multi-Hop Failover**: Automatic pre-stream retry on HTTP `429` / `500` / `502` / `503` / `529` with `Retry-After` awareness and single-flight half-open circuit recovery.",
         "- **Hybrid BYOK (`$0` Gateway Markup)**: Store AES-256-GCM encrypted upstream API keys with optional automatic fallback to the MOLIPLY pool on rate limits.",
-        "- **5 Instant Billing Rails (Credits Never Expire)**: WeChat Pay, Alipay, Stripe Card / Apple Pay (USD), USDT, and prepaid `MOLI-...` redeem codes (cross-compatible with [https://moliply.shop](https://moliply.shop)).",
+        "- **Billing (Credits Never Expire)**: Sign in to see available checkout methods or apply a prepaid `MOLI-...` redeem code (cross-compatible with [https://moliply.shop](https://moliply.shop)).",
         "",
         "## Canonical Endpoints & Machine-Readable Feeds",
         f"- [Gateway Landing (ZH)]({base}/) | [Gateway Landing (EN)]({base}/en)",

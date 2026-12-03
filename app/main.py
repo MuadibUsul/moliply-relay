@@ -8,7 +8,9 @@ from datetime import timedelta
 from decimal import Decimal
 import json
 import logging
+import math
 from pathlib import Path
+import re
 import time
 from typing import Any
 from urllib.parse import urlencode
@@ -28,10 +30,11 @@ from app.billing_routes import billing_router
 from app.config import settings
 from app.crypto import decrypt_text
 from app.database import SessionLocal, get_db, init_db
-from app.engine import accounting, adapters, credentials, patrol, pricing, readiness, risk, router as ch_router, session_fp, status_api
+from app.engine import accounting, adapters, credentials, patrol, pricing, readiness, risk, router as ch_router, session_fp, status_api, subscription_accounts
 from app.engine.state_store import state_store
 from app.engine.streams import RelayStreamingResponse, StreamMonitor
 from app.models import RelayApiKey, RelayChannel, RelayUsageLog, RelayUserByokKey, utcnow
+from app.subscription_routes import subscription_admin_router, subscription_callback_router
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +46,35 @@ STATIC_DIR = BASE_DIR / "static"
 _RETRYABLE = frozenset({429, 500, 502, 503, 504, 529})
 _AUTH_QUERY_PARAMS = frozenset({"key", "api_key", "api-key", "x-api-key", "x-goog-api-key", "access_token", "authorization"})
 _DROP_STREAM_HEADERS = frozenset({"content-length", "content-encoding", "transfer-encoding", "connection", "set-cookie"})
+_CHATGPT_SUBSCRIPTION_ERRORS = {
+    "subscription_sharing_user_not_eligible": "ChatGPT plan usage is unavailable for the connected account or workspace",
+    credentials.CHATGPT_SUBSCRIPTION_LIMIT: "ChatGPT plan usage is limited. Review Usage in ChatGPT Settings",
+    "subscription_sharing_usage_unavailable": "ChatGPT plan usage is temporarily unavailable",
+    "subscription_sharing_unsupported_capability": "The requested capability is unavailable through ChatGPT plan usage",
+    "subscription_sharing_route_not_supported": "The ChatGPT plan does not support this route",
+    "subscription_sharing_invalid_user": "The connected ChatGPT account must be reauthorized",
+    "chatpass_v2_scope_not_authorized": "The ChatGPT account has not authorized plan usage",
+    "chatpass_v2_invalid_authorization_context": "The ChatGPT account must reauthorize plan usage",
+    "subscription_sharing_user_unavailable": "The ChatGPT account is temporarily unavailable",
+}
+_CHATGPT_SUBSCRIPTION_REAUTHORIZE_ERRORS = frozenset({
+    "subscription_sharing_user_not_eligible", "subscription_sharing_invalid_user",
+    "chatpass_v2_scope_not_authorized", "chatpass_v2_invalid_authorization_context",
+})
+_CLAUDE_SUBSCRIPTION_ERRORS = {
+    "subscription_usage_limit_exceeded": "Claude plan usage is limited. Check Usage in Claude settings",
+    "oauth_token_expired": "The connected Claude account must be reauthorized",
+    "oauth_token_revoked": "The connected Claude account must be reauthorized",
+}
+_GEMINI_SUBSCRIPTION_ERRORS = {
+    "subscription_usage_limit_exceeded": "Gemini plan usage is limited. Check usage in Google AI Studio",
+}
+_MANAGED_ERRORS: dict[str, dict[str, str]] = {
+    "openai": _CHATGPT_SUBSCRIPTION_ERRORS,
+    "anthropic": _CLAUDE_SUBSCRIPTION_ERRORS,
+    "gemini": _GEMINI_SUBSCRIPTION_ERRORS,
+}
+_MANAGED_FALLBACK_ERROR = "Plan usage request was rejected"
 
 _MODEL_META: dict[str, dict[str, Any]] = {
     # Anthropic — Top 3 Flagships (Claude 5.5) + Production Series
@@ -163,6 +195,8 @@ app.include_router(auth_router)
 app.include_router(billing_router)
 app.include_router(admin_router)
 app.include_router(bridge_router)
+app.include_router(subscription_admin_router)
+app.include_router(subscription_callback_router)
 
 
 @app.middleware("http")
@@ -198,6 +232,98 @@ def _upstream_url(base_url: str, path: str, query: str = "") -> str:
 
 def _upstream_query(request: Request) -> str:
     return urlencode([(k, v) for k, v in request.query_params.multi_items() if k.lower() not in _AUTH_QUERY_PARAMS])
+
+
+def _chatgpt_request_headers(cred: credentials.ResolvedCredential) -> dict[str, str]:
+    return {
+        "Accept": "text/event-stream", "Content-Type": "application/json",
+        "Authorization": f"Bearer {cred.secret}",
+    }
+
+
+def _managed_request_headers(
+    provider: str, cred: credentials.ResolvedCredential, is_stream: bool, extra: dict[str, str] | None = None,
+) -> dict[str, str]:
+    """Fixed vendor header set; only Claude keeps harmless caller headers.
+
+    The ChatGPT plan endpoint rejects caller headers such as
+    `OpenAI-Organization`, while Code Assist ignores them.
+    """
+    headers = {"Authorization": f"Bearer {cred.secret}", "Content-Type": "application/json"}
+    if is_stream:
+        headers["Accept"] = "text/event-stream"
+    if provider == "anthropic" and extra:
+        headers.update(adapters.caller_headers(extra))
+    headers.update(cred.extra_headers)
+    return headers
+
+
+def _managed_response_headers(provider: str, resp: httpx.Response, bearer: str, is_stream: bool) -> dict[str, str]:
+    if provider == "openai":
+        return _chatgpt_response_headers(resp, bearer)
+    headers = {k: v for k, v in resp.headers.items() if k.lower() not in _DROP_STREAM_HEADERS}
+    if not is_stream:
+        headers = {k: v for k, v in headers.items() if k.lower() != "content-type"}
+    return headers
+
+
+def _managed_error_message(provider: str, code: str) -> str:
+    return _MANAGED_ERRORS.get(provider, {}).get(code) or _MANAGED_FALLBACK_ERROR
+
+
+def _managed_limit_code(provider: subscription_accounts.SubscriptionProvider) -> str:
+    return next(iter(provider.limit_error_codes), "upstream_error")
+
+
+def _managed_error_code(payload: Any) -> str:
+    """Extract a provider error code from JSON or an SSE error event body."""
+    if not isinstance(payload, dict):
+        return ""
+    error = payload.get("error")
+    if isinstance(error, list) and error:
+        error = error[0]
+    code = error.get("code") if isinstance(error, dict) else error
+    if isinstance(code, dict):
+        code = code.get("code")
+    if not isinstance(code, str) or not code:
+        code = payload.get("code") if isinstance(payload.get("code"), str) else ""
+    return code[:80]
+
+
+def _chatgpt_response_headers(resp: httpx.Response, bearer: str) -> dict[str, str]:
+    request_id = resp.headers.get("x-request-id", "")
+    if bearer not in request_id and re.fullmatch(r"[A-Za-z0-9._:-]{1,128}", request_id):
+        return {"X-Upstream-Request-ID": request_id}
+    return {}
+
+
+async def _managed_response_error(provider: str, resp: httpx.Response) -> str:
+    """Read a bounded error body and return the provider error code, if known."""
+
+    async def read_error() -> bytes:
+        body = bytearray()
+        async for chunk in resp.aiter_bytes():
+            if len(body) + len(chunk) > 16_384:
+                return b""
+            body.extend(chunk)
+        return bytes(body)
+
+    try:
+        text = (await asyncio.wait_for(read_error(), timeout=5)).decode("utf-8", errors="replace").strip()
+    except (httpx.HTTPError, asyncio.TimeoutError):
+        return ""
+    candidates = [text]
+    # Anthropic and Code Assist stream errors as SSE events even on 4xx/5xx.
+    candidates += [line[5:].strip() for line in text.splitlines() if line.startswith("data:")]
+    for candidate in candidates:
+        try:
+            payload = json.loads(candidate)
+        except (ValueError, RecursionError):
+            continue
+        code = _managed_error_code(payload)
+        if code:
+            return code
+    return ""
 
 
 async def _close_stream(response: httpx.Response) -> None:
@@ -375,6 +501,17 @@ async def _proxy(request: Request, db: Session, *, protocol: str, path: str, mod
     est_in_tok = adapters.estimate_input_tokens(raw_body)
     sess_fp, sticky_ttl_hint = session_fp.extract_session_fingerprint(request.headers, raw_body)
     eff_group, owner_user, grp_row = accounting.resolve_effective_group(db, api_key)
+    managed = subscription_accounts.provider_for_request(protocol, path, eff_group)
+    # A chat-completions caller is served by a provider that only speaks
+    # responses: translate down and re-emit the stream in the caller's shape.
+    bridged = (
+        managed is None
+        and path == "/v1/chat/completions"
+        and subscription_accounts.provider_for_request(protocol, path, eff_group, bridged=True) is not None
+    )
+    if bridged:
+        managed = subscription_accounts.provider_for_request(protocol, path, eff_group, bridged=True)
+    managed_key = managed.key if managed is not None else ""
     grp_mult = Decimal(grp_row.price_multiplier) if grp_row is not None else Decimal("1.0000")
     grp_max_conc = int(grp_row.max_concurrency) if grp_row is not None else 100
     owner_email = api_key.owner_email or ""
@@ -406,7 +543,7 @@ async def _proxy(request: Request, db: Session, *, protocol: str, path: str, mod
         )
 
     # Optional Customer BYOK zero-fee route (prioritized when user configured an active matching BYOK key)
-    if owner_email:
+    if owner_email and managed is None:
         byok_candidates = (
             db.query(RelayUserByokKey)
             .filter(
@@ -440,10 +577,39 @@ async def _proxy(request: Request, db: Session, *, protocol: str, path: str, mod
                 return byok_resp
 
     try:
-        metered_body, req_max_tok = adapters.prepare_metered_request(raw_body, protocol=protocol, path=path)
+        if bridged:
+            parsed = json.loads(raw_body)
+            if not isinstance(parsed, dict):
+                raise ValueError("Chat Completions requests require a JSON object")
+            raw_body = json.dumps(
+                adapters.chat_completions_to_responses(parsed, cache_seed=f"{api_key.id}:{sess_fp}"),
+                separators=(",", ":"), allow_nan=False,
+            ).encode("utf-8")
+            metered_body, req_max_tok = adapters.prepare_chatgpt_subscription_request(
+                raw_body, cache_seed=f"{api_key.id}:{sess_fp}",
+            )
+            is_stream = True
+        elif managed is not None and managed.key == "openai":
+            metered_body, req_max_tok = adapters.prepare_chatgpt_subscription_request(
+                raw_body, cache_seed=f"{api_key.id}:{sess_fp}",
+            )
+            is_stream = True
+        elif managed is not None and managed.key == "gemini":
+            # The project is only known after the credential resolves, so the
+            # envelope is built inside the dispatch loop.
+            metered_body, req_max_tok = adapters.prepare_metered_request(raw_body, protocol=protocol, path=path)
+        else:
+            metered_body, req_max_tok = adapters.prepare_metered_request(raw_body, protocol=protocol, path=path)
     except ValueError as exc:
         state_store.release_slot(f"grp:{eff_group}", req_id)
         return JSONResponse(adapters.protocol_error_response(protocol, 400, str(exc), "invalid_request"), status_code=400)
+
+    if managed is not None and managed.key == "anthropic":
+        try:
+            metered_body = adapters.prepare_claude_subscription_request(metered_body)
+        except ValueError as exc:
+            state_store.release_slot(f"grp:{eff_group}", req_id)
+            return JSONResponse(adapters.protocol_error_response(protocol, 400, str(exc), "invalid_request"), status_code=400)
 
     reserve = pricing.estimate_preauth_reserve_usd(
         model=model,
@@ -458,8 +624,10 @@ async def _proxy(request: Request, db: Session, *, protocol: str, path: str, mod
         return JSONResponse(adapters.protocol_error_response(protocol, 402, "Insufficient API credit balance", "insufficient_quota"), status_code=402)
 
     tried: list[int] = []
-    query = _upstream_query(request)
+    query = "" if managed is not None else _upstream_query(request)
     last_err, last_code = f"No healthy upstream channel available for group '{eff_group}'", 503
+    last_error_code = "upstream_error"
+    last_headers: dict[str, str] = {}
 
     for _ in range(4):
         picked = ch_router.select_channel_with_slot(
@@ -474,27 +642,74 @@ async def _proxy(request: Request, db: Session, *, protocol: str, path: str, mod
             req_id=req_id,
             sticky_ttl_override=sticky_ttl_hint,
             exclude_ids=tried,
+            managed_provider=managed,
+            managed_bridged=bridged,
         )
         if picked is None:
             break
         ch, slot_id, is_probe = picked
         tried.append(ch.id)
         cid, cm = ch.id, Decimal(ch.cost_multiplier)
+        attempt_credential = ch.credentials_enc
         fb_timeout = max(0.05, float(ch.first_byte_timeout_sec or settings.default_first_byte_timeout_sec))
-        send_body, eff_model, _ = adapters.maybe_remap_model(metered_body, ch.model_map_json, protocol=protocol, path=path)
-        eff_model = eff_model or model
+        if managed is not None:
+            if credentials.subscription_limit_active(ch):
+                ch_router.release_channel_slot(cid, slot_id)
+                if is_probe:
+                    state_store.release_probe(cid)
+                last_error_code = _managed_limit_code(managed)
+                last_err, last_code = _managed_error_message(managed.key, last_error_code), 429
+                retry_after = None if ch.cooldown_until is None else max(1, math.ceil((ch.cooldown_until - utcnow()).total_seconds()))
+                if retry_after is not None:
+                    last_headers["Retry-After"] = str(retry_after)
+                ch_router.retain_subscription_affinity(eff_group, user_scope, model, cid, retry_after, managed.key, sess_fp)
+                break
+            send_body, eff_model = metered_body, model
+        else:
+            send_body, eff_model, _ = adapters.maybe_remap_model(metered_body, ch.model_map_json, protocol=protocol, path=path)
+            eff_model = eff_model or model
         try:
             cred = await credentials.resolve_channel_credential(db, ch)
         except credentials.CredentialError as exc:
             ch_router.release_channel_slot(cid, slot_id)
             if is_probe:
-                ch_router.record_channel_failure(db, cid, reason=f"cred:{exc}", was_probe=True)
-            last_err, last_code = str(exc), 503
+                if isinstance(exc, credentials.CredentialRefreshUnavailable):
+                    state_store.release_probe(cid)
+                else:
+                    ch_router.record_channel_failure(db, cid, reason="upstream_credential_error", was_probe=True)
+            last_err, last_code = "Upstream credentials unavailable", 503
+            if managed is not None:
+                if not isinstance(exc, credentials.CredentialRefreshUnavailable):
+                    ch_router.evict_dead_pool_channel(db, cid, status="AUTH_EXPIRED", reason="upstream_credential_error", expected_credentials_enc=ch.credentials_enc)
+                break
             continue
 
-        url = _upstream_url(ch.base_url, path, query)
-        headers = adapters.build_upstream_headers(dict(request.headers), cred)
-        client = adapters.get_upstream_client(cid, cred.proxy_url)
+        if managed is not None:
+            if managed.key == "openai":
+                # Bridged and native calls both land on the plan's only route.
+                url = credentials.CHATGPT_SUBSCRIPTION_RESOURCE + "/responses"
+            elif managed.key == "anthropic":
+                url = managed.base_url + path
+            else:
+                gemini_model = ""
+                try:
+                    send_body, gemini_model = adapters.prepare_gemini_subscription_request(
+                        metered_body, model, credentials.subscription_project(ch), session_id=sess_fp,
+                    )
+                except ValueError as exc:
+                    ch_router.release_channel_slot(cid, slot_id)
+                    last_err, last_code = str(exc), 400
+                    break
+                eff_model = gemini_model
+                action = "streamGenerateContent" if is_stream else "generateContent"
+                url = f"{managed.base_url}/v1internal:{action}" + ("?alt=sse" if is_stream else "")
+            headers = _managed_request_headers(managed.key, cred, is_stream, dict(request.headers))
+            # Per-channel proxy only; plan traffic must not pick up ambient env proxies.
+            client = adapters.get_upstream_client(cid, cred.proxy_url, trust_env=False)
+        else:
+            url = _upstream_url(ch.base_url, path, query)
+            headers = adapters.build_upstream_headers(dict(request.headers), cred)
+            client = adapters.get_upstream_client(cid, cred.proxy_url)
 
         for auth_try in range(2):
             try:
@@ -514,21 +729,53 @@ async def _proxy(request: Request, db: Session, *, protocol: str, path: str, mod
                     )
             except (httpx.HTTPError, asyncio.TimeoutError) as exc:
                 ch_router.release_channel_slot(cid, slot_id)
-                ch_router.record_channel_failure(db, cid, reason=f"net:{type(exc).__name__}:{exc}", was_probe=is_probe)
+                ch_router.record_channel_failure(db, cid, reason=f"net:{type(exc).__name__}", was_probe=is_probe)
                 last_err, last_code = f"Upstream network/timeout: {type(exc).__name__}", 504 if isinstance(exc, (httpx.TimeoutException, asyncio.TimeoutError)) else 502
                 break
 
             if resp.status_code == 401 and cred.refreshable and auth_try == 0:
                 await resp.aclose()
                 try:
-                    cred = await credentials.resolve_channel_credential(db, ch, force_refresh=True)
-                    headers = adapters.build_upstream_headers(dict(request.headers), cred)
+                    cred = await credentials.resolve_channel_credential(db, ch, force_refresh=True, rejected_token=cred.secret)
+                    if managed is not None:
+                        headers = _managed_request_headers(managed.key, cred, is_stream, dict(request.headers))
+                        attempt_credential = ch.credentials_enc
+                    else:
+                        headers = adapters.build_upstream_headers(dict(request.headers), cred)
                     continue
                 except credentials.CredentialError as exc:
                     ch_router.release_channel_slot(cid, slot_id)
-                    ch_router.evict_dead_pool_channel(db, cid, status="AUTH_EXPIRED", reason=str(exc))
-                    last_err, last_code = str(exc), 503
+                    if isinstance(exc, credentials.CredentialRefreshUnavailable):
+                        if is_probe:
+                            state_store.release_probe(cid)
+                    else:
+                        ch_router.evict_dead_pool_channel(db, cid, status="AUTH_EXPIRED", reason="upstream_refresh_failed", expected_credentials_enc=attempt_credential if managed is not None else None)
+                    last_err, last_code = "Upstream credential refresh unavailable", 503
                     break
+
+            if managed is not None and not 200 <= resp.status_code < 300:
+                status = resp.status_code
+                last_headers = _managed_response_headers(managed.key, resp, cred.secret, False)
+                last_error_code = await _managed_response_error(managed.key, resp) or "upstream_error"
+                if status == 429 and last_error_code == "upstream_error":
+                    last_error_code = _managed_limit_code(managed)
+                last_err = _managed_error_message(managed.key, last_error_code)
+                last_code = status if 400 <= status < 600 else 502
+                await _close_stream(resp)
+                ch_router.release_channel_slot(cid, slot_id)
+                if is_probe:
+                    state_store.release_probe(cid)
+                if status == 429:
+                    retry_after = ch_router.parse_retry_after_seconds(
+                        {"Retry-After": resp.headers.get("Retry-After", "")}, max_seconds=86400 * 365,
+                    )
+                    if retry_after is not None:
+                        last_headers["Retry-After"] = str(retry_after)
+                    if ch_router.record_subscription_limit(db, cid, attempt_credential, retry_after, last_error_code):
+                        ch_router.retain_subscription_affinity(eff_group, user_scope, model, cid, retry_after, managed.key, sess_fp)
+                elif status == 401 or last_error_code in managed.reauth_error_codes:
+                    ch_router.evict_dead_pool_channel(db, cid, status="AUTH_EXPIRED", reason=last_error_code, expected_credentials_enc=attempt_credential)
+                break
 
             if resp.status_code in {401, 403}:
                 sc = resp.status_code
@@ -556,160 +803,223 @@ async def _proxy(request: Request, db: Session, *, protocol: str, path: str, mod
                 break
 
             if is_stream:
-                out_h = {k: v for k, v in resp.headers.items() if k.lower() not in _DROP_STREAM_HEADERS}
+                if managed is None and resp.status_code < 400:
+                    ch_router.record_upstream_ratelimit_headers(cid, resp.headers)
+                out_h = _managed_response_headers(managed.key, resp, cred.secret, True) if managed is not None else {
+                    k: v for k, v in resp.headers.items() if k.lower() not in _DROP_STREAM_HEADERS
+                }
                 out_h["x-moliply-channel"] = str(cid)
                 out_h["x-moliply-group"] = eff_group
                 out_h["x-moliply-session-fp"] = sess_fp
 
                 monitor = StreamMonitor(protocol, path, t0, resp.headers.get("content-type", ""))
+                unwrapper = (
+                    adapters.EnvelopeStreamUnwrapper(sse=True) if managed is not None and managed.key == "gemini" else None
+                )
+                chat_bridge = adapters.ResponsesToChatStream(model) if bridged else None
 
                 async def _gen():
                     next_renewal = time.monotonic() + 60
                     async for chunk in resp.aiter_bytes():
-                        monitor.add(chunk)
+                        # The monitor must see the caller-facing event shape.
+                        if unwrapper is not None:
+                            visible = unwrapper.feed(chunk)
+                        elif chat_bridge is not None:
+                            visible = chat_bridge.feed(chunk)
+                        else:
+                            visible = chunk
+                        if visible:
+                            monitor.add(visible)
                         if time.monotonic() >= next_renewal:
                             with SessionLocal() as sdb:
                                 accounting.renew_credit_reservation(sdb, req_id)
                             next_renewal = time.monotonic() + 60
-                        yield chunk
+                        if visible:
+                            yield visible
+                    if unwrapper is not None:
+                        tail = unwrapper.flush()
+                        if tail:
+                            monitor.add(tail)
+                            yield tail
+                    if chat_bridge is not None:
+                        tail = chat_bridge.end()
+                        monitor.add(tail)
+                        yield tail
 
-                async def _finish_stream(interruption: str, r=resp, ch_id=cid, s_id=slot_id, probe_flag=is_probe, upstream_model=eff_model, mult=cm, g_mult=grp_mult, g_slug=eff_group, kid=api_key.id, rid=req_id, est_in=est_in_tok) -> None:
-                    ch_router.release_channel_slot(ch_id, s_id)
-                    state_store.release_slot(f"grp:{g_slug}", rid)
-                    await _close_stream(r)
-                    error_code = monitor.finish(r.status_code, interruption)
-                    usage = monitor.usage
+                async def _finish_stream(interruption: str, r=resp, ch_id=cid, s_id=slot_id, probe_flag=is_probe, upstream_model=eff_model, mult=cm, g_mult=grp_mult, g_slug=eff_group, kid=api_key.id, rid=req_id, est_in=est_in_tok, provider=managed, expected_cred=attempt_credential) -> None:
+                    try:
+                        await _close_stream(r)
+                        error_code = monitor.finish(r.status_code, interruption)
+                        if provider is not None and monitor.upstream_error_code in provider.limit_error_codes | provider.reauth_error_codes:
+                            error_code = monitor.upstream_error_code
+                        usage = monitor.usage
 
-                    # Reconcile mid-stream disconnects or missing final usage chunk
-                    billing_src = "upstream_exact"
-                    final_in = usage.input_tokens
-                    final_out = usage.output_tokens
-                    if r.status_code < 400 and (not usage.saw_authoritative_usage or (error_code and not monitor.has_final_usage)):
-                        est_out = usage.estimated_streamed_output_tokens()
-                        if est_out > final_out or (not usage.saw_authoritative_usage and final_in > 0):
-                            billing_src = "stream_abort_estimated"
-                            final_in = final_in if final_in > 0 else est_in
-                            final_out = max(final_out, est_out)
+                        # Reconcile mid-stream disconnects or missing final usage chunk
+                        billing_src = "upstream_exact"
+                        final_in = usage.input_tokens
+                        final_out = usage.output_tokens
+                        if r.status_code < 400 and (not usage.saw_authoritative_usage or (error_code and not monitor.has_final_usage)):
+                            est_out = usage.estimated_streamed_output_tokens()
+                            if est_out > final_out or (not usage.saw_authoritative_usage and final_in > 0):
+                                billing_src = "stream_abort_estimated"
+                                final_in = final_in if final_in > 0 else est_in
+                                final_out = max(final_out, est_out)
 
-                    with SessionLocal() as sdb:
-                        retail, up = pricing.calculate_costs(
-                            model=model,
-                            input_tokens=final_in,
-                            output_tokens=final_out,
-                            cache_creation_tokens=usage.cache_creation_tokens,
-                            cache_creation_1h_tokens=usage.cache_creation_1h_tokens,
-                            cache_read_tokens=usage.cache_read_tokens,
-                            group_multiplier=g_mult,
-                            upstream_cost_multiplier=mult,
-                            upstream_model=upstream_model,
-                            db=sdb,
-                        )
-                        usage_log = RelayUsageLog(
-                            request_id=rid,
-                            api_key_id=kid,
-                            channel_id=ch_id,
-                            group_slug=g_slug,
-                            protocol=protocol,
-                            model=model,
-                            is_stream=True,
-                            status_code=r.status_code,
-                            error_code=error_code,
-                            input_tokens=final_in,
-                            output_tokens=final_out,
-                            cache_creation_tokens=usage.cache_creation_tokens + usage.cache_creation_1h_tokens,
-                            cache_read_tokens=usage.cache_read_tokens,
-                            cost_usd=retail,
-                            upstream_cost_usd=up,
-                            group_multiplier=g_mult,
-                            billing_source=billing_src,
-                            ttft_ms=monitor.ttft_ms,
-                            total_ms=int((time.monotonic() - t0) * 1000),
-                        )
-                        if accounting.settle_credit(sdb, kid, actual_cost_usd=retail, req_id=rid, usage_log=usage_log):
-                            risk.reconcile_tpm_post_usage(
-                                key_id=kid,
-                                user_email=owner_email,
-                                group_slug=g_slug,
-                                est_reserved_tokens=est_in,
-                                actual_total_tokens=final_in + final_out + usage.cache_read_tokens + usage.cache_creation_tokens + usage.cache_creation_1h_tokens,
+                        with SessionLocal() as sdb:
+                            retail, up = pricing.calculate_costs(
+                                model=model,
+                                input_tokens=final_in,
+                                output_tokens=final_out,
+                                cache_creation_tokens=usage.cache_creation_tokens,
+                                cache_creation_1h_tokens=usage.cache_creation_1h_tokens,
+                                cache_read_tokens=usage.cache_read_tokens,
+                                group_multiplier=g_mult,
+                                upstream_cost_multiplier=mult,
+                                upstream_model=upstream_model,
+                                db=sdb,
                             )
-                            risk.evaluate_spend_anomaly(sdb, key_id=kid, user_email=owner_email, cost_usd=retail, model=model)
-                        if not error_code and r.status_code < 400:
-                            ch_router.record_channel_success(sdb, ch_id, was_probe=probe_flag)
-                        elif error_code in {"stream_incomplete", "stream_upstream_error"} and (r.status_code < 400 or r.status_code >= 500):
-                            ch_router.record_channel_failure(sdb, ch_id, reason=error_code, was_probe=probe_flag)
-                        elif probe_flag:
+                            usage_log = RelayUsageLog(
+                                request_id=rid,
+                                api_key_id=kid,
+                                channel_id=ch_id,
+                                group_slug=g_slug,
+                                protocol=protocol,
+                                model=model,
+                                is_stream=True,
+                                status_code=r.status_code,
+                                error_code=error_code,
+                                input_tokens=final_in,
+                                output_tokens=final_out,
+                                cache_creation_tokens=usage.cache_creation_tokens + usage.cache_creation_1h_tokens,
+                                cache_read_tokens=usage.cache_read_tokens,
+                                cost_usd=retail,
+                                upstream_cost_usd=up,
+                                group_multiplier=g_mult,
+                                billing_source=billing_src,
+                                ttft_ms=monitor.ttft_ms,
+                                total_ms=int((time.monotonic() - t0) * 1000),
+                            )
+                            settled = accounting.settle_credit(sdb, kid, actual_cost_usd=retail, req_id=rid, usage_log=usage_log)
+                            if settled:
+                                risk.reconcile_tpm_post_usage(
+                                    key_id=kid,
+                                    user_email=owner_email,
+                                    group_slug=g_slug,
+                                    est_reserved_tokens=est_in,
+                                    actual_total_tokens=final_in + final_out + usage.cache_read_tokens + usage.cache_creation_tokens + usage.cache_creation_1h_tokens,
+                                )
+                                risk.evaluate_spend_anomaly(sdb, key_id=kid, user_email=owner_email, cost_usd=retail, model=model)
+                            if not error_code and r.status_code < 400:
+                                ch_router.record_channel_success(sdb, ch_id, was_probe=probe_flag)
+                            elif provider is not None and error_code in provider.limit_error_codes:
+                                if ch_router.record_subscription_limit(sdb, ch_id, expected_cred, None, error_code):
+                                    ch_router.retain_subscription_affinity(g_slug, user_scope, model, ch_id, None, provider.key, sess_fp)
+                            elif provider is not None and error_code in provider.reauth_error_codes:
+                                ch_router.evict_dead_pool_channel(sdb, ch_id, status="AUTH_EXPIRED", reason=error_code, expected_credentials_enc=expected_cred)
+                            elif provider is None and error_code in {"stream_incomplete", "stream_upstream_error"} and (r.status_code < 400 or r.status_code >= 500):
+                                ch_router.record_channel_failure(sdb, ch_id, reason=error_code, was_probe=probe_flag)
+                            elif probe_flag:
+                                state_store.release_probe(ch_id)
+                    finally:
+                        if managed is not None and probe_flag:
                             state_store.release_probe(ch_id)
+                        ch_router.release_channel_slot(ch_id, s_id)
+                        state_store.release_slot(f"grp:{g_slug}", rid)
 
                 return RelayStreamingResponse(_gen(), _finish_stream, status_code=resp.status_code, media_type=resp.headers.get("content-type", "text/event-stream"), headers=out_h)
 
-            content, sc = resp.content, resp.status_code
-            ch_router.release_channel_slot(cid, slot_id)
-            state_store.release_slot(f"grp:{eff_group}", req_id)
-            usage = adapters.UsageSummary()
-            if sc < 400:
-                ch_router.record_channel_success(db, cid, was_probe=is_probe)
-                try:
-                    usage = adapters.extract_usage_from_json(protocol, json.loads(content))
-                except ValueError:
-                    pass
-            retail, up = pricing.calculate_costs(
-                model=model,
-                input_tokens=usage.input_tokens,
-                output_tokens=usage.output_tokens,
-                cache_creation_tokens=usage.cache_creation_tokens,
-                cache_creation_1h_tokens=usage.cache_creation_1h_tokens,
-                cache_read_tokens=usage.cache_read_tokens,
-                group_multiplier=grp_mult,
-                upstream_cost_multiplier=cm,
-                upstream_model=eff_model,
-                db=db,
-            )
-            ms = int((time.monotonic() - t0) * 1000)
-            usage_log = RelayUsageLog(
-                request_id=req_id,
-                api_key_id=api_key.id,
-                channel_id=cid,
-                group_slug=eff_group,
-                protocol=protocol,
-                model=model,
-                is_stream=False,
-                status_code=sc,
-                input_tokens=usage.input_tokens,
-                output_tokens=usage.output_tokens,
-                cache_creation_tokens=usage.cache_creation_tokens + usage.cache_creation_1h_tokens,
-                cache_read_tokens=usage.cache_read_tokens,
-                cost_usd=retail,
-                upstream_cost_usd=up,
-                group_multiplier=grp_mult,
-                billing_source="upstream_exact",
-                ttft_ms=ms,
-                total_ms=ms,
-            )
-            if accounting.settle_credit(db, api_key.id, actual_cost_usd=retail, req_id=req_id, usage_log=usage_log):
-                risk.reconcile_tpm_post_usage(
-                    key_id=api_key.id,
-                    user_email=owner_email,
-                    group_slug=eff_group,
-                    est_reserved_tokens=est_in_tok,
-                    actual_total_tokens=usage.input_tokens + usage.output_tokens + usage.cache_read_tokens + usage.cache_creation_tokens + usage.cache_creation_1h_tokens,
+            try:
+                content, sc = resp.content, resp.status_code
+                if managed is not None and managed.key == "gemini" and sc < 400:
+                    content = adapters.unwrap_gemini_subscription_chunk(content)
+                if bridged and sc < 400:
+                    # A bridged caller never asked for responses shape; but a
+                    # plan call is always streamed, so this only fires for errors.
+                    try:
+                        shaped = json.loads(content)
+                    except ValueError:
+                        shaped = None
+                    if isinstance(shaped, dict) and "output" in shaped:
+                        content = json.dumps(
+                            adapters.responses_json_to_chat(shaped, model), separators=(",", ":"),
+                        ).encode("utf-8")
+                usage = adapters.UsageSummary()
+                if sc < 400:
+                    if managed is None:
+                        ch_router.record_upstream_ratelimit_headers(cid, resp.headers)
+                    ch_router.record_channel_success(db, cid, was_probe=is_probe)
+                    try:
+                        usage = adapters.extract_usage_from_json(protocol, json.loads(content))
+                    except ValueError:
+                        pass
+                # Serving the request clears a plan-usage pause but keeps the
+                # expiry of a soft one so the pin does not drift.
+                if managed is not None and credentials.subscription_limit_active(ch):
+                    ch_router.record_channel_success(db, cid, was_probe=is_probe)
+                retail, up = pricing.calculate_costs(
+                    model=model,
+                    input_tokens=usage.input_tokens,
+                    output_tokens=usage.output_tokens,
+                    cache_creation_tokens=usage.cache_creation_tokens,
+                    cache_creation_1h_tokens=usage.cache_creation_1h_tokens,
+                    cache_read_tokens=usage.cache_read_tokens,
+                    group_multiplier=grp_mult,
+                    upstream_cost_multiplier=cm,
+                    upstream_model=eff_model,
+                    db=db,
                 )
-                risk.evaluate_spend_anomaly(db, key_id=api_key.id, user_email=owner_email, cost_usd=retail, model=model)
-            return Response(
-                content=content,
-                status_code=sc,
-                media_type=resp.headers.get("content-type", "application/json"),
-                headers={"x-moliply-channel": str(cid), "x-moliply-group": eff_group, "x-moliply-session-fp": sess_fp},
-            )
+                ms = int((time.monotonic() - t0) * 1000)
+                usage_log = RelayUsageLog(
+                    request_id=req_id,
+                    api_key_id=api_key.id,
+                    channel_id=cid,
+                    group_slug=eff_group,
+                    protocol=protocol,
+                    model=model,
+                    is_stream=False,
+                    status_code=sc,
+                    input_tokens=usage.input_tokens,
+                    output_tokens=usage.output_tokens,
+                    cache_creation_tokens=usage.cache_creation_tokens + usage.cache_creation_1h_tokens,
+                    cache_read_tokens=usage.cache_read_tokens,
+                    cost_usd=retail,
+                    upstream_cost_usd=up,
+                    group_multiplier=grp_mult,
+                    billing_source="upstream_exact",
+                    ttft_ms=ms,
+                    total_ms=ms,
+                )
+                if accounting.settle_credit(db, api_key.id, actual_cost_usd=retail, req_id=req_id, usage_log=usage_log):
+                    risk.reconcile_tpm_post_usage(
+                        key_id=api_key.id,
+                        user_email=owner_email,
+                        group_slug=eff_group,
+                        est_reserved_tokens=est_in_tok,
+                        actual_total_tokens=usage.input_tokens + usage.output_tokens + usage.cache_read_tokens + usage.cache_creation_tokens + usage.cache_creation_1h_tokens,
+                    )
+                    risk.evaluate_spend_anomaly(db, key_id=api_key.id, user_email=owner_email, cost_usd=retail, model=model)
+                return Response(
+                    content=content,
+                    status_code=sc,
+                    media_type=resp.headers.get("content-type", "application/json"),
+                    headers={"x-moliply-channel": str(cid), "x-moliply-group": eff_group, "x-moliply-session-fp": sess_fp},
+                )
+            finally:
+                ch_router.release_channel_slot(cid, slot_id)
+                state_store.release_slot(f"grp:{eff_group}", req_id)
+
+        # Once a subscription attempt starts, keep its account and billing path.
+        if managed is not None:
+            break
 
     state_store.release_slot(f"grp:{eff_group}", req_id)
     accounting.settle_credit(db, api_key.id, actual_cost_usd=Decimal("0"), req_id=req_id, usage_log=RelayUsageLog(
         request_id=req_id, api_key_id=api_key.id, channel_id=tried[-1] if tried else None,
         group_slug=eff_group, protocol=protocol, model=model, is_stream=is_stream,
-        status_code=last_code, error_code="upstream_error", group_multiplier=grp_mult,
+        status_code=last_code, error_code=last_error_code, group_multiplier=grp_mult,
         total_ms=int((time.monotonic() - t0) * 1000),
     ))
-    return JSONResponse(adapters.protocol_error_response(protocol, last_code, last_err, "upstream_error"), status_code=last_code)
+    return JSONResponse(adapters.protocol_error_response(protocol, last_code, last_err, last_error_code), status_code=last_code, headers=last_headers)
 
 
 def _serialize_public_models(db: Session) -> list[dict[str, Any]]:

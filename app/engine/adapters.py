@@ -13,8 +13,10 @@ Design invariants:
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
+import time
 from dataclasses import dataclass
 from http.cookiejar import CookieJar, DefaultCookiePolicy
 from typing import Any
@@ -52,9 +54,30 @@ _STRIPPED_UPSTREAM_HEADERS = frozenset(
     }
 )
 
-_CLIENTS: dict[tuple[int, str], httpx.AsyncClient] = {}
+_CLIENTS: dict[tuple[int, str, bool], httpx.AsyncClient] = {}
 _DEFAULT_OUTPUT_TOKENS = 1024
 _MAX_TOTAL_OUTPUT_TOKENS = 2**31 - 1
+_CHATGPT_SUBSCRIPTION_UNSUPPORTED_FIELDS = frozenset({
+    "background", "conversation", "max_output_tokens", "max_tool_calls", "metadata", "moderation",
+    "multi_agent", "previous_response_id", "prompt", "prompt_cache_retention", "safety_identifier",
+    "temperature", "top_logprobs", "top_p", "truncation", "user",
+})
+_CHATGPT_SUBSCRIPTION_UNSUPPORTED_TOOLS = frozenset({
+    "image_generation", "file_search", "code_interpreter", "computer", "computer_use", "computer_use_preview",
+    "mcp", "tool_search", "programmatic_tool_calling", "web_search", "web_search_preview", "local_shell",
+})
+
+# Plan-usage grants are only accepted by the vendor CLIs' own request shapes:
+# Claude requires the CLI identity as the first system block, and Code Assist
+# requires a `{model, project, request}` envelope with the model in the path.
+CLAUDE_SUBSCRIPTION_IDENTITY = "You are Claude Code, Anthropic's official CLI for Claude."
+# Code Assist names the upstream model with its own ids, not the public ones.
+GEMINI_SUBSCRIPTION_MODEL_MAP = {
+    "gemini-3.8-flash": "gemini-3-flash-preview",
+    "gemini-3.1-pro": "gemini-3-pro-preview",
+    "gemini-2.5-flash": "gemini-2.5-flash",
+    "gemini-2.5-pro": "gemini-2.5-pro",
+}
 
 
 @dataclass
@@ -116,6 +139,129 @@ def _positive_token_option(options: dict[str, Any], key: str, default: int) -> i
     return value
 
 
+def prepare_claude_subscription_request(raw_body: bytes) -> bytes:
+    """Prepend the Claude Code identity block that the plan grant requires.
+
+    The CLI always sends its identity as the first system block; plan-gated
+    traffic is rejected with 429 otherwise. Caller system blocks are preserved
+    after it and an existing identity block is left untouched.
+    """
+    try:
+        body = json.loads(raw_body, object_pairs_hook=_unique_json_object)
+    except (ValueError, RecursionError):
+        raise ValueError("Claude subscription requests require a valid JSON object with unique keys") from None
+    if not isinstance(body, dict) or not isinstance(body.get("messages"), list):
+        raise ValueError("Claude subscription requests require a messages array")
+    if not isinstance(body.get("max_tokens"), int) or body["max_tokens"] <= 0:
+        raise ValueError("Claude subscription requests require a positive max_tokens")
+
+    system = body.get("system")
+    if isinstance(system, str):
+        blocks: list[Any] = [{"type": "text", "text": system}]
+    elif isinstance(system, list):
+        blocks = system
+    elif system is None:
+        blocks = []
+    else:
+        raise ValueError("Claude subscription system must be a string or a list of blocks")
+    if not blocks or blocks[0].get("text") != CLAUDE_SUBSCRIPTION_IDENTITY:
+        blocks = [{"type": "text", "text": CLAUDE_SUBSCRIPTION_IDENTITY}, *blocks]
+    # Mark the stable prefix (identity + system) as cacheable so every turn of one
+    # session re-reads the cache instead of re-billing the whole preamble. A
+    # caller-supplied breakpoint is respected as-is.
+    if blocks and not any(isinstance(b, dict) and b.get("cache_control") for b in blocks):
+        blocks[0] = {**blocks[0], "cache_control": {"type": "ephemeral"}}
+    body["system"] = blocks
+    return json.dumps(body, separators=(",", ":"), allow_nan=False).encode("utf-8")
+
+
+def gemini_subscription_model(model: str) -> str:
+    lowered = (model or "").strip().lower()
+    return GEMINI_SUBSCRIPTION_MODEL_MAP.get(lowered, model)
+
+
+def prepare_gemini_subscription_request(
+    raw_body: bytes, model: str, project: str, *, session_id: str = "",
+) -> tuple[bytes, str]:
+    """Wrap a `generateContent` body in the Code Assist envelope.
+
+    Code Assist reads the target model from the envelope rather than the path.
+    """
+    try:
+        body = json.loads(raw_body, object_pairs_hook=_unique_json_object)
+    except (ValueError, RecursionError):
+        raise ValueError("Gemini subscription requests require a valid JSON object with unique keys") from None
+    if not isinstance(body, dict) or not isinstance(body.get("contents"), list):
+        raise ValueError("Gemini subscription requests require a contents array")
+    upstream_model = gemini_subscription_model(model)
+    envelope: dict[str, Any] = {"model": upstream_model}
+    if project:
+        envelope["project"] = project
+    envelope["request"] = body
+    if session_id:
+        # A stable session id is what lets Code Assist reuse its cached prefix.
+        envelope["session_id"] = session_id
+    return json.dumps(envelope, separators=(",", ":"), allow_nan=False).encode("utf-8"), upstream_model
+
+
+def unwrap_gemini_subscription_chunk(raw: bytes) -> bytes:
+    """Flatten Code Assist `{"response": {...}}` chunks to plain bodies.
+
+    Non-envelope chunks (errors, heartbeats) pass through unchanged so the
+    caller still sees upstream failures.
+    """
+    text = raw.decode("utf-8", errors="replace").strip()
+    if not text or text == "[DONE]":
+        return raw
+    try:
+        obj = json.loads(text)
+    except (ValueError, RecursionError):
+        return raw
+    if not isinstance(obj, dict) or not isinstance(obj.get("response"), dict):
+        return raw
+    return json.dumps(obj["response"], separators=(",", ":"), allow_nan=False).encode("utf-8")
+
+
+class EnvelopeStreamUnwrapper:
+    """Re-emit a byte stream with Code Assist envelopes flattened, SSE-safe.
+
+    Upstream may split an event across chunks, so events are buffered until
+    their terminating blank line before rewriting.
+    """
+
+    def __init__(self, *, sse: bool):
+        self._sse = sse
+        self._buffer = b""
+
+    def feed(self, chunk: bytes) -> bytes:
+        if not self._sse:
+            return chunk
+        self._buffer += chunk
+        out = bytearray()
+        while True:
+            index = self._buffer.find(b"\n\n")
+            if index == -1:
+                return bytes(out)
+            event, self._buffer = self._buffer[:index], self._buffer[index + 2:]
+            out += self._rewrite_event(event) + b"\n\n"
+
+    def flush(self) -> bytes:
+        if not self._sse or not self._buffer:
+            return b""
+        event, self._buffer = self._buffer, b""
+        return self._rewrite_event(event)
+
+    @staticmethod
+    def _rewrite_event(event: bytes) -> bytes:
+        lines = event.split(b"\n")
+        for index, line in enumerate(lines):
+            if not line.startswith(b"data:"):
+                continue
+            payload = line[5:].lstrip()
+            lines[index] = b"data: " + unwrap_gemini_subscription_chunk(payload)
+        return b"\n".join(lines)
+
+
 def prepare_metered_request(raw_body: bytes, *, protocol: str, path: str) -> tuple[bytes, int]:
     """Return the body to dispatch and the aggregate output token budget to reserve."""
     if protocol == "gemini":
@@ -173,9 +319,80 @@ def prepare_metered_request(raw_body: bytes, *, protocol: str, path: str) -> tup
     return raw_body, total_output
 
 
-def get_upstream_client(channel_id: int, proxy_url: str | None) -> httpx.AsyncClient:
-    """Reuse a persistent AsyncClient per (channel_id, proxy_url)."""
-    key = (channel_id, proxy_url or "")
+# Cache identity: a stable prefix key lets the upstream reuse its prompt cache
+# across turns of one session even though `store` is false.
+MAX_CACHE_KEY = 64
+
+
+def _cache_key(seed: str) -> str:
+    return hashlib.sha256(seed.encode("utf-8", errors="ignore")).hexdigest()[:MAX_CACHE_KEY]
+
+
+def _system_text(value: Any) -> str:
+    if isinstance(value, str):
+        return value
+    if isinstance(value, list):
+        return "|".join(
+            str(item.get("text") or "") if isinstance(item, dict) else str(item)
+            for item in value
+        )
+    return ""
+
+
+def _downgrade_body(body: dict[str, Any]) -> dict[str, Any]:
+    """Drop plan-unsupported keys instead of failing the caller.
+
+    `system` is folded into `instructions` and hosted tools are removed, so a
+    client that knows nothing about plan limits still gets an answer.
+    """
+    body = {key: value for key, value in body.items() if key not in _CHATGPT_SUBSCRIPTION_UNSUPPORTED_FIELDS}
+    items = body.get("input")
+    if isinstance(items, list):
+        system = [item for item in items if isinstance(item, dict) and item.get("role") == "system"]
+        if system:
+            body["input"] = [item for item in items if item not in system]
+            blocks = [_system_text(item.get("content")) for item in system]
+            existing = _system_text(body.get("instructions"))
+            body["instructions"] = (chr(10) * 2).join([part for part in [existing, *blocks] if part])
+    tools = body.get("tools")
+    if isinstance(tools, list):
+        kept = [t for t in tools if not (isinstance(t, dict) and str(t.get("type")) in _CHATGPT_SUBSCRIPTION_UNSUPPORTED_TOOLS)]
+        if kept:
+            body["tools"] = kept
+        else:
+            body.pop("tools", None)
+    return body
+
+
+def prepare_chatgpt_subscription_request(
+    raw_body: bytes, *, cache_seed: str = "",
+) -> tuple[bytes, int]:
+    """Force the plan's HTTP/SSE shape and pin its prompt cache.
+
+    Plan grants only accept streaming, stateless calls, but a caller is never
+    rejected for the difference: the body is downgraded and the cache key is set.
+    """
+    try:
+        body = json.loads(raw_body, object_pairs_hook=_unique_json_object)
+    except (ValueError, RecursionError):
+        raise ValueError("ChatGPT subscription requests require a valid JSON object with unique keys") from None
+    if not isinstance(body, dict) or not isinstance(body.get("input"), list):
+        raise ValueError("ChatGPT subscription requests require an input array")
+    body["stream"] = True
+    body["store"] = False
+    body = _downgrade_body(body)
+    if cache_seed and not body.get("prompt_cache_key"):
+        body["prompt_cache_key"] = _cache_key(cache_seed)
+    # The upstream plan omits a caller-set output cap, so reserve a conservative
+    # estimate for settlement while dispatching the original, uncapped contract.
+    return json.dumps(body, separators=(",", ":"), allow_nan=False).encode("utf-8"), 128_000
+
+
+def get_upstream_client(
+    channel_id: int, proxy_url: str | None, *, trust_env: bool = True,
+) -> httpx.AsyncClient:
+    """Reuse a persistent AsyncClient for the channel's transport."""
+    key = (channel_id, proxy_url or "", trust_env)
     client = _CLIENTS.get(key)
     if client is None or client.is_closed:
         client = httpx.AsyncClient(
@@ -184,6 +401,7 @@ def get_upstream_client(channel_id: int, proxy_url: str | None) -> httpx.AsyncCl
             timeout=httpx.Timeout(connect=15.0, read=300.0, write=60.0, pool=15.0),
             limits=httpx.Limits(max_connections=150, max_keepalive_connections=40),
             follow_redirects=False,
+            trust_env=trust_env,
         )
         _CLIENTS[key] = client
     return client
@@ -196,17 +414,23 @@ async def close_all_clients() -> None:
     _CLIENTS.clear()
 
 
-def build_upstream_headers(
-    incoming_headers: dict[str, str],
-    cred: ResolvedCredential,
-) -> dict[str, str]:
-    """Strip transport headers and caller credentials before injecting upstream auth."""
+def caller_headers(incoming_headers: dict[str, str]) -> dict[str, str]:
+    """Drop transport headers and caller credentials, keeping the rest."""
     out: dict[str, str] = {}
     for k, v in incoming_headers.items():
         lk = k.lower()
         if lk in _STRIPPED_UPSTREAM_HEADERS or lk.startswith("cf-") or lk.startswith("x-vercel-"):
             continue
         out[k] = v
+    return out
+
+
+def build_upstream_headers(
+    incoming_headers: dict[str, str],
+    cred: ResolvedCredential,
+) -> dict[str, str]:
+    """Strip transport headers and caller credentials before injecting upstream auth."""
+    out = caller_headers(incoming_headers)
 
     if cred.auth_scheme == "x-api-key":
         out["x-api-key"] = cred.secret
@@ -442,3 +666,230 @@ def protocol_error_response(protocol: str, status_code: int, message: str, code:
     return {
         "error": {"message": message, "type": code, "code": code},
     }
+
+
+# --- Chat Completions <-> Responses bridging --------------------------------
+#
+# A plan account only speaks `/v1/responses`, but most clients speak
+# `/v1/chat/completions`. Rather than making callers care, the request is
+# translated down and the stream translated back, including tool calls and
+# usage, so the SDK on the other side sees its ordinary protocol.
+
+_CHAT_ROLE_MAP = {"developer": "developer", "system": "system", "user": "user", "assistant": "assistant", "tool": "tool"}
+_REVERSE_ROLE_MAP = {"developer": "system", "system": "system", "user": "user", "assistant": "assistant"}
+
+
+def chat_completions_to_responses(body: dict[str, Any], *, cache_seed: str = "") -> dict[str, Any]:
+    """Translate an OpenAI Chat Completions body into a Responses body."""
+    input_items: list[dict[str, Any]] = []
+    for message in body.get("messages") or []:
+        if not isinstance(message, dict):
+            continue
+        role = _CHAT_ROLE_MAP.get(str(message.get("role") or "user"), "user")
+        content = message.get("content")
+        if role in {"system", "developer"}:
+            input_items.append({"role": role, "content": _system_text(content)})
+        elif role == "tool":
+            input_items.append({
+                "type": "function_call_output",
+                "call_id": str(message.get("tool_call_id") or ""),
+                "output": _system_text(content),
+            })
+        else:
+            parts: list[dict[str, Any]] = []
+            if isinstance(content, list):
+                for piece in content:
+                    if not isinstance(piece, dict):
+                        continue
+                    if piece.get("type") in {"text", "input_text"}:
+                        parts.append({"type": "input_text", "text": str(piece.get("text") or "")})
+                    elif piece.get("type") == "image_url":
+                        url = piece.get("image_url")
+                        url = url.get("url") if isinstance(url, dict) else url
+                        if url:
+                            parts.append({"type": "input_image", "image_url": str(url)})
+            elif content is not None:
+                parts.append({"type": "input_text", "text": str(content)})
+            if parts:
+                input_items.append({"role": role, "content": parts})
+            for call in message.get("tool_calls") or []:
+                fn = call.get("function") if isinstance(call, dict) else None
+                if not isinstance(fn, dict):
+                    continue
+                input_items.append({
+                    "type": "function_call",
+                    "call_id": str(call.get("id") or ""),
+                    "name": str(fn.get("name") or ""),
+                    "arguments": str(fn.get("arguments") or "{}"),
+                })
+
+    out: dict[str, Any] = {
+        "model": body.get("model"),
+        "input": input_items,
+        "stream": True,
+        "store": False,
+    }
+    tools = []
+    for tool in body.get("tools") or []:
+        fn = tool.get("function") if isinstance(tool, dict) else None
+        if isinstance(fn, dict) and fn.get("name"):
+            tools.append({
+                "type": "function",
+                "name": str(fn["name"]),
+                "description": str(fn.get("description") or ""),
+                "parameters": fn.get("parameters") or {"type": "object", "properties": {}},
+            })
+    if tools:
+        out["tools"] = tools
+        choice = body.get("tool_choice")
+        if isinstance(choice, str) and choice in {"auto", "none", "required"}:
+            out["tool_choice"] = choice
+        elif isinstance(choice, dict) and isinstance(choice.get("function"), dict):
+            out["tool_choice"] = {"type": "function", "name": str(choice["function"].get("name") or "")}
+    if body.get("max_completion_tokens") or body.get("max_tokens"):
+        out["max_output_tokens"] = int(body.get("max_completion_tokens") or body.get("max_tokens"))
+    if body.get("parallel_tool_calls") is not None:
+        out["parallel_tool_calls"] = bool(body["parallel_tool_calls"])
+    if cache_seed:
+        out["prompt_cache_key"] = _cache_key(cache_seed)
+    return out
+
+
+def responses_chunk_to_chat(event: dict[str, Any], state: dict[str, Any], model: str) -> list[dict[str, Any]]:
+    """Translate one Responses stream event into Chat Completions chunks.
+
+    ``state`` carries the response id, tool call index and whether the role and
+    usage chunks were already emitted.
+    """
+    kind = str(event.get("type") or "")
+    out: list[dict[str, Any]] = []
+    response = event.get("response") if isinstance(event.get("response"), dict) else {}
+    if response.get("id"):
+        state["id"] = str(response["id"])
+    state.setdefault("id", "resp_relay")
+
+    def chunk(delta: dict[str, Any], finish: str | None = None) -> dict[str, Any]:
+        return {
+            "id": state["id"], "object": "chat.completion.chunk", "created": state.setdefault("created", int(time.time())),
+            "model": model, "choices": [{"index": 0, "delta": delta, "finish_reason": finish}],
+        }
+
+    if not state.get("started") and kind in {"response.created", "response.in_progress", "response.output_text.delta", "response.output_item.added"}:
+        state["started"] = True
+        out.append(chunk({"role": "assistant", "content": ""}))
+
+    if kind == "response.output_text.delta" and event.get("delta"):
+        out.append(chunk({"content": str(event["delta"])}))
+    elif kind == "response.output_item.added":
+        item = event.get("item") or {}
+        if item.get("type") == "function_call":
+            index = state.setdefault("tool_index", -1) + 1
+            state["tool_index"] = index
+            state.setdefault("tool_ids", {})[item.get("call_id") or item.get("id")] = index
+            out.append(chunk({"tool_calls": [{
+                "index": index, "id": str(item.get("call_id") or f"call_{index}"), "type": "function",
+                "function": {"name": str(item.get("name") or ""), "arguments": ""},
+            }]}))
+    elif kind == "response.function_call_arguments.delta":
+        index = state.setdefault("tool_ids", {}).get(event.get("item_id"), state.get("tool_index", 0))
+        out.append(chunk({"tool_calls": [{"index": index, "function": {"arguments": str(event.get("delta") or "")}}]}))
+    elif kind in {"response.completed", "response.incomplete"}:
+        usage = response.get("usage") or {}
+        if usage and not state.get("usage_sent"):
+            state["usage_sent"] = True
+        reason = "tool_calls" if state.get("tool_index", -1) >= 0 else "stop"
+        if kind == "response.incomplete":
+            reason = "length"
+        out.append(chunk({}, reason))
+    elif kind in {"response.failed", "error"}:
+        state["failed"] = True
+    return out
+
+
+def responses_usage_to_chat(usage: dict[str, Any]) -> dict[str, Any]:
+    prompt = int(usage.get("input_tokens") or 0)
+    cached = int(((usage.get("input_tokens_details") or {}).get("cached_tokens")) or 0)
+    completion = int(usage.get("output_tokens") or 0)
+    return {
+        "prompt_tokens": prompt, "completion_tokens": completion, "total_tokens": prompt + completion,
+        "prompt_tokens_details": {"cached_tokens": cached},
+    }
+
+
+def responses_json_to_chat(payload: dict[str, Any], model: str) -> dict[str, Any]:
+    """Translate a buffered Responses object into a Chat Completions object."""
+    text_parts: list[str] = []
+    tool_calls: list[dict[str, Any]] = []
+    for item in payload.get("output") or []:
+        if not isinstance(item, dict):
+            continue
+        if item.get("type") == "message":
+            for piece in item.get("content") or []:
+                if isinstance(piece, dict) and piece.get("type") in {"output_text", "text"}:
+                    text_parts.append(str(piece.get("text") or ""))
+        elif item.get("type") == "function_call":
+            tool_calls.append({
+                "id": str(item.get("call_id") or ""), "type": "function",
+                "function": {"name": str(item.get("name") or ""), "arguments": str(item.get("arguments") or "{}")},
+            })
+    message: dict[str, Any] = {"role": "assistant", "content": "".join(text_parts) or None}
+    if tool_calls:
+        message["tool_calls"] = tool_calls
+    return {
+        "id": str(payload.get("id") or "resp_relay"),
+        "object": "chat.completion",
+        "created": int(time.time()),
+        "model": model,
+        "choices": [{"index": 0, "message": message, "finish_reason": "tool_calls" if tool_calls else "stop"}],
+        "usage": responses_usage_to_chat(payload.get("usage") or {}),
+    }
+
+
+class ResponsesToChatStream:
+    """Re-emit a Responses SSE stream as Chat Completions SSE."""
+
+    def __init__(self, model: str):
+        self._model = model
+        self._state: dict[str, Any] = {}
+        self._buffer = b""
+
+    def feed(self, chunk: bytes) -> bytes:
+        self._buffer += chunk
+        out = bytearray()
+        while True:
+            index = self._buffer.find(b"\n\n")
+            if index == -1:
+                return bytes(out)
+            event, self._buffer = self._buffer[:index], self._buffer[index + 2:]
+            out += self._rewrite(event)
+        return bytes(out)
+
+    def end(self) -> bytes:
+        """Emit the terminator exactly once, after any trailing partial event."""
+        tail = b""
+        if self._buffer:
+            event, self._buffer = self._buffer, b""
+            tail = self._rewrite(event)
+        return tail + b"data: [DONE]\n\n"
+
+    def _rewrite(self, event: bytes) -> bytes:
+        payload = b""
+        for line in event.split(b"\n"):
+            if line.startswith(b"data:"):
+                payload = line[5:].strip()
+        if not payload:
+            return b""
+        try:
+            obj = json.loads(payload)
+        except (ValueError, RecursionError):
+            return b""
+        if not isinstance(obj, dict):
+            return b""
+        out = bytearray()
+        for chunk in responses_chunk_to_chat(obj, self._state, self._model):
+            if obj.get("type") in {"response.completed", "response.incomplete"}:
+                usage = (obj.get("response") or {}).get("usage") or {}
+                if usage:
+                    chunk["usage"] = responses_usage_to_chat(usage)
+            out += b"data: " + json.dumps(chunk, separators=(",", ":"), allow_nan=False).encode() + b"\n\n"
+        return bytes(out)

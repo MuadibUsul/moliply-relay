@@ -2,34 +2,47 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
-from decimal import Decimal
+import asyncio
+from datetime import date, timedelta
+from decimal import Decimal, InvalidOperation
+import hashlib
 import hmac
 import json
+import re
 import secrets
-import time
-from typing import Any
-from urllib.parse import quote
+from typing import Annotated, Any, Literal
+from urllib.parse import quote, urlsplit
+from uuid import UUID
 
 import httpx
-from fastapi import APIRouter, Depends, Header, HTTPException, Query
-from pydantic import BaseModel, Field
-from sqlalchemy import func
+from cryptography.exceptions import InvalidTag
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
+from fastapi.concurrency import run_in_threadpool
+from fastapi.exceptions import RequestValidationError
+from fastapi.routing import APIRoute
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, StringConstraints, field_validator
+from sqlalchemy import func, text, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.alerts import send_ops_alert
 from app.auth_routes import get_new_user_trial_usd, require_admin, set_new_user_trial_usd
+from app.billing_routes import wise_checkout_link
 from app.config import settings
-from app.crypto import create_jwt, encrypt_text, hash_password
+from app.crypto import create_jwt, decrypt_text, encrypt_text, hash_password
 from app.database import SessionLocal, get_db
 from app import email_service
-from app.engine import accounting, adapters, credentials, patrol, pricing, reconcile, risk, router as ch_router
+from app.engine import (
+    accounting, credentials, operator_analytics, patrol, pricing, reconcile, risk, router as ch_router,
+    subscription_accounts,
+)
 from app.engine.state_store import state_store
 from app.models import (
     RelayApiKey,
     RelayChannel,
     RelayGroup,
     RelayModelPrice,
+    RelayOperatingExpense,
     RelayRedeemCode,
     RelayReconciliationReport,
     RelayTopupOrder,
@@ -38,8 +51,31 @@ from app.models import (
     utcnow,
 )
 
-admin_router = APIRouter(prefix="/api/v1/admin/relay", tags=["admin"], dependencies=[Depends(require_admin)])
+class _AdminRoute(APIRoute):
+    def get_route_handler(self):
+        handler = super().get_route_handler()
+        if not self.path.startswith("/api/v1/admin/relay/channels"):
+            return handler
+
+        async def redact_validation_input(request: Request):
+            try:
+                return await handler(request)
+            except RequestValidationError as exc:
+                # Error inputs and nested map keys may contain submitted secrets.
+                detail = [
+                    {"loc": error["loc"][:2], "msg": error["msg"], "type": error["type"]}
+                    for error in exc.errors()
+                ]
+                raise HTTPException(status_code=422, detail=detail) from None
+
+        return redact_validation_input
+
+
+admin_router = APIRouter(
+    prefix="/api/v1/admin/relay", tags=["admin"], dependencies=[Depends(require_admin)], route_class=_AdminRoute
+)
 bridge_router = APIRouter(prefix="/internal", tags=["storefront-bridge"])
+_SUBSCRIPTION_REAUTH_STATES = frozenset({"AUTH_EXPIRED", "DISABLED_BANNED"})
 
 
 def _require_internal_secret(x_relay_internal_secret: str | None = Header(default=None)) -> None:
@@ -51,11 +87,12 @@ def _require_internal_secret(x_relay_internal_secret: str | None = Header(defaul
 class ChannelCreate(BaseModel):
     name: str = Field(min_length=2, max_length=96)
     protocol: str = Field(pattern=r"^(anthropic|openai|gemini)$")
-    auth_type: str = Field(default="api_key", pattern=r"^(api_key|oauth_token|cce_pool)$")
+    auth_type: str = Field(default="api_key", pattern=r"^(api_key|oauth_token|cce_pool|gcp_service_account)$")
     base_url: str = Field(min_length=8, max_length=256)
     api_key: str = Field(default="")
     credentials: dict[str, Any] = Field(default_factory=dict)
     proxy_url: str = Field(default="")
+    pool_tag: str = Field(default="", max_length=64)
     models: list[str] = Field(default_factory=lambda: ["*"])
     model_map: dict[str, str] = Field(default_factory=dict)
     request_paths: list[str] = Field(default_factory=list)
@@ -69,6 +106,52 @@ class ChannelCreate(BaseModel):
     first_byte_timeout_sec: int = Field(default=15, ge=1, le=120)
     health_check_enabled: bool = Field(default=True)
     cost_multiplier: float = Field(default=1.0, ge=0.0, le=10.0)
+    budget_limit_usd: float = Field(default=0.0, ge=0.0, le=1_000_000.0)
+    daily_budget_usd: float = Field(default=0.0, ge=0.0, le=100_000.0)
+
+
+class ChannelBatchCreate(BaseModel):
+    name_prefix: str = Field(min_length=2, max_length=64)
+    pool_tag: str = Field(default="", max_length=64)
+    protocol: str = Field(pattern=r"^(anthropic|openai|gemini)$")
+    auth_type: str = Field(default="api_key", pattern=r"^(api_key|gcp_service_account|oauth_token)$")
+    base_url: str = Field(min_length=8, max_length=256)
+    keys: list[Annotated[str, StringConstraints(max_length=32768)]] = Field(default_factory=list, max_length=500)
+    credentials_list: list[dict[str, Any]] = Field(default_factory=list, max_length=500)
+    proxy_url: str = Field(default="")
+    proxies: list[Annotated[str, StringConstraints(max_length=2048)]] = Field(default_factory=list, max_length=500)
+    models: list[str] = Field(default_factory=lambda: ["*"])
+    model_map: dict[str, str] = Field(default_factory=dict)
+    request_paths: list[str] = Field(default_factory=list)
+    group_slug: str = Field(default="default", max_length=48)
+    allowed_groups: list[str] = Field(default_factory=list)
+    weight: int = Field(default=10, ge=1, le=1000)
+    priority: int = Field(default=10, ge=1, le=100)
+    max_concurrency: int = Field(default=10, ge=1, le=500)
+    rpm_limit: int = Field(default=120, ge=0, le=10000)
+    sticky_ttl_seconds: int = Field(default=300, ge=0, le=3600)
+    first_byte_timeout_sec: int = Field(default=15, ge=1, le=120)
+    health_check_enabled: bool = Field(default=True)
+    cost_multiplier: float = Field(default=1.0, ge=0.0, le=10.0)
+    budget_limit_usd: float = Field(default=0.0, ge=0.0, le=1_000_000.0)
+    daily_budget_usd: float = Field(default=0.0, ge=0.0, le=100_000.0)
+
+
+class OfficialChannelPoolCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    provider: Literal["anthropic", "openai", "gemini"]
+    keys: list[Annotated[SecretStr, Field(max_length=2048)]] = Field(min_length=1, max_length=25)
+    group_slug: str = Field(min_length=2, max_length=48, pattern=r"^[a-z0-9][a-z0-9_-]*$")
+    activate: bool = Field(default=False, strict=True)
+    daily_budget_usd: float = Field(default=0.0, ge=0.0, le=100_000.0)
+
+
+class ChannelBulkAction(BaseModel):
+    action: str = Field(pattern=r"^(enable|disable|reset_circuit|reset_daily_usage|probe|delete|delete_dead)$")
+    channel_ids: list[Annotated[int, Field(gt=0, strict=True)]] = Field(default_factory=list, max_length=500)
+    pool_tag: str = Field(default="", max_length=64)
+    group_slug: str = Field(default="", max_length=48)
 
 
 class GroupUpsert(BaseModel):
@@ -116,13 +199,46 @@ class KeyTopup(BaseModel):
     add_usd: float = Field(gt=0.0, le=100000.0)
 
 
+class ExpenseCreate(BaseModel):
+    expense_date: date
+    amount_usd: Decimal = Field(gt=0, max_digits=14, decimal_places=6)
+    category: Literal["payment_fee", "hosting", "ops", "tax", "other"]
+    description: Annotated[str, StringConstraints(strip_whitespace=True, max_length=240)] = ""
+    request_id: UUID
+
+    @field_validator("expense_date", mode="before")
+    @classmethod
+    def validate_expense_date(cls, value: Any) -> date:
+        if not isinstance(value, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
+            raise ValueError("expense date must use YYYY-MM-DD")
+        expense_date = date.fromisoformat(value)
+        if expense_date > utcnow().date():
+            raise ValueError("expense date must be on or before today (UTC)")
+        return expense_date
+
+
 def _ser_ch(ch: RelayChannel) -> dict[str, Any]:
+    today_str = utcnow().strftime("%Y-%m-%d")
+    wm_factor, wm_detail = state_store.get_channel_watermark(ch.id)
+    daily_used = float(ch.daily_used_usd or 0) if (ch.daily_budget_date or "") == today_str else 0.0
+    try:
+        base_url = _validate_channel_url(ch.base_url)
+    except HTTPException:
+        base_url = ""
+    managed = subscription_accounts.is_subscription_auth(ch.auth_type)
+    limited = managed and credentials.subscription_limit_active(ch)
     return {
         "id": ch.id,
         "name": ch.name,
+        "pool_tag": ch.pool_tag or "",
         "protocol": ch.protocol,
         "auth_type": ch.auth_type,
-        "base_url": ch.base_url,
+        **({
+            "subscription_connected": bool(ch.credentials_enc),
+            "subscription_limited": limited,
+            "subscription_retry_at": ch.cooldown_until.isoformat() + "Z" if limited and ch.cooldown_until else None,
+        } if managed else {}),
+        "base_url": base_url,
         "has_proxy": bool(ch.proxy_url_enc),
         "models": ch.models_json or ["*"],
         "model_map": ch.model_map_json or {},
@@ -138,10 +254,16 @@ def _ser_ch(ch: RelayChannel) -> dict[str, Any]:
         "first_byte_timeout_sec": ch.first_byte_timeout_sec,
         "health_check_enabled": ch.health_check_enabled,
         "cost_multiplier": float(ch.cost_multiplier),
+        "budget_limit_usd": float(ch.budget_limit_usd or 0),
+        "daily_budget_usd": float(ch.daily_budget_usd or 0),
+        "used_budget_usd": float(ch.used_budget_usd or 0),
+        "daily_used_usd": round(daily_used, 6),
+        "watermark_factor": wm_factor,
+        "watermark_detail": wm_detail,
         "status": ch.status,
         "consecutive_failures": ch.consecutive_failures,
         "last_checked_at": ch.last_checked_at.isoformat() + "Z" if ch.last_checked_at else None,
-        "last_error": ch.last_error,
+        "last_error": _channel_error_code(ch.last_error),
     }
 
 
@@ -175,7 +297,17 @@ def _security_warnings() -> list[str]:
         warnings.append("RELAY_INTERNAL_SECRET 仍为默认值，请替换为独立共享密钥")
     if not settings.master_aes_key.strip():
         warnings.append("MASTER_AES_KEY 未独立配置（当前由 SECRET_KEY 派生），建议配置固定 32 字节 Base64 主密钥")
+    if not _socks_available():
+        warnings.append("渠道使用了 socks5 出口代理，但运行环境缺少 socksio（需安装 httpx[socks]），请求会直接失败")
     return warnings
+
+
+def _socks_available() -> bool:
+    try:
+        import socksio  # noqa: F401
+    except ImportError:
+        return False
+    return True
 
 
 @admin_router.get("/overview")
@@ -201,7 +333,8 @@ def overview(db: Session = Depends(get_db)) -> dict[str, Any]:
         "channels_total": len(channels),
         "channels_active": sum(1 for c in channels if c.status == "ACTIVE"),
         "channels_circuit_open": sum(1 for c in channels if c.status == "CIRCUIT_OPEN"),
-        "channels_subscription": sum(1 for c in channels if c.auth_type in {"oauth_token", "cce_pool"}),
+        "channels_quota_paused": sum(1 for c in channels if c.status in {"QUOTA_EXHAUSTED", "DAILY_CAP_REACHED"}),
+        "channels_subscription": sum(1 for c in channels if c.auth_type in {"oauth_token", "cce_pool", "gcp_service_account"} | set(subscription_accounts.SUBSCRIPTION_AUTH_TYPES)),
         "keys_total": int(db.query(func.count(RelayApiKey.id)).scalar() or 0),
         "keys_active": int(db.query(func.count(RelayApiKey.id)).filter(RelayApiKey.status == "ACTIVE").scalar() or 0),
         "users_total": users_total,
@@ -215,6 +348,46 @@ def overview(db: Session = Depends(get_db)) -> dict[str, Any]:
         "new_user_trial_usd": float(get_new_user_trial_usd(db)),
         "security_warnings": _security_warnings(),
     }
+
+
+@admin_router.get("/analytics")
+def get_operator_analytics(response: Response, days: int = Query(default=30), db: Session = Depends(get_db)) -> dict[str, Any]:
+    if days not in (7, 30, 90):
+        raise HTTPException(status_code=422, detail="days must be 7, 30, or 90")
+    response.headers["Cache-Control"] = "private, no-store"
+    return operator_analytics.summarize(db, days)
+
+
+@admin_router.post("/analytics/expenses", status_code=201)
+def create_operator_expense(body: ExpenseCreate, db: Session = Depends(get_db)) -> dict[str, Any]:
+    values = body.model_dump(exclude={"request_id"})
+    request_id = str(body.request_id)
+    expense = RelayOperatingExpense(request_id=request_id, **values)
+    db.add(expense)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        expense = db.query(RelayOperatingExpense).filter_by(request_id=request_id).one_or_none()
+        if expense is None:
+            raise
+        if any(getattr(expense, key) != value for key, value in values.items()):
+            raise HTTPException(status_code=409, detail="request_id already used for a different expense") from None
+    return {"expense": operator_analytics.serialize_expense(expense)}
+
+
+@admin_router.post("/analytics/expenses/{expense_id}/void")
+def void_operator_expense(expense_id: int, db: Session = Depends(get_db)) -> dict[str, Any]:
+    db.execute(
+        update(RelayOperatingExpense).where(
+            RelayOperatingExpense.id == expense_id, RelayOperatingExpense.voided_at.is_(None),
+        ).values(voided_at=utcnow())
+    )
+    expense = db.get(RelayOperatingExpense, expense_id)
+    if expense is None:
+        raise HTTPException(status_code=404, detail="expense not found")
+    db.commit()
+    return {"expense": operator_analytics.serialize_expense(expense)}
 
 
 @admin_router.get("/diagnostics")
@@ -237,6 +410,8 @@ def system_diagnostics(db: Session = Depends(get_db)) -> dict[str, Any]:
         "new_user_trial_usd": float(get_new_user_trial_usd(db)),
         "payments": {
             "epay_wechat_alipay": epay_ok,
+            "epay_public_checkout": settings.epay_checkout_enabled,
+            "wise_payment_link": bool(wise_checkout_link()),
             "stripe_card_usd": stripe_ok,
             "usdt_wallet": usdt_ok,
             "active_redeem_codes": active_redeem,
@@ -325,22 +500,44 @@ def update_growth_settings(payload: dict[str, Any], db: Session = Depends(get_db
 
 
 @admin_router.get("/channels")
-def list_channels(db: Session = Depends(get_db)) -> dict[str, Any]:
-    return {"channels": [_ser_ch(r) for r in db.query(RelayChannel).order_by(RelayChannel.priority.asc(), RelayChannel.id.asc()).all()]}
+def list_channels(
+    pool_tag: str = Query(default="", max_length=64),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=0, ge=0, le=500),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Paged channel list. ``page_size=0`` keeps the legacy full-table response."""
+    ch_router.recover_elapsed_daily_caps(db)
+    q = db.query(RelayChannel)
+    if pool_tag.strip():
+        q = q.filter(RelayChannel.pool_tag == pool_tag.strip().lower())
+    ordered = q.order_by(RelayChannel.priority.asc(), RelayChannel.id.asc())
+    if not page_size:
+        return {"channels": [_ser_ch(r) for r in ordered.all()]}
+    total = ordered.count()
+    rows = ordered.offset((page - 1) * page_size).limit(page_size).all()
+    return {"channels": [_ser_ch(r) for r in rows], "page": page, "page_size": page_size, "total": total}
 
 
 @admin_router.post("/channels", status_code=201)
 def create_channel(body: ChannelCreate, db: Session = Depends(get_db)) -> dict[str, Any]:
     if db.query(RelayChannel).filter(RelayChannel.name == body.name.strip()).first():
         raise HTTPException(status_code=409, detail="渠道名称已存在")
+    name = body.name.strip()
+    api_key = body.api_key.strip()
+    if len(name) < 2:
+        raise HTTPException(status_code=422, detail="渠道名称至少需要 2 个字符")
+    if body.auth_type != "cce_pool":
+        _validate_channel_secret(body.auth_type, api_key, body.credentials)
     ch = RelayChannel(
-        name=body.name.strip(),
+        name=name,
+        pool_tag=body.pool_tag.strip().lower(),
         protocol=body.protocol,
         auth_type=body.auth_type,
-        base_url=body.base_url.strip().rstrip("/"),
-        api_key_enc=encrypt_text(body.api_key.strip()) if body.api_key.strip() else "",
+        base_url=_validate_channel_url(body.base_url),
+        api_key_enc=encrypt_text(api_key),
         credentials_enc=encrypt_text(json.dumps(body.credentials)) if body.credentials else "",
-        proxy_url_enc=encrypt_text(body.proxy_url.strip()) if body.proxy_url.strip() else "",
+        proxy_url_enc=encrypt_text(_validate_channel_url(body.proxy_url, proxy=True)),
         models_json=body.models or ["*"],
         model_map_json=body.model_map or {},
         request_paths_json=_validate_channel_paths(body.protocol, body.request_paths),
@@ -354,40 +551,411 @@ def create_channel(body: ChannelCreate, db: Session = Depends(get_db)) -> dict[s
         first_byte_timeout_sec=body.first_byte_timeout_sec,
         health_check_enabled=body.health_check_enabled,
         cost_multiplier=Decimal(str(body.cost_multiplier)).quantize(Decimal("0.0001")),
+        budget_limit_usd=Decimal(str(body.budget_limit_usd)).quantize(Decimal("0.000001")),
+        daily_budget_usd=Decimal(str(body.daily_budget_usd)).quantize(Decimal("0.000001")),
         status="ACTIVE",
     )
     db.add(ch)
-    db.commit()
+    _commit_channel_changes(db)
     db.refresh(ch)
     return {"channel": _ser_ch(ch)}
 
 
+@admin_router.post("/channels/batch", status_code=201)
+def create_channels_batch(body: ChannelBatchCreate, db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Batch-import a pool of commercial API keys or cloud service accounts with round-robin proxy binding."""
+    return _create_channels_batch(body, db)
+
+
+def _create_channels_batch(
+    body: ChannelBatchCreate, db: Session, *, activate: bool = True,
+    verified_models: dict[str, list[str]] | None = None,
+) -> dict[str, Any]:
+    validated_paths = _validate_channel_paths(body.protocol, body.request_paths)
+    prefix = body.name_prefix.strip()
+    if len(prefix) < 2:
+        raise HTTPException(status_code=422, detail="渠道命名前缀至少需要 2 个字符")
+    eff_tag = (body.pool_tag.strip() or prefix).lower()[:64]
+    base_url = _validate_channel_url(body.base_url)
+    clean_proxies = [_validate_channel_url(p, proxy=True) for p in body.proxies if p.strip()]
+    fallback_proxy = _validate_channel_url(body.proxy_url, proxy=True)
+    if not clean_proxies and fallback_proxy:
+        clean_proxies = [fallback_proxy]
+
+    entries: list[tuple[str, str, dict[str, Any]]] = [("", "", item) for item in body.credentials_list]
+
+    for row_number, raw_line in enumerate(body.keys, start=1):
+        s = raw_line.strip()
+        if not s or s.startswith("#"):
+            continue
+        custom_name = ""
+        if "|" in s and not s.startswith("{"):
+            left, s = (part.strip() for part in s.split("|", 1))
+            if not left or not s:
+                raise HTTPException(status_code=422, detail=f"第 {row_number} 行需要同时提供名称和凭证")
+            custom_name = left[:96]
+
+        if body.auth_type == "api_key":
+            entries.append((custom_name, s, {}))
+        elif s.startswith("{"):
+            try:
+                parsed_creds = json.loads(s)
+            except ValueError:
+                raise HTTPException(status_code=422, detail=f"第 {row_number} 行凭证不是有效的 JSON") from None
+            if not isinstance(parsed_creds, dict):
+                raise HTTPException(status_code=422, detail=f"第 {row_number} 行 JSON 凭证必须为对象")
+            entries.append((custom_name, "", parsed_creds))
+        elif body.auth_type == "oauth_token":
+            entries.append((custom_name, "", {"access_token": s}))
+        else:
+            raise HTTPException(status_code=422, detail=f"第 {row_number} 行须提供 Google Cloud 服务账号 JSON 对象")
+
+    if not 1 <= len(entries) <= 500:
+        raise HTTPException(status_code=422, detail="每次请提供 1 至 500 条有效密钥或服务账号凭证")
+    for _, api_secret, creds_obj in entries:
+        _validate_channel_secret(body.auth_type, api_secret, creds_obj)
+
+    # Serialize admin imports so a retry can check committed ciphertext even across workers.
+    dialect = db.get_bind().dialect.name
+    if dialect == "postgresql":
+        db.execute(text("SELECT pg_advisory_xact_lock(1297042508, 1)"))
+    else:
+        _begin_channel_write(db)
+    seen_fingerprints = _existing_channel_batch_fingerprints(
+        db, pool_tag=eff_tag, protocol=body.protocol, auth_type=body.auth_type, base_url=base_url,
+    )
+    existing_names = {r[0] for r in db.query(RelayChannel.name).all()}
+    seq = 1
+    created: list[RelayChannel] = []
+    skipped_duplicates = 0
+    allowed_groups = [g.strip().lower() for g in body.allowed_groups if g.strip()]
+    models_list = [m.strip() for m in body.models if m.strip()] or ["*"]
+    group_slug = body.group_slug.strip().lower() or "default"
+    cost_mult = Decimal(str(body.cost_multiplier)).quantize(Decimal("0.0001"))
+    budget_lim = Decimal(str(body.budget_limit_usd)).quantize(Decimal("0.000001"))
+    daily_lim = Decimal(str(body.daily_budget_usd)).quantize(Decimal("0.000001"))
+
+    for custom_name, api_secret, creds_obj in entries:
+        fp = _channel_fingerprint(body.auth_type, api_secret, creds_obj)
+        if fp in seen_fingerprints:
+            skipped_duplicates += 1
+            continue
+        seen_fingerprints.add(fp)
+        ch_name = custom_name
+        while not ch_name or ch_name in existing_names:
+            ch_name = f"{prefix}-{seq:03d}"[:96]
+            seq += 1
+        existing_names.add(ch_name)
+        chosen_proxy = clean_proxies[len(created) % len(clean_proxies)] if clean_proxies else ""
+
+        ch = RelayChannel(
+            name=ch_name,
+            pool_tag=eff_tag,
+            protocol=body.protocol,
+            auth_type=body.auth_type,
+            base_url=base_url,
+            api_key_enc=encrypt_text(api_secret) if api_secret else "",
+            credentials_enc=encrypt_text(json.dumps(creds_obj)) if creds_obj else "",
+            proxy_url_enc=encrypt_text(chosen_proxy) if chosen_proxy else "",
+            models_json=verified_models[api_secret] if verified_models is not None else models_list,
+            model_map_json=body.model_map or {},
+            request_paths_json=validated_paths,
+            group_slug=group_slug,
+            allowed_groups_json=allowed_groups,
+            weight=body.weight,
+            priority=body.priority,
+            max_concurrency=body.max_concurrency,
+            rpm_limit=body.rpm_limit,
+            sticky_ttl_seconds=body.sticky_ttl_seconds,
+            first_byte_timeout_sec=body.first_byte_timeout_sec,
+            health_check_enabled=body.health_check_enabled,
+            cost_multiplier=cost_mult,
+            budget_limit_usd=budget_lim,
+            daily_budget_usd=daily_lim,
+            status="ACTIVE" if activate else "DISABLED",
+        )
+        db.add(ch)
+        created.append(ch)
+
+    _commit_channel_changes(db)
+    return {
+        "created_count": len(created),
+        "skipped_duplicates": skipped_duplicates,
+        "pool_tag": eff_tag,
+        "channel_ids": [c.id for c in created],
+        "channels": [_ser_ch(c) for c in created],
+    }
+
+
+def _existing_channel_batch_fingerprints(
+    db: Session, *, pool_tag: str, protocol: str, auth_type: str, base_url: str,
+) -> set[bytes]:
+    credentials = db.query(RelayChannel.api_key_enc, RelayChannel.credentials_enc).filter_by(
+        pool_tag=pool_tag, protocol=protocol, auth_type=auth_type, base_url=base_url,
+    )
+    seen_fingerprints: set[bytes] = set()
+    for api_key_enc, credentials_enc in credentials:
+        try:
+            stored_key = decrypt_text(api_key_enc).strip()
+            stored_creds = json.loads(decrypt_text(credentials_enc)) if credentials_enc else {}
+        except (ValueError, InvalidTag):
+            continue
+        if isinstance(stored_creds, dict):
+            seen_fingerprints.add(_channel_fingerprint(auth_type, stored_key, stored_creds))
+    return seen_fingerprints
+
+
+_OFFICIAL_CHANNEL_PRESETS = {
+    "anthropic": ("claude", "https://api.anthropic.com", "/v1/models", {"limit": 1000}),
+    "openai": ("openai", "https://api.openai.com/v1", "/models", {}),
+    "gemini": ("gemini", "https://generativelanguage.googleapis.com", "/v1beta/models", {"pageSize": 1000}),
+}
+
+
+async def _official_channel_models(
+    client: httpx.AsyncClient, provider: str, key: str,
+) -> tuple[list[str], str]:
+    _, base_url, catalog_path, params = _OFFICIAL_CHANNEL_PRESETS[provider]
+    headers = {"Accept": "application/json"}
+    if provider == "anthropic":
+        headers.update({"x-api-key": key, "anthropic-version": "2023-06-01"})
+    elif provider == "gemini":
+        headers["x-goog-api-key"] = key
+    else:
+        headers["Authorization"] = f"Bearer {key}"
+    try:
+        response = await asyncio.wait_for(client.get(base_url + catalog_path, params=params, headers=headers), timeout=8)
+    except (httpx.HTTPError, asyncio.TimeoutError):
+        return [], "network_error"
+    if not response.is_success:
+        if response.status_code >= 500:
+            return [], "upstream_unavailable"
+        return [], {
+            400: "invalid_key", 401: "invalid_key", 403: "permission_denied", 429: "rate_limited",
+        }.get(response.status_code, "upstream_rejected")
+
+    list_name, id_name = ("models", "name") if provider == "gemini" else ("data", "id")
+    try:
+        data = response.json()
+    except ValueError:
+        return [], "invalid_response"
+    items = data.get(list_name) if isinstance(data, dict) else None
+    if not isinstance(items, list):
+        return [], "invalid_response"
+    models = []
+    for item in items[:1000]:
+        name = item.get(id_name) if isinstance(item, dict) else None
+        if not isinstance(name, str) or key in name:
+            continue
+        if provider == "gemini":
+            name = name.removeprefix("models/")
+            if not re.fullmatch(r"[A-Za-z0-9._-]{1,255}", name):
+                continue
+        elif not re.fullmatch(r"[A-Za-z0-9][-A-Za-z0-9._:/]{0,254}", name):
+            continue
+        models.append(name)
+    return (list(dict.fromkeys(models)), "") if models else ([], "no_models")
+
+
+@admin_router.post("/channels/official-pool", status_code=201)
+async def create_official_channel_pool(body: OfficialChannelPoolCreate, db: Session = Depends(get_db)) -> dict[str, Any]:
+    if db.get(RelayGroup, body.group_slug) is None:
+        raise HTTPException(status_code=422, detail="请先创建或选择有效的客户分组")
+    provider_name, base_url, _, _ = _OFFICIAL_CHANNEL_PRESETS[body.provider]
+    prefix = f"official-{provider_name}"
+    pool_tag = f"{prefix}-{body.group_slug}"
+    fingerprints = _existing_channel_batch_fingerprints(
+        db, pool_tag=pool_tag, protocol=body.provider, auth_type="api_key", base_url=base_url,
+    )
+    # Release the read transaction before making external requests. The insertion lock
+    # checks the same fingerprints again after verification to handle concurrent imports.
+    db.rollback()
+    verified_models: dict[str, list[str]] = {}
+    candidates: list[tuple[int, str]] = []
+    failed: list[dict[str, str | int]] = []
+    skipped = 0
+    for line, raw_key in enumerate(body.keys, start=1):
+        key = raw_key.get_secret_value().strip()
+        if not key:
+            continue
+        if key.startswith(("#", "{")) or "|" in key or any(not "!" <= c <= "~" for c in key):
+            failed.append({"line": line, "code": "invalid_key_format"})
+            continue
+        fingerprint = _channel_fingerprint("api_key", key, {})
+        if fingerprint in fingerprints:
+            skipped += 1
+            continue
+        fingerprints.add(fingerprint)
+        candidates.append((line, key))
+
+    if not (candidates or failed or skipped):
+        raise HTTPException(status_code=422, detail="请至少输入一条 API Key")
+    if candidates:
+        limits = httpx.Limits(max_connections=8)
+        async with httpx.AsyncClient(timeout=5, limits=limits, follow_redirects=False, trust_env=False) as client:
+            results = await asyncio.gather(*(_official_channel_models(client, body.provider, key) for _, key in candidates))
+        for (line, key), (models, error) in zip(candidates, results):
+            if error:
+                failed.append({"line": line, "code": error})
+            else:
+                verified_models[key] = models
+
+    result: dict[str, Any] = {"created_count": 0, "skipped_duplicates": 0, "pool_tag": pool_tag, "channel_ids": [], "channels": []}
+    if verified_models:
+        body_for_insert = ChannelBatchCreate(
+            name_prefix=prefix, pool_tag=pool_tag, protocol=body.provider, base_url=base_url,
+            keys=list(verified_models), group_slug=body.group_slug, daily_budget_usd=body.daily_budget_usd,
+        )
+        result = await run_in_threadpool(
+            _create_channels_batch, body_for_insert, db, activate=body.activate, verified_models=verified_models,
+        )
+    result["skipped_duplicates"] += skipped
+    result["failed"] = sorted(failed, key=lambda item: item["line"])
+    result["provider"] = body.provider
+    return result
+
+
+@admin_router.post("/channels/bulk-action")
+async def bulk_channel_action(body: ChannelBulkAction, db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Execute batch pool operations across selected IDs, pool_tag, or group_slug."""
+    pool_tag = body.pool_tag.strip().lower()
+    group_slug = body.group_slug.strip().lower()
+    if not (body.channel_ids or pool_tag or group_slug):
+        raise HTTPException(status_code=400, detail="批量操作必须指定渠道 ID、号池标签或分组")
+    is_deletion = body.action in {"delete", "delete_dead"}
+    if is_deletion and not (body.channel_ids or pool_tag):
+        raise HTTPException(status_code=400, detail="批量删除必须指定渠道 ID 或号池标签")
+
+    q = db.query(RelayChannel)
+    if body.channel_ids:
+        q = q.filter(RelayChannel.id.in_(body.channel_ids))
+    if pool_tag:
+        q = q.filter(RelayChannel.pool_tag == pool_tag)
+    if group_slug:
+        q = q.filter(RelayChannel.group_slug == group_slug)
+    q = q.order_by(RelayChannel.id.asc())
+
+    if body.action == "probe":
+        ids = [channel_id for (channel_id,) in q.with_entities(RelayChannel.id)]
+        db.rollback()  # Release the selection transaction before starting independent probes.
+        sem = asyncio.Semaphore(10)
+
+        async def _probe_guarded(cid: int) -> dict[str, Any]:
+            async with sem:
+                try:
+                    return await patrol.probe_single_channel(SessionLocal, cid)
+                except Exception:  # Keep other probe results and avoid returning an exception with credentials.
+                    return {"channel_id": cid, "ok": False, "detail": "probe_failed"}
+
+        results = await asyncio.gather(*(_probe_guarded(cid) for cid in ids))
+        return {
+            "action": "probe",
+            "affected": len(results),
+            "healthy": sum(1 for r in results if r.get("ok")),
+            "results": list(results),
+        }
+
+    _begin_channel_write(db)
+    rows = q.with_for_update().all()
+    if is_deletion:
+        referenced = {
+            channel_id for (channel_id,) in db.query(RelayUsageLog.channel_id).filter(
+                RelayUsageLog.channel_id.in_(q.with_entities(RelayChannel.id).statement)
+            ).distinct()
+        }
+    affected = 0
+    skipped_in_use = 0
+    skipped_reauthorize = 0
+    skipped_subscription_limit = 0
+    invalidate_stickies: list[int] = []
+    today_str = utcnow().strftime("%Y-%m-%d")
+    for ch in rows:
+        if body.action == "enable":
+            if subscription_accounts.is_subscription_auth(ch.auth_type) and credentials.subscription_limit_active(ch):
+                skipped_subscription_limit += 1
+            elif _enable_channel(ch, today_str):
+                affected += 1
+            else:
+                skipped_reauthorize += 1
+        elif body.action == "disable":
+            _pause_channel(ch)
+            invalidate_stickies.append(ch.id)
+            affected += 1
+        elif body.action == "reset_circuit":
+            if ch.status in {"ACTIVE", "CIRCUIT_OPEN"} and not (
+                subscription_accounts.is_subscription_auth(ch.auth_type) and credentials.subscription_limit_active(ch)
+            ):
+                affected += int(_enable_channel(ch, today_str))
+        elif body.action == "reset_daily_usage":
+            ch.daily_used_usd = Decimal("0")
+            ch.daily_budget_date = today_str
+            if ch.status == "DAILY_CAP_REACHED":
+                _enable_channel(ch, today_str)
+            affected += 1
+        elif body.action == "delete" or (body.action == "delete_dead" and ch.status in {"DISABLED_BANNED", "AUTH_EXPIRED"}):
+            if ch.id in referenced or ch_router.channel_inflight_count(ch.id):
+                skipped_in_use += 1
+                continue
+            invalidate_stickies.append(ch.id)
+            db.delete(ch)
+            affected += 1
+
+    _commit_channel_changes(db)
+    for channel_id in invalidate_stickies:
+        state_store.invalidate_channel_stickies(channel_id)
+    result = {"action": body.action, "affected": affected}
+    if is_deletion:
+        result["skipped_in_use"] = skipped_in_use
+    if skipped_reauthorize:
+        result["skipped_reauthorize"] = skipped_reauthorize
+    if skipped_subscription_limit:
+        result["skipped_subscription_limit"] = skipped_subscription_limit
+    return result
+
+
 @admin_router.patch("/channels/{channel_id}")
 def update_channel(channel_id: int, payload: dict[str, Any], db: Session = Depends(get_db)) -> dict[str, Any]:
-    ch = db.get(RelayChannel, channel_id)
+    _begin_channel_write(db)
+    ch = db.get(RelayChannel, channel_id, with_for_update=True)
     if not ch:
         raise HTTPException(status_code=404, detail="渠道不存在")
+    if subscription_accounts.is_subscription_auth(ch.auth_type) and payload.keys() - {
+        "weight", "priority", "max_concurrency", "rpm_limit", "sticky_ttl_seconds", "first_byte_timeout_sec",
+        "budget_limit_usd", "daily_budget_usd", "cost_multiplier", "reset_used_budget", "health_check_enabled",
+        "status", "proxy_url",
+    }:
+        raise HTTPException(status_code=409, detail="订阅渠道的账号、凭据和路由由官方授权绑定，请从订阅号池管理")
     if "name" in payload and str(payload["name"]).strip():
         new_name = str(payload["name"]).strip()[:96]
         dup = db.query(RelayChannel).filter(RelayChannel.name == new_name, RelayChannel.id != channel_id).first()
         if dup:
             raise HTTPException(status_code=409, detail="渠道名称已存在")
         ch.name = new_name
-    if "protocol" in payload and payload["protocol"] in {"anthropic", "openai", "gemini"}:
+    if "protocol" in payload:
+        if payload["protocol"] not in ("anthropic", "openai", "gemini"):
+            raise HTTPException(status_code=422, detail="渠道协议无效")
         ch.protocol = payload["protocol"]
     if "protocol" in payload or "request_paths" in payload:
         ch.request_paths_json = _validate_channel_paths(ch.protocol, payload.get("request_paths", ch.request_paths_json))
-    if "auth_type" in payload and payload["auth_type"] in {"api_key", "oauth_token", "cce_pool"}:
+    if "auth_type" in payload:
+        if payload["auth_type"] not in ("api_key", "oauth_token", "cce_pool", "gcp_service_account"):
+            raise HTTPException(status_code=422, detail="渠道鉴权模式无效")
         ch.auth_type = payload["auth_type"]
-    if "base_url" in payload and str(payload["base_url"]).strip():
-        ch.base_url = str(payload["base_url"]).strip().rstrip("/")
-    if "api_key" in payload and str(payload["api_key"]).strip():
-        ch.api_key_enc = encrypt_text(str(payload["api_key"]).strip())
+    if "pool_tag" in payload:
+        ch.pool_tag = str(payload.get("pool_tag") or "").strip().lower()[:64]
+    if "base_url" in payload:
+        ch.base_url = _validate_channel_url(payload["base_url"])
+    if "api_key" in payload and _secret_text(payload["api_key"]):
+        secret = _secret_text(payload["api_key"])
+        _validate_channel_secret("api_key", secret, {})
+        ch.api_key_enc = encrypt_text(secret)
     if "credentials" in payload and isinstance(payload["credentials"], dict) and payload["credentials"]:
+        if ch.auth_type in {"gcp_service_account", "oauth_token"}:
+            _validate_channel_secret(ch.auth_type, "", payload["credentials"])
+            ch.token_expires_at = None
         ch.credentials_enc = encrypt_text(json.dumps(payload["credentials"]))
     if "proxy_url" in payload:
-        raw_p = str(payload["proxy_url"] or "").strip()
-        ch.proxy_url_enc = encrypt_text(raw_p) if raw_p else ""
+        ch.proxy_url_enc = encrypt_text(_validate_channel_url(payload["proxy_url"] or "", proxy=True))
     if "models" in payload and isinstance(payload["models"], list):
         ch.models_json = [str(m).strip() for m in payload["models"] if str(m).strip()] or ["*"]
     if "model_map" in payload and isinstance(payload["model_map"], dict):
@@ -405,20 +973,173 @@ def update_channel(channel_id: int, payload: dict[str, Any], db: Session = Depen
         ("first_byte_timeout_sec", 1, 120),
     ):
         if int_field in payload and payload[int_field] is not None:
-            setattr(ch, int_field, max(lo, min(hi, int(payload[int_field]))))
+            try:
+                number = int(payload[int_field])
+            except (ValueError, TypeError, OverflowError):
+                raise HTTPException(status_code=422, detail=f"{int_field} 必须为整数") from None
+            setattr(ch, int_field, max(lo, min(hi, number)))
+    for bool_field in ("health_check_enabled", "reset_used_budget"):
+        if bool_field in payload and not isinstance(payload[bool_field], bool):
+            raise HTTPException(status_code=422, detail=f"{bool_field} 必须为布尔值")
     if "health_check_enabled" in payload:
-        ch.health_check_enabled = bool(payload["health_check_enabled"])
-    if "cost_multiplier" in payload and payload["cost_multiplier"] is not None:
-        ch.cost_multiplier = Decimal(str(payload["cost_multiplier"])).quantize(Decimal("0.0001"))
-    if "status" in payload and payload["status"] in {"ACTIVE", "DISABLED"}:
-        ch.status = payload["status"]
-        if ch.status == "ACTIVE":
-            ch.consecutive_failures = 0
-            ch.cooldown_until = None
+        ch.health_check_enabled = payload["health_check_enabled"]
+    for decimal_field, maximum, precision in (
+        ("cost_multiplier", 10, "0.0001"),
+        ("budget_limit_usd", 1_000_000, "0.000001"),
+        ("daily_budget_usd", 100_000, "0.000001"),
+    ):
+        if decimal_field not in payload or payload[decimal_field] is None:
+            continue
+        try:
+            number = Decimal(str(payload[decimal_field]))
+            if not number.is_finite() or not 0 <= number <= maximum:
+                raise InvalidOperation
+            setattr(ch, decimal_field, number.quantize(Decimal(precision)))
+        except InvalidOperation:
+            raise HTTPException(status_code=422, detail=f"{decimal_field} 必须在 0 到 {maximum} 之间") from None
+    today_str = utcnow().strftime("%Y-%m-%d")
+    if payload.get("reset_used_budget"):
+        ch.used_budget_usd = Decimal("0")
+        ch.daily_used_usd = Decimal("0")
+        ch.daily_budget_date = today_str
+    if ch.status in {"QUOTA_EXHAUSTED", "DAILY_CAP_REACHED"} and (
+        payload.get("reset_used_budget") or "budget_limit_usd" in payload or "daily_budget_usd" in payload
+    ):
+        _enable_channel(ch, today_str)
+    if "status" in payload:
+        if payload["status"] not in ("ACTIVE", "DISABLED"):
+            raise HTTPException(status_code=422, detail="渠道状态必须为 ACTIVE 或 DISABLED")
+        if payload["status"] == "ACTIVE":
+            if not _enable_channel(ch, today_str):
+                raise HTTPException(status_code=409, detail="订阅渠道尚未就绪，请检查授权配置和上游限额")
+        else:
+            _pause_channel(ch)
     db.add(ch)
-    db.commit()
-    db.refresh(ch)
+    _commit_channel_changes(db)
+    if payload.get("status") == "DISABLED":
+        state_store.invalidate_channel_stickies(channel_id)
     return {"channel": _ser_ch(ch)}
+
+
+def _begin_channel_write(db: Session) -> None:
+    if db.get_bind().dialect.name == "sqlite":
+        db.execute(text("BEGIN IMMEDIATE"))
+
+
+def _commit_channel_changes(db: Session) -> None:
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="渠道名称冲突或渠道正在使用，请刷新后重试") from None
+
+
+def _managed_channel_ready(ch: RelayChannel) -> bool:
+    provider = subscription_accounts.provider_for_auth(ch.auth_type)
+    return provider is not None and subscription_accounts.managed_channel_ready(
+        ch,
+        protocol=provider.protocol,
+        group_slug=subscription_accounts.configured_group(provider),
+        paths=tuple(ch.request_paths_json or ()),
+    )
+
+
+def _enable_channel(ch: RelayChannel, today_str: str) -> bool:
+    if subscription_accounts.is_subscription_auth(ch.auth_type) and (
+        not ch.credentials_enc or ch.status in _SUBSCRIPTION_REAUTH_STATES
+        or not _managed_channel_ready(ch)
+        or (ch.cooldown_until is not None and credentials.subscription_limit_active(ch))
+    ):
+        return False
+    ch.consecutive_failures = 0
+    ch.cooldown_until = None
+    if ch.budget_limit_usd > 0 and ch.used_budget_usd >= ch.budget_limit_usd:
+        ch.status = "QUOTA_EXHAUSTED"
+        ch.last_error = "budget_limit_reached"
+    elif ch.daily_budget_usd > 0 and ch.daily_budget_date == today_str and ch.daily_used_usd >= ch.daily_budget_usd:
+        ch.status = "DAILY_CAP_REACHED"
+        ch.last_error = f"daily_budget_reached:{today_str}"
+    else:
+        ch.status = "ACTIVE"
+        ch.last_error = ""
+    return True
+
+
+def _pause_channel(ch: RelayChannel) -> None:
+    if not subscription_accounts.is_subscription_auth(ch.auth_type) or ch.status not in _SUBSCRIPTION_REAUTH_STATES:
+        ch.status = "DISABLED"
+
+
+def _channel_error_code(value: str) -> str:
+    if not value:
+        return ""
+    if re.fullmatch(r"budget_limit_reached|daily_budget_reached:[0-9-]{10}|(?:patrol_http|http|upstream_http|upstream_auth)_[0-9]{3}", value):
+        return value
+    code = value.split(":", 1)[0]
+    if code in {"net", "cred", "gcp_auth_failed", "oauth_refresh_failed", "patrol_net", "credential_error", "network_error", "stream_incomplete", "stream_upstream_error"}:
+        return code
+    return "channel_error"
+
+
+def _validate_channel_url(value: Any, *, proxy: bool = False) -> str:
+    raw = value.strip() if isinstance(value, str) else None
+    if proxy and raw == "":
+        return ""
+    schemes = {"http", "https", "socks5", "socks5h"} if proxy else {"http", "https"}
+    try:
+        if not raw or len(raw) > (2048 if proxy else 256) or any(c.isspace() or not c.isprintable() or c in "?#\\" for c in raw):
+            raise ValueError
+        parsed = urlsplit(raw)
+        if parsed.scheme not in schemes or not parsed.hostname or parsed.port == 0:
+            raise ValueError
+        if proxy and parsed.path not in {"", "/"}:
+            raise ValueError
+        if not proxy and parsed.username is not None:
+            raise ValueError
+    except ValueError:
+        label = "代理 URL" if proxy else "上游 Base URL"
+        raise HTTPException(status_code=422, detail=f"{label} 格式无效") from None
+    # Canonicalize scheme and host for comparisons while preserving case-sensitive path and proxy credentials.
+    return raw.rstrip("/") if proxy else f"{parsed.scheme}://{parsed.netloc.lower()}{parsed.path.rstrip('/')}"
+
+
+def _secret_text(value: Any) -> str:
+    return value.strip() if isinstance(value, str) else ""
+
+
+def _validate_channel_secret(auth_type: str, api_key: str, creds: dict[str, Any]) -> None:
+    if auth_type == "api_key":
+        if api_key and not api_key.startswith("{") and all("!" <= c <= "~" for c in api_key):
+            return
+        raise HTTPException(status_code=422, detail="请提供有效的商业 API Key")
+    if auth_type == "gcp_service_account":
+        email = _secret_text(creds.get("client_email"))
+        key = _secret_text(creds.get("private_key")).replace("\\n", "\n")
+        if "@" not in email or not key.startswith(("-----BEGIN PRIVATE KEY-----", "-----BEGIN RSA PRIVATE KEY-----")):
+            raise HTTPException(status_code=422, detail="服务账号 JSON 必须包含有效的 client_email 和 RSA private_key")
+        if creds.get("token_uri"):
+            _validate_channel_url(creds["token_uri"])
+        return
+    access_token = _secret_text(creds.get("access_token"))
+    if access_token and all("!" <= c <= "~" for c in access_token):
+        return
+    if _secret_text(creds.get("refresh_token")) and _secret_text(creds.get("token_url")):
+        _validate_channel_url(creds["token_url"])
+        return
+    raise HTTPException(status_code=422, detail="OAuth2 凭证必须提供有效的 Access Token，或 Refresh Token 和签发地址")
+
+
+def _channel_fingerprint(auth_type: str, api_key: str, creds: dict[str, Any]) -> bytes:
+    if auth_type == "api_key":
+        identity = (api_key,)
+    elif auth_type == "gcp_service_account":
+        pem = _secret_text(creds.get("private_key")).replace("\\n", "\n").replace("\r\n", "\n")
+        identity = (_secret_text(creds.get("client_email")).lower(), pem)
+    elif _secret_text(creds.get("refresh_token")):
+        identity = (_secret_text(creds.get("token_url")), _secret_text(creds["refresh_token"]))
+    else:
+        identity = (_secret_text(creds.get("access_token")),)
+    return hashlib.sha256(json.dumps(identity).encode("utf-8")).digest()
 
 
 def _validate_channel_paths(protocol: str, value: Any) -> list[str]:
@@ -429,55 +1150,56 @@ def _validate_channel_paths(protocol: str, value: Any) -> list[str]:
 
 
 @admin_router.post("/channels/{channel_id}/test")
-async def test_channel(channel_id: int, db: Session = Depends(get_db)) -> dict[str, Any]:
-    ch = db.get(RelayChannel, channel_id)
-    if not ch:
+async def test_channel(channel_id: int) -> dict[str, Any]:
+    result = await patrol.probe_single_channel(SessionLocal, channel_id, update_status=False)
+    if result.get("detail") == "not_found":
         raise HTTPException(status_code=404, detail="渠道不存在")
-    t0 = time.monotonic()
-    try:
-        cred = await credentials.resolve_channel_credential(db, ch)
-    except credentials.CredentialError as exc:
-        return {"ok": False, "latency_ms": 0, "detail": str(exc)}
-    probe = "/v1/models" if ch.protocol in {"openai", "anthropic"} else "/v1beta/models"
-    b = ch.base_url.rstrip("/")
-    if b.endswith("/v1") and probe.startswith("/v1/"):
-        url = b + probe[3:]
-    elif b.endswith("/v1beta") and probe.startswith("/v1beta/"):
-        url = b + probe[7:]
-    else:
-        url = b + probe
-    headers = adapters.build_upstream_headers({"Accept": "application/json"}, cred)
-    if ch.protocol == "anthropic":
-        headers.setdefault("anthropic-version", "2023-06-01")
-    try:
-        async with httpx.AsyncClient(proxy=cred.proxy_url, timeout=12.0) as client:
-            resp = await client.get(url, headers=headers)
-        return {"ok": resp.status_code < 400, "status_code": resp.status_code, "latency_ms": int((time.monotonic() - t0) * 1000)}
-    except Exception as exc:  # noqa: BLE001
-        return {"ok": False, "latency_ms": int((time.monotonic() - t0) * 1000), "detail": str(exc)[:160]}
+    return result
 
 
 @admin_router.post("/channels/{channel_id}/reset-circuit")
 def reset_circuit(channel_id: int, db: Session = Depends(get_db)) -> dict[str, Any]:
-    ch = db.get(RelayChannel, channel_id)
+    _begin_channel_write(db)
+    ch = db.get(RelayChannel, channel_id, with_for_update=True)
     if not ch:
         raise HTTPException(status_code=404, detail="渠道不存在")
-    ch.status = "ACTIVE"
-    ch.consecutive_failures = 0
+    if ch.status not in {"ACTIVE", "CIRCUIT_OPEN"} or (
+        subscription_accounts.is_subscription_auth(ch.auth_type) and credentials.subscription_limit_active(ch)
+    ):
+        raise HTTPException(status_code=409, detail="此渠道当前状态不支持解除熔断")
+    if not _enable_channel(ch, utcnow().strftime("%Y-%m-%d")):
+        raise HTTPException(status_code=409, detail="订阅渠道尚未就绪，请检查授权配置和上游限额")
+    _commit_channel_changes(db)
+    return {"ok": True, "status": ch.status}
+
+
+@admin_router.post("/channels/{channel_id}/disconnect-subscription")
+def disconnect_subscription(channel_id: int, db: Session = Depends(get_db)) -> dict[str, Any]:
+    _begin_channel_write(db)
+    ch = db.get(RelayChannel, channel_id, with_for_update=True)
+    if not ch or not subscription_accounts.is_subscription_auth(ch.auth_type):
+        raise HTTPException(status_code=404, detail="订阅渠道不存在")
+    ch.credentials_enc = ""
+    ch.token_expires_at = None
+    ch.status = "DISABLED"
     ch.cooldown_until = None
     ch.last_error = ""
-    db.add(ch)
-    db.commit()
-    return {"ok": True}
+    _commit_channel_changes(db)
+    state_store.invalidate_channel_stickies(channel_id)
+    return {"channel": _ser_ch(ch)}
 
 
 @admin_router.delete("/channels/{channel_id}")
 def delete_channel(channel_id: int, db: Session = Depends(get_db)) -> dict[str, Any]:
-    ch = db.get(RelayChannel, channel_id)
+    _begin_channel_write(db)
+    ch = db.get(RelayChannel, channel_id, with_for_update=True)
     if not ch:
         raise HTTPException(status_code=404, detail="渠道不存在")
+    if db.query(RelayUsageLog.id).filter_by(channel_id=channel_id).first() or ch_router.channel_inflight_count(channel_id):
+        raise HTTPException(status_code=409, detail="渠道有用量记录或在途请求，可暂停该渠道")
     db.delete(ch)
-    db.commit()
+    _commit_channel_changes(db)
+    state_store.invalidate_channel_stickies(channel_id)
     return {"deleted": channel_id}
 
 
