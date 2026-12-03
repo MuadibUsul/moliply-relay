@@ -27,6 +27,7 @@ from sqlalchemy.orm import Session
 
 from app.alerts import send_ops_alert
 from app.auth_routes import get_new_user_trial_usd, require_admin, set_new_user_trial_usd
+from app import billing_routes
 from app.billing_routes import wise_checkout_link
 from app.config import settings
 from app.crypto import create_jwt, decrypt_text, encrypt_text, hash_password
@@ -411,7 +412,7 @@ def system_diagnostics(db: Session = Depends(get_db)) -> dict[str, Any]:
         "payments": {
             "epay_wechat_alipay": epay_ok,
             "epay_public_checkout": settings.epay_checkout_enabled,
-            "wise_payment_link": bool(wise_checkout_link()),
+            "wise_payment_link": bool(wise_checkout_link(db)),
             "stripe_card_usd": stripe_ok,
             "usdt_wallet": usdt_ok,
             "active_redeem_codes": active_redeem,
@@ -497,6 +498,20 @@ def test_alert_channels() -> dict[str, Any]:
 def update_growth_settings(payload: dict[str, Any], db: Session = Depends(get_db)) -> dict[str, Any]:
     val = set_new_user_trial_usd(db, float(payload.get("new_user_trial_usd") or 0.0))
     return {"new_user_trial_usd": val}
+
+
+@admin_router.get("/payment-settings")
+def get_payment_settings(response: Response, db: Session = Depends(get_db)) -> dict[str, Any]:
+    response.headers["Cache-Control"] = "private, no-store"
+    return billing_routes.payment_settings_view(db)
+
+
+@admin_router.post("/payment-settings/wise")
+def update_wise_settings(payload: dict[str, Any], db: Session = Depends(get_db)) -> dict[str, Any]:
+    saved = billing_routes.save_wise_settings(
+        db, str(payload.get("link") or ""), str(payload.get("fixed_amount_usd") or ""),
+    )
+    return {"wise": saved, **billing_routes.payment_settings_view(db)}
 
 
 @admin_router.get("/channels")

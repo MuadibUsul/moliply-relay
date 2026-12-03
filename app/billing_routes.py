@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 import hashlib
+import json
 import hmac
 import re
 import secrets
@@ -40,6 +41,7 @@ from app.models import (
     RelayGroup,
     RelayRedeemCode,
     RelayRedeemLog,
+    RelaySetting,
     RelayTopupOrder,
     RelayUser,
     utcnow,
@@ -94,11 +96,32 @@ def _epay_sign(params: dict[str, str], secret: str) -> str:
     return hashlib.md5(raw.encode("utf-8")).hexdigest()
 
 
-def _wise_checkout_settings() -> tuple[str, Decimal | None]:
-    link = settings.wise_payment_link.strip()
+WISE_SETTING_KEY = "wise_checkout_json"
+
+
+def _wise_stored(db: Session | None) -> dict[str, str]:
+    """Operator-saved Wise link, falling back to `.env` when unset."""
+    link = (settings.wise_payment_link or "").strip()
+    amount = (settings.wise_fixed_amount_usd or "").strip()
+    if db is not None:
+        row = db.get(RelaySetting, WISE_SETTING_KEY)
+        if row and row.value_enc:
+            try:
+                stored = json.loads(decrypt_text(row.value_enc))
+            except (ValueError, InvalidOperation):
+                stored = None
+            if isinstance(stored, dict):
+                link = str(stored.get("link") or "").strip()
+                amount = str(stored.get("fixed_amount_usd") or "").strip()
+    return {"link": link, "fixed_amount_usd": amount}
+
+
+def _wise_checkout_settings(db: Session | None = None) -> tuple[str, Decimal | None]:
+    stored = _wise_stored(db)
+    link = stored["link"]
     if _WISE_OPEN_LINK.fullmatch(link):
         return link, None
-    amount = settings.wise_fixed_amount_usd.strip()
+    amount = stored["fixed_amount_usd"]
     if _WISE_FIXED_LINK.fullmatch(link) and _WISE_FIXED_AMOUNT.fullmatch(amount):
         fixed_amount = Decimal(amount)
         if 1 <= fixed_amount <= 5000:
@@ -106,8 +129,62 @@ def _wise_checkout_settings() -> tuple[str, Decimal | None]:
     return "", None
 
 
-def wise_checkout_link() -> str:
-    return _wise_checkout_settings()[0]
+def wise_checkout_link(db: Session | None = None) -> str:
+    return _wise_checkout_settings(db)[0]
+
+
+def validate_wise_settings(link: str, fixed_amount: str) -> dict[str, str]:
+    """Normalise and validate an operator submission; raises 422 when unusable."""
+    link = (link or "").strip()
+    fixed = (fixed_amount or "").strip()
+    if not link:
+        return {"link": "", "fixed_amount_usd": ""}
+    if _WISE_OPEN_LINK.fullmatch(link):
+        # An open link carries no amount; a stale one would be ignored anyway.
+        return {"link": link, "fixed_amount_usd": ""}
+    if not _WISE_FIXED_LINK.fullmatch(link):
+        raise HTTPException(status_code=422, detail="Wise 链接须为 https://wise.com/pay/business/… 或 https://wise.com/pay/r/…")
+    if not _WISE_FIXED_AMOUNT.fullmatch(fixed):
+        raise HTTPException(status_code=422, detail="固定金额链接必须同时填写金额（最多两位小数）")
+    fixed_amount = Decimal(fixed)
+    if not 1 <= fixed_amount <= 5000:
+        raise HTTPException(status_code=422, detail="固定金额须在 1 ~ 5000 美元之间")
+    return {"link": link, "fixed_amount_usd": f"{fixed_amount:.2f}"}
+
+
+def save_wise_settings(db: Session, link: str, fixed_amount: str) -> dict[str, str]:
+    clean = validate_wise_settings(link, fixed_amount)
+    row = db.get(RelaySetting, WISE_SETTING_KEY)
+    payload = encrypt_text(json.dumps(clean))
+    if row is None:
+        db.add(RelaySetting(key=WISE_SETTING_KEY, value_enc=payload))
+    else:
+        row.value_enc = payload
+    db.commit()
+    return clean
+
+
+def payment_settings_view(db: Session) -> dict[str, Any]:
+    """Operator-facing snapshot; secrets are masked, never echoed."""
+    stored = _wise_stored(db)
+    link, fixed = _wise_checkout_settings(db)
+    return {
+        "wise": {
+            "link": stored["link"],
+            "fixed_amount_usd": stored["fixed_amount_usd"],
+            "live": bool(link),
+            "fixed_mode": fixed is not None,
+        },
+        "stripe": {
+            "configured": bool(settings.stripe_secret_key.strip() and settings.stripe_webhook_secret.strip()),
+            "secret_set": bool(settings.stripe_secret_key.strip()),
+            "webhook_set": bool(settings.stripe_webhook_secret.strip()),
+        },
+        "usdt": {
+            "trc20_set": bool(settings.usdt_trc20_address.strip()),
+            "erc20_set": bool(settings.usdt_erc20_address.strip()),
+        },
+    }
 
 
 def _wise_reference(raw: str) -> str:
@@ -246,7 +323,7 @@ def _serialize_order(o: RelayTopupOrder, *, plaintext_key: str = "") -> dict[str
 
 
 @billing_router.get("/billing/methods")
-def list_billing_methods() -> dict[str, Any]:
+def list_billing_methods(db: Session = Depends(get_db)) -> dict[str, Any]:
     epay_ready = bool(settings.epay_url.strip() and settings.epay_pid.strip() and settings.epay_key.strip())
     stripe_ready = bool(settings.stripe_secret_key.strip())
     usdt_ready = bool(settings.usdt_trc20_address.strip() or settings.usdt_erc20_address.strip())
@@ -290,7 +367,7 @@ def list_billing_methods() -> dict[str, Any]:
     ]
     if not settings.epay_checkout_enabled:
         methods = [method for method in methods if method["id"] not in _EPAY_TYPES]
-    wise_link, wise_fixed_amount = _wise_checkout_settings()
+    wise_link, wise_fixed_amount = _wise_checkout_settings(db)
     if wise_link:
         wise_method = {
             "id": "wise", "name_zh": "Wise (USD)", "name_en": "Wise (USD)", "currency": "USD",
@@ -319,7 +396,7 @@ async def create_topup_order(
     method = body.payment_method.strip().lower()
     if method not in _SUPPORTED_METHODS or (method in _EPAY_TYPES and not settings.epay_checkout_enabled):
         raise HTTPException(status_code=400, detail="不支持的支付方式 / Unsupported payment method")
-    wise_link, wise_fixed_amount = _wise_checkout_settings() if method == "wise" else ("", None)
+    wise_link, wise_fixed_amount = _wise_checkout_settings(db) if method == "wise" else ("", None)
     if method == "wise" and not wise_link:
         raise HTTPException(status_code=400, detail="Wise 收款暂未开放 / Wise payments are not available")
 

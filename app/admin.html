@@ -621,6 +621,25 @@
             </div>
           </div>
 
+        <div class="card">
+          <h2 style="font-size:15px;margin-bottom:4px">收款方式设置</h2>
+          <p style="font-size:12px;color:var(--ink-3);margin-bottom:10px">在此填写后立即生效，无需改服务器配置。留空即在前台隐藏该方式。</p>
+          <div style="padding:11px 12px;border-radius:12px;background:var(--panel-2);margin-bottom:12px">
+            <div style="font-size:12px;font-weight:600;margin-bottom:2px">Wise 收款</div>
+            <div style="font-size:11px;color:var(--ink-3);margin-bottom:8px">粘贴 Wise 收款链接。固定金额链接需同时填写金额；人工核对到账后才入账。</div>
+            <label class="lbl" for="pay-wise-link">Wise 链接</label>
+            <input class="field" id="pay-wise-link" autocomplete="off" spellcheck="false" style="font-family:var(--mono);margin-bottom:8px"
+              placeholder="https://wise.com/pay/business/… 或 https://wise.com/pay/r/…" />
+            <div style="display:flex;gap:8px;align-items:flex-end">
+              <div><label class="lbl" for="pay-wise-amount">固定金额 (USD，开放链接留空)</label>
+                <input class="field" id="pay-wise-amount" type="number" min="1" max="5000" step="0.01" style="width:150px" /></div>
+              <button class="btn btn-primary" onclick="saveWiseSettings()">保存 Wise</button>
+              <button class="btn" onclick="clearWiseSettings()">清空</button>
+            </div>
+            <p id="pay-wise-status" class="ops-muted" role="status" style="margin-top:8px"></p>
+          </div>
+          <div style="font-size:11.5px;color:var(--ink-3)" id="pay-other-status">正在读取 Stripe / USDT 状态…</div>
+        </div>
           <form onsubmit="generateRedeemCodes(event)">
             <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px">
               <div><label class="lbl">单张面额 ($)</label><input class="field" id="rc-usd" type="number" step="0.5" min="0.1" value="20" required /></div>
@@ -1476,6 +1495,7 @@
       refreshOps().catch(err => toast(err.message));
       loadBillingOrders();
       loadSubscriptionProviders();
+      loadPaymentSettings();
       const channels = loadChannelPool();
       showSubscriptionReturn(channels);
       try {
@@ -2290,6 +2310,54 @@
     }
 
     // Billing & Redeem Codes
+    async function loadPaymentSettings() {
+      const requestToken = TOKEN;
+      try {
+        const r = await api('/api/v1/admin/relay/payment-settings');
+        if (requestToken !== TOKEN) return;
+        document.getElementById('pay-wise-link').value = r.wise.link || '';
+        document.getElementById('pay-wise-amount').value = r.wise.fixed_amount_usd || '';
+        document.getElementById('pay-wise-status').textContent = r.wise.live
+          ? (r.wise.fixed_mode ? '已开启（固定金额，人工核对）' : '已开启（开放金额，人工核对）')
+          : '未配置，收银台隐藏 Wise';
+        const others = [];
+        others.push(r.stripe.configured ? 'Stripe 已配置' : 'Stripe 未配置');
+        others.push(r.usdt.trc20_set || r.usdt.erc20_set ? 'USDT 已配置地址' : 'USDT 未配置地址');
+        document.getElementById('pay-other-status').textContent = others.join(' · ') + '（这两项仍需在服务器 .env 填写）';
+      } catch {
+        if (requestToken === TOKEN) document.getElementById('pay-wise-status').textContent = '读取失败，请刷新。';
+      }
+    }
+
+    async function saveWiseSettings() {
+      const requestToken = TOKEN;
+      const status = document.getElementById('pay-wise-status');
+      try {
+        const r = await api('/api/v1/admin/relay/payment-settings/wise', {
+          method: 'POST',
+          body: JSON.stringify({
+            link: document.getElementById('pay-wise-link').value.trim(),
+            fixed_amount_usd: document.getElementById('pay-wise-amount').value.trim(),
+          }),
+        });
+        if (requestToken !== TOKEN) return;
+        document.getElementById('pay-wise-link').value = r.wise.link || '';
+        document.getElementById('pay-wise-amount').value = r.wise.fixed_amount_usd || '';
+        status.textContent = r.wise.live ? '已保存，收银台已生效。' : '已保存（未填写链接，Wise 隐藏）。';
+        toast('收款设置已更新');
+        refreshOps().catch(() => {});
+      } catch (err) {
+        if (requestToken === TOKEN) status.textContent = err.message || '保存失败。';
+      }
+    }
+
+    async function clearWiseSettings() {
+      if (!confirm('确认清空 Wise 收款？清空后收银台不再显示 Wise。')) return;
+      document.getElementById('pay-wise-link').value = '';
+      document.getElementById('pay-wise-amount').value = '';
+      await saveWiseSettings();
+    }
+
     async function saveTrialSetting() {
       const v = Number(document.getElementById('growth-trial-usd').value || 0);
       await api('/api/v1/admin/relay/growth-settings', { method: 'POST', body: JSON.stringify({ new_user_trial_usd: v }) });
