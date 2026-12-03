@@ -16,6 +16,9 @@ class Settings(BaseSettings):
     store_url: str = "https://moliply.shop"
 
     database_url: str = Field(default="sqlite:///./data/moliply_relay.sqlite3", repr=False)
+    db_pool_size: int = 40
+    db_max_overflow: int = 80
+    db_pool_recycle_sec: int = 1800
     redis_url: str = Field(default="", repr=False)
     redis_key_prefix: str = "moli"
 
@@ -72,6 +75,7 @@ class Settings(BaseSettings):
     stream_read_timeout_sec: float = 300.0
     patrol_enabled: bool = True
     patrol_interval_seconds: int = 120
+    patrol_concurrency: int = 12
     # Every candidate costs a watermark read, so large pools are sampled down to
     # this many (0 = unbounded). The best priority tier and the caller's pinned
     # channel are always retained.

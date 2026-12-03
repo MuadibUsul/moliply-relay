@@ -35,7 +35,7 @@ def _make_engine(url: str):
         db_file = eff_url.replace("sqlite:////", "/", 1) if eff_url.startswith("sqlite:////") else eff_url.replace("sqlite:///", "", 1)
         if db_file and db_file != ":memory:":
             Path(db_file).parent.mkdir(parents=True, exist_ok=True)
-        eng = create_engine(eff_url, connect_args={"check_same_thread": False, "timeout": 15}, future=True)
+        eng = create_engine(eff_url, connect_args={"check_same_thread": False, "timeout": 20}, future=True)
 
         @event.listens_for(eng, "connect")
         def _sqlite_pragmas(dbapi_conn, _record):
@@ -43,14 +43,23 @@ def _make_engine(url: str):
             try:
                 cur.execute("PRAGMA journal_mode=WAL")
                 cur.execute("PRAGMA synchronous=NORMAL")
-                cur.execute("PRAGMA busy_timeout=8000")
+                cur.execute("PRAGMA busy_timeout=15000")
+                cur.execute("PRAGMA cache_size=-64000")
             except Exception:  # noqa: BLE001
                 pass
             finally:
                 cur.close()
 
         return eng
-    return create_engine(eff_url, pool_pre_ping=True, pool_size=20, max_overflow=40, future=True)
+    return create_engine(
+        eff_url,
+        pool_pre_ping=True,
+        pool_size=max(5, int(settings.db_pool_size or 40)),
+        max_overflow=max(10, int(settings.db_max_overflow or 80)),
+        pool_recycle=max(300, int(settings.db_pool_recycle_sec or 1800)),
+        pool_timeout=15,
+        future=True,
+    )
 
 
 engine = _make_engine(settings.database_url)

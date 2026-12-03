@@ -472,3 +472,134 @@ def test_gcp_service_account_jwt_exchange_single_flight(monkeypatch) -> None:
         with SessionLocal() as db:
             db.query(RelayChannel).filter(RelayChannel.id == cid).delete(synchronize_session=False)
             db.commit()
+
+
+def test_least_inflight_load_aware_routing_and_client_eviction() -> None:
+    from app.engine import adapters
+
+    ch_router.reset_router_state()
+    with SessionLocal() as db:
+        ch_busy = RelayChannel(
+            name="Load-Busy-Node",
+            protocol="openai",
+            auth_type="api_key",
+            base_url="https://api.openai.com/v1",
+            api_key_enc=encrypt_text("sk-busy"),
+            group_slug="load-test-grp",
+            priority=10,
+            weight=100,
+            max_concurrency=20,
+            sticky_ttl_seconds=0,
+            status="ACTIVE",
+        )
+        ch_idle = RelayChannel(
+            name="Load-Idle-Node",
+            protocol="openai",
+            auth_type="api_key",
+            base_url="https://api.openai.com/v1",
+            api_key_enc=encrypt_text("sk-idle"),
+            group_slug="load-test-grp",
+            priority=10,
+            weight=100,
+            max_concurrency=20,
+            sticky_ttl_seconds=0,
+            status="ACTIVE",
+        )
+        db.add_all([ch_busy, ch_idle])
+        db.commit()
+        busy_id, idle_id = ch_busy.id, ch_idle.id
+
+        try:
+            # Occupy 19/20 slots on ch_busy; ch_idle remains at 0/20
+            for idx in range(19):
+                assert state_store.acquire_slot(f"ch:{busy_id}", f"inflight-{idx}", 20, lease_seconds=60)
+
+            idle_picks = 0
+            for idx in range(40):
+                picked = ch_router.select_channel_with_slot(
+                    db,
+                    protocol="openai",
+                    model="gpt-4o",
+                    api_key_id=1,
+                    group_slug="load-test-grp",
+                    session_fp=f"new-sess-{idx}",
+                    req_id=f"pick-{idx}",
+                )
+                assert picked is not None
+                if picked[0].id == idle_id:
+                    idle_picks += 1
+                ch_router.release_channel_slot(picked[0].id, picked[1])
+
+            # Idle node (weight 1.0x) must receive the clear majority over 95%-loaded node (weight ~0.28x)
+            assert idle_picks >= 24
+
+            # Verify HTTP client cache eviction on channel deletion/proxy rotation
+            _ = adapters.get_upstream_client(idle_id, "http://proxy1.example.invalid:8080")
+            assert any(k[0] == idle_id for k in adapters._CLIENTS)
+            adapters.evict_upstream_client(idle_id)
+            assert not any(k[0] == idle_id for k in adapters._CLIENTS)
+        finally:
+            db.query(RelayChannel).filter(RelayChannel.id.in_([busy_id, idle_id])).delete(synchronize_session=False)
+            db.commit()
+
+
+def test_wise_reference_triggers_ops_alert_and_admin_console_renders(monkeypatch) -> None:
+    from app import billing_routes
+    from app.crypto import hash_password
+    from app.models import RelayUser
+
+    alerts_fired: list[str] = []
+
+    def _capture_alert(title: str, body: str, **kw):
+        alerts_fired.append(f"{title}:{body}")
+        return {"sent": True}
+
+    monkeypatch.setattr(billing_routes, "send_ops_alert", _capture_alert)
+
+    with TestClient(app) as client:
+        admin_hdrs = _admin_headers()
+        # Verify decluttered admin HTML renders cleanly with intake drawer and billing review sections
+        admin_page = client.get("/admin")
+        assert admin_page.status_code == 200
+        html = admin_page.text
+        assert 'id="channel-intake-drawer"' in html
+        assert 'id="badge-tab-billing"' in html
+        assert 'id="wise-order-review"' in html
+
+        # Enable Wise link via admin API, create Wise order, submit reference -> verify ops alert fires
+        client.post(
+            "/api/v1/admin/relay/payment-settings/wise",
+            headers=admin_hdrs,
+            json={"link": "https://wise.com/pay/business/moliplytest", "fixed_amount_usd": ""},
+        )
+        try:
+            email = "wise-buyer@example.com"
+            with SessionLocal() as db:
+                if not db.query(RelayUser).filter_by(email=email).first():
+                    db.add(RelayUser(email=email, password_hash=hash_password("pass123456"), status="ACTIVE"))
+                    db.commit()
+            utok, _ = create_jwt(email, role="user", ttl_seconds=3600)
+            uhdrs = {"Authorization": f"Bearer {utok}"}
+
+            created = client.post(
+                "/api/v1/billing/orders",
+                headers=uhdrs,
+                json={"amount_usd": 25.0, "payment_method": "wise"},
+            )
+            assert created.status_code == 201, created.text
+            order_no = created.json()["order_no"]
+            assert "wise.com/pay/business/moliplytest?amount=25.00" in created.json()["checkout_url"]
+
+            submitted = client.post(
+                f"/api/v1/billing/orders/{order_no}/wise-reference",
+                headers=uhdrs,
+                json={"reference": "P9988776655"},
+            )
+            assert submitted.status_code == 200, submitted.text
+            assert any("Wise 充值待核销提醒" in a and "P9988776655" in a for a in alerts_fired)
+        finally:
+            client.post(
+                "/api/v1/admin/relay/payment-settings/wise",
+                headers=admin_hdrs,
+                json={"link": "", "fixed_amount_usd": ""},
+            )

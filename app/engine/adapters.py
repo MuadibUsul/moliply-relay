@@ -55,6 +55,7 @@ _STRIPPED_UPSTREAM_HEADERS = frozenset(
 )
 
 _CLIENTS: dict[tuple[int, str, bool], httpx.AsyncClient] = {}
+_MAX_CACHED_CLIENTS = 512
 _DEFAULT_OUTPUT_TOKENS = 1024
 _MAX_TOTAL_OUTPUT_TOKENS = 2**31 - 1
 _CHATGPT_SUBSCRIPTION_UNSUPPORTED_FIELDS = frozenset({
@@ -391,20 +392,33 @@ def prepare_chatgpt_subscription_request(
 def get_upstream_client(
     channel_id: int, proxy_url: str | None, *, trust_env: bool = True,
 ) -> httpx.AsyncClient:
-    """Reuse a persistent AsyncClient for the channel's transport."""
+    """Reuse a persistent AsyncClient for the channel's transport with LRU cap."""
     key = (channel_id, proxy_url or "", trust_env)
     client = _CLIENTS.get(key)
-    if client is None or client.is_closed:
-        client = httpx.AsyncClient(
-            proxy=proxy_url or None,
-            cookies=CookieJar(policy=DefaultCookiePolicy(allowed_domains=())),
-            timeout=httpx.Timeout(connect=15.0, read=300.0, write=60.0, pool=15.0),
-            limits=httpx.Limits(max_connections=150, max_keepalive_connections=40),
-            follow_redirects=False,
-            trust_env=trust_env,
-        )
-        _CLIENTS[key] = client
+    if client is not None and not client.is_closed:
+        # Refresh insertion order for LRU eviction
+        _CLIENTS[key] = _CLIENTS.pop(key)
+        return client
+    if len(_CLIENTS) >= _MAX_CACHED_CLIENTS:
+        oldest_key = next(iter(_CLIENTS))
+        _CLIENTS.pop(oldest_key, None)
+    client = httpx.AsyncClient(
+        proxy=proxy_url or None,
+        cookies=CookieJar(policy=DefaultCookiePolicy(allowed_domains=())),
+        timeout=httpx.Timeout(connect=15.0, read=300.0, write=60.0, pool=15.0),
+        limits=httpx.Limits(max_connections=150, max_keepalive_connections=40),
+        follow_redirects=False,
+        trust_env=trust_env,
+    )
+    _CLIENTS[key] = client
     return client
+
+
+def evict_upstream_client(channel_id: int) -> None:
+    """Drop cached HTTP clients for a channel after proxy/URL rotation or deletion."""
+    stale_keys = [k for k in _CLIENTS if k[0] == channel_id]
+    for k in stale_keys:
+        _CLIENTS.pop(k, None)
 
 
 async def close_all_clients() -> None:

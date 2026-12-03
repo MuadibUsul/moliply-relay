@@ -42,6 +42,23 @@
     }
     .tab-btn:hover { color: var(--ink); background: rgba(255,255,255,0.05); }
     .tab-btn.active { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+    .tab-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 17px; height: 17px; padding: 0 5px; margin-left: 4px; border-radius: 999px; font-family: var(--mono); font-size: 10.5px; font-weight: 700; background: var(--warn); color: #041421; vertical-align: middle; }
+    .tab-btn.active .tab-badge { background: #041421; color: var(--accent); }
+    .seg-bar { display: inline-flex; gap: 4px; padding: 4px; border-radius: 12px; background: var(--panel-2); border: 1px solid var(--line); flex-wrap: wrap; }
+    .seg-btn { padding: 6px 13px; border-radius: 8px; border: 0; background: transparent; color: var(--ink-2); font-size: 12px; font-weight: 500; cursor: pointer; }
+    .seg-btn.active { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+    .pool-stat-strip { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; padding: 12px 16px; border-radius: 16px; background: var(--panel); border: 1px solid var(--line); }
+    .pool-pills { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; font-size: 12px; }
+    .pool-pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 11px; border-radius: 999px; background: var(--panel-2); border: 1px solid var(--line); font-family: var(--mono); font-size: 11.5px; }
+    .adv-box { margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: rgba(13,39,59,0.55); border: 1px dashed var(--line); }
+    .adv-box > summary { cursor: pointer; font-size: 12px; font-weight: 600; color: var(--accent); user-select: none; }
+    .meter-track { width: 88px; height: 5px; border-radius: 999px; background: rgba(255,255,255,0.09); overflow: hidden; margin-top: 3px; }
+    .meter-fill { height: 100%; border-radius: 999px; background: var(--good); }
+    .action-menu { position: relative; display: inline-block; }
+    .action-menu > summary { list-style: none; }
+    .action-menu > summary::-webkit-details-marker { display: none; }
+    .action-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 50; min-width: 170px; padding: 6px; border-radius: 12px; background: var(--panel-2); border: 1px solid var(--line); box-shadow: 0 14px 32px rgba(0,0,0,0.5); display: grid; gap: 4px; }
+    .action-pop .btn { justify-content: flex-start; border-radius: 8px; border-color: transparent; width: 100%; }
     .btn {
       display: inline-flex; align-items: center; justify-content: center; gap: 6px;
       padding: 7px 13px; border-radius: 999px; border: 1px solid var(--line);
@@ -182,13 +199,13 @@
       <span class="domain-pill">MOSIKEN LLC · 网关控制面</span>
     </div>
     <nav class="tabs" id="nav-tabs" aria-label="管理导航">
-      <button class="tab-btn active" data-tab="overview" aria-current="page" onclick="setTab('overview')">运营总览</button>
-      <button class="tab-btn" data-tab="channels" onclick="setTab('channels')">上游渠道池</button>
-      <button class="tab-btn" data-tab="billing" onclick="setTab('billing')">订单 &amp; 卡密营销</button>
+      <button class="tab-btn active" data-tab="overview" aria-current="page" onclick="setTab('overview')">总览</button>
+      <button class="tab-btn" data-tab="channels" onclick="setTab('channels')">渠道池<span id="badge-tab-channels" class="tab-badge hidden"></span></button>
+      <button class="tab-btn" data-tab="billing" onclick="setTab('billing')">收款 &amp; 卡密<span id="badge-tab-billing" class="tab-badge hidden"></span></button>
       <button class="tab-btn" data-tab="users" onclick="setTab('users')">客户 &amp; 分组</button>
-      <button class="tab-btn" data-tab="keys" onclick="setTab('keys')">密钥风控 &amp; 对账</button>
+      <button class="tab-btn" data-tab="keys" onclick="setTab('keys')">密钥 &amp; 对账</button>
       <button class="tab-btn" data-tab="prices" onclick="setTab('prices')">模型定价</button>
-      <button class="tab-btn" data-tab="diag" onclick="setTab('diag')">上线自检</button>
+      <button class="tab-btn" data-tab="diag" onclick="setTab('diag')">系统设置</button>
     </nav>
     <div style="display:flex;align-items:center;gap:8px">
       <a class="btn" href="/" target="_blank">前台门户 ↗</a>
@@ -367,293 +384,371 @@
       </details>
     </section>
 
-    <!-- TAB 2: UPSTREAM CHANNELS -->
+    <!-- TAB 2: UPSTREAM CHANNELS (TABLE-FIRST, PROGRESSIVE INTAKE DRAWER) -->
     <section id="pane-channels" class="hidden">
-      <section class="card ops-card subscription-pool" aria-labelledby="subscription-pool-title">
-        <div class="ops-section-head">
-          <div>
-            <h2 id="subscription-pool-title" tabindex="-1">订阅号池</h2>
-            <p class="ops-muted">通过厂商登录授权接入订阅用量。新账号绑定后先暂停，可在渠道列表启用。</p>
-          </div>
-          <button class="btn hidden" type="button" id="subscription-view" onclick="viewSubscriptionPool()">查看订阅渠道</button>
+      <div class="pool-stat-strip">
+        <div class="pool-pills" id="pool-health-strip">
+          <span class="pool-pill">正在加载渠道池实时水位…</span>
         </div>
-        <dl class="subscription-providers">
-          <div>
-            <dt>ChatGPT Plus / Pro</dt><dd id="subscription-openai">正在读取配置</dd>
-            <button class="btn btn-primary" type="button" id="subscription-start" onclick="startSubscriptionAuthorization('openai')" disabled>使用 ChatGPT 登录并授权</button>
-          </div>
-          <div>
-            <dt>Claude Pro / Max</dt><dd id="subscription-anthropic">正在读取配置</dd>
-            <button class="btn" type="button" id="subscription-start-anthropic" onclick="startSubscriptionAuthorization('anthropic')" disabled>获取 Claude 授权码</button>
-          </div>
-          <div>
-            <dt>Gemini Google AI Pro / Ultra</dt><dd id="subscription-gemini">正在读取配置</dd>
-            <button class="btn" type="button" id="subscription-start-gemini" onclick="startSubscriptionAuthorization('gemini')" disabled>获取 Google 授权码</button>
-          </div>
-        </dl>
-        <form id="subscription-manual-form" class="hidden" autocomplete="off" onsubmit="completeManualSubscription(event)">
-          <p class="ops-muted" id="subscription-manual-hint"></p>
-          <input class="field" id="subscription-manual-code" autocomplete="off" spellcheck="false" required>
-          <input type="hidden" id="subscription-manual-state">
-          <div class="official-pool-actions">
-            <a class="btn hidden" id="subscription-manual-link" target="_blank" rel="noopener noreferrer">打开授权页面</a>
-            <button class="btn btn-primary" type="submit" id="subscription-manual-submit">提交授权码</button>
-            <button class="btn" type="button" onclick="cancelManualSubscription()">取消</button>
-          </div>
-        </form>
-        <div class="official-pool-actions">
-          <button class="btn hidden" type="button" id="subscription-retry" onclick="loadSubscriptionProviders()">刷新接入状态</button>
-          <p id="subscription-result" role="status"></p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn" type="button" onclick="runPatrolNow()">⚡ 全池主动巡检</button>
+          <button class="btn btn-primary" type="button" id="btn-toggle-intake" onclick="toggleChannelIntake()">+ 接入新渠道 / 批量建池</button>
         </div>
-        <details id="subscription-setup" class="ops-details hidden">
-          <summary>查看 OAuth 回调地址</summary>
-          <code id="subscription-callback-url"></code>
-        </details>
-        <details id="subscription-import" class="ops-details">
-          <summary>批量导入 refresh token（已有登录态时免逐个授权）</summary>
-          <form onsubmit="importSubscriptionBatch(event)" autocomplete="off">
-            <div class="official-pool-grid">
+      </div>
+
+      <div id="channel-intake-drawer" class="card hidden" style="margin-bottom:16px">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px;padding-bottom:12px;border-bottom:1px solid var(--line)">
+          <div class="seg-bar" role="tablist" aria-label="渠道接入方式">
+            <button type="button" class="seg-btn active" id="seg-intake-official" onclick="setChannelIntakeTab('official')">1. 官方 API 验活建池（推荐）</button>
+            <button type="button" class="seg-btn" id="seg-intake-custom" onclick="setChannelIntakeTab('custom')">2. 自定义 / 多代理批量建池</button>
+            <button type="button" class="seg-btn" id="seg-intake-subscription" onclick="setChannelIntakeTab('subscription')">3. 订阅账号授权池</button>
+          </div>
+          <button type="button" class="btn" onclick="toggleChannelIntake(false)">收起面板 ×</button>
+        </div>
+
+        <section id="intake-pane-official" class="official-pool" style="margin-bottom:0" aria-labelledby="ch-official-title">
+          <div class="ops-section-head">
+            <div>
+              <h2 id="ch-official-title" tabindex="-1">官方 API 号池（自动探活模型列表）</h2>
+              <p class="ops-muted">一次粘贴 1~25 条官方商业 Key，自动验证有效性、拉取可用模型并加密归入指定分组。</p>
+            </div>
+          </div>
+          <form id="ch-official-form" onsubmit="importOfficialPool(event)" autocomplete="off">
+            <fieldset class="official-pool-fields" id="ch-official-fields">
+              <div class="official-pool-grid">
+                <div>
+                  <label class="lbl" for="ch-official-provider">厂商</label>
+                  <select class="field" id="ch-official-provider" required>
+                    <option value="">选择厂商</option>
+                    <option value="anthropic">Anthropic · Claude</option>
+                    <option value="openai">OpenAI</option>
+                    <option value="gemini">Google · Gemini</option>
+                  </select>
+                  <label class="lbl" for="ch-official-group">使用分组</label>
+                  <select class="field" id="ch-official-group" required>
+                    <option value="">正在加载分组…</option>
+                  </select>
+                  <label class="lbl" for="ch-official-budget">单号日预算封顶（USD，0 为不限）</label>
+                  <input class="field" id="ch-official-budget" type="number" min="0" max="100000" step="0.000001" inputmode="decimal" value="0" />
+                </div>
+                <div>
+                  <label class="lbl" for="ch-official-keys">官方 API Key（每行 1 条）</label>
+                  <textarea class="field" id="ch-official-keys" rows="5" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="ch-official-help" placeholder="每行粘贴一条 API Key，单次最多 25 条" required></textarea>
+                  <p class="ops-muted" id="ch-official-help">验证仅调用厂商只读模型列表接口，零 Token 消耗。</p>
+                </div>
+              </div>
+              <div class="official-pool-actions">
+                <button class="btn btn-primary" id="ch-official-submit" type="submit">验证并加密入池</button>
+                <label for="ch-official-activate"><input type="checkbox" id="ch-official-activate" checked /> 导入后立即启用接单</label>
+              </div>
+            </fieldset>
+            <div class="official-pool-actions">
+              <p id="ch-official-status" role="status"></p>
+              <button class="btn hidden" id="ch-official-view" type="button">筛选查看该批次</button>
+            </div>
+            <ul class="official-pool-errors hidden" id="ch-official-errors" aria-label="验证失败明细"></ul>
+          </form>
+        </section>
+
+        <section id="intake-pane-custom" class="hidden">
+          <form onsubmit="createChannel(event)">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px">
               <div>
-                <label class="lbl" for="subscription-import-provider">厂商</label>
-                <select class="field" id="subscription-import-provider">
-                  <option value="openai">ChatGPT</option>
-                  <option value="anthropic">Claude</option>
-                  <option value="gemini">Gemini</option>
+                <h2 style="font-size:16px;margin:0" id="ch-form-title">新增自定义通道 / 批量代理池</h2>
+                <p class="ops-muted">支持 OpenRouter、DeepSeek、阿里百炼、Google Cloud 服务账号及最多 500 条密钥 + 代理池轮询绑定。</p>
+              </div>
+              <div class="seg-bar">
+                <button type="button" class="seg-btn active" id="btn-mode-single" onclick="setChCreateMode('single')">单条接入</button>
+                <button type="button" class="seg-btn" id="btn-mode-batch" onclick="setChCreateMode('batch')">批量建池 (≤500)</button>
+              </div>
+            </div>
+            <div class="tpl-pills">
+              <button type="button" class="tpl-pill" onclick="applyChTpl('Anthropic-Official','anthropic','https://api.anthropic.com')">Anthropic</button>
+              <button type="button" class="tpl-pill" onclick="applyChTpl('OpenAI-Official','openai','https://api.openai.com/v1')">OpenAI</button>
+              <button type="button" class="tpl-pill" onclick="applyChTpl('Gemini-Official','gemini','https://generativelanguage.googleapis.com')">Gemini</button>
+              <button type="button" class="tpl-pill" onclick="applyChTpl('DeepSeek-Official','openai','https://api.deepseek.com','/v1/chat/completions')">DeepSeek</button>
+              <button type="button" class="tpl-pill" onclick="applyChTpl('xAI-Grok','openai','https://api.x.ai/v1')">xAI Grok</button>
+              <button type="button" class="tpl-pill" onclick="applyChTpl('OpenRouter-OpenAI','openai','https://openrouter.ai/api/v1','/v1/chat/completions, /v1/responses',50)">OpenRouter · OpenAI</button>
+              <button type="button" class="tpl-pill" onclick="applyChTpl('OpenRouter-Messages','anthropic','https://openrouter.ai/api/v1','/v1/messages',50)">OpenRouter · Claude</button>
+              <button type="button" class="tpl-pill" onclick="applyChTpl('Moonshot-Kimi','openai','https://api.moonshot.cn/v1')">Moonshot</button>
+              <button type="button" class="tpl-pill" onclick="applyChTpl('DashScope-Qwen','openai','https://dashscope.aliyuncs.com/compatible-mode/v1','/v1/chat/completions',10,false)">阿里百炼</button>
+              <button type="button" class="tpl-pill" onclick="applyChTpl('Zhipu-GLM','openai','https://open.bigmodel.cn/api/paas/v4')">智谱 GLM</button>
+            </div>
+
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px">
+              <div>
+                <label class="lbl" id="lbl-ch-name">渠道名称</label>
+                <input class="field" id="ch-name" placeholder="如 Anthropic-Official-Primary" minlength="2" maxlength="96" required />
+              </div>
+              <div>
+                <label class="lbl">协议</label>
+                <select class="field" id="ch-proto" onchange="syncDefaultBase()">
+                  <option value="anthropic">Anthropic (/v1/messages)</option>
+                  <option value="openai">OpenAI (/v1/chat &amp; responses)</option>
+                  <option value="gemini">Gemini (/v1beta)</option>
                 </select>
               </div>
               <div>
-                <label class="lbl" for="subscription-import-lines">refresh token（每行一个）</label>
-                <textarea class="field" id="subscription-import-lines" rows="5" spellcheck="false"
-                  placeholder="Gemini 可写成 &lt;refresh_token&gt;|&lt;项目ID&gt; 跳过项目发现"></textarea>
+                <label class="lbl">鉴权模式</label>
+                <select class="field" id="ch-auth">
+                  <option value="api_key">商业 API Key</option>
+                  <option value="gcp_service_account">Google Cloud 服务账号 (JSON)</option>
+                  <option value="oauth_token">标准 OAuth2 令牌</option>
+                  <option value="cce_pool">CCE 本地通道</option>
+                </select>
+              </div>
+              <div>
+                <label class="lbl">所属分组</label>
+                <input class="field" id="ch-group" value="default" maxlength="48" />
               </div>
             </div>
-            <div class="official-pool-actions">
-              <button class="btn btn-primary" type="submit" id="subscription-import-submit">开始导入</button>
-              <p id="subscription-import-result" role="status"></p>
+
+            <div style="display:grid;grid-template-columns:2fr 1fr;gap:10px">
+              <div>
+                <label class="lbl">上游 Base URL</label>
+                <input class="field" id="ch-base" type="url" value="https://api.anthropic.com" maxlength="256" required />
+              </div>
+              <div>
+                <label class="lbl">号池批次标签（选填，便于按批管理）</label>
+                <input class="field" id="ch-pool-tag" placeholder="如 deepseek-pool" maxlength="64" />
+              </div>
+            </div>
+
+            <div id="box-single-secret">
+              <label class="lbl">API Key / 服务账号单行 JSON / Access Token</label>
+              <input class="field" id="ch-key" type="password" autocomplete="off" placeholder="AES-256-GCM 加密保存，页面不回显" />
+            </div>
+            <div id="box-batch-secrets" class="hidden">
+              <div style="display:grid;grid-template-columns:1.4fr 1fr;gap:10px">
+                <div>
+                  <label class="lbl" for="ch-batch-keys">批量凭证（每行 1 条，可选 <code>名称|sk-...</code>，自动去重）</label>
+                  <textarea class="field" id="ch-batch-keys" rows="4" spellcheck="false" autocomplete="off" style="font-family:var(--mono);font-size:11.5px" placeholder="sk-ant-api03-xxxx...&#10;备用2号|sk-ant-api03-yyyy..."></textarea>
+                </div>
+                <div>
+                  <label class="lbl">出口代理池（选填，每行 1 个 socks5/http，自动轮询绑定）</label>
+                  <textarea class="field" id="ch-batch-proxies" rows="4" spellcheck="false" autocomplete="off" style="font-family:var(--mono);font-size:11.5px" placeholder="socks5://user:pass@proxy.example:1080&#10;http://user:pass@proxy.example:8080"></textarea>
+                </div>
+              </div>
+            </div>
+
+            <details class="adv-box">
+              <summary>展开高级路由、并发限额、代理与预算封顶策略（默认已配最优值）</summary>
+              <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;margin-top:8px">
+                <div><label class="lbl">优先级 (小优先)</label><input class="field" id="ch-prio" type="number" value="10" min="1" max="100" /></div>
+                <div><label class="lbl">单号最大并发</label><input class="field" id="ch-conc" type="number" value="20" min="1" max="500" /></div>
+                <div><label class="lbl">单号日预算封顶 ($)</label><input class="field" id="ch-budget-daily" type="number" step="0.000001" min="0" max="100000" value="0" /></div>
+                <div><label class="lbl">单号总预算封顶 ($)</label><input class="field" id="ch-budget-total" type="number" step="0.000001" min="0" max="1000000" value="0" /></div>
+                <div><label class="lbl">首字超时(s)</label><input class="field" id="ch-ttft-to" type="number" value="15" min="1" max="120" /></div>
+                <div><label class="lbl">成本倍率</label><input class="field" id="ch-mult" type="number" step="0.0001" value="1.0" min="0" max="10" /></div>
+              </div>
+              <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px">
+                <div id="box-single-proxy"><label class="lbl">单条独立代理 Proxy</label><input class="field" id="ch-proxy" type="password" autocomplete="off" placeholder="选填 socks5/http" /></div>
+                <div><label class="lbl" for="ch-allowed-groups">额外可访问分组（逗号分隔）</label><input class="field" id="ch-allowed-groups" placeholder="留空时仅所属分组可用" /></div>
+                <div><label class="lbl">支持模型列表（* 为全部）</label><input class="field" id="ch-models" value="*" placeholder="如 claude-*, gpt-*" /></div>
+                <div><label class="lbl" for="ch-paths">支持请求路径（逗号分隔）</label><input class="field" id="ch-paths" placeholder="留空表示该协议全部路径" /></div>
+              </div>
+              <label class="lbl">模型名映射 Model Map（选填，每行 外部模型=上游真实模型）</label>
+              <textarea class="field" id="ch-map" rows="2" placeholder="如 claude-sonnet-5-5=claude-sonnet-4-20250514"></textarea>
+              <label class="lbl"><input id="ch-patrol" type="checkbox" checked /> 启用后台定时健康巡检</label>
+            </details>
+
+            <div style="display:flex;justify-content:flex-end;margin-top:12px">
+              <button class="btn btn-primary" id="btn-ch-submit" type="submit" style="min-width:220px;padding:9px 20px">保存并激活上游渠道</button>
             </div>
           </form>
-        </details>
-      </section>
-      <section class="card official-pool" aria-labelledby="ch-official-title">
-        <div class="ops-section-head">
-          <div>
-            <h2 id="ch-official-title" tabindex="-1">官方 API 号池</h2>
-            <p class="ops-muted">一次导入一家厂商的 API Key。通过验证的密钥会加密存入同一分组。</p>
-          </div>
-          <button class="btn" type="button" onclick="openOpsArea('channels', 'ch-name')">自定义渠道</button>
-        </div>
-        <form id="ch-official-form" onsubmit="importOfficialPool(event)" autocomplete="off">
-          <fieldset class="official-pool-fields" id="ch-official-fields">
-            <div class="official-pool-grid">
-              <div>
-                <label class="lbl" for="ch-official-provider">厂商</label>
-                <select class="field" id="ch-official-provider" required>
-                  <option value="">选择厂商</option>
-                  <option value="anthropic">Anthropic · Claude</option>
-                  <option value="openai">OpenAI</option>
-                  <option value="gemini">Google · Gemini</option>
-                </select>
-                <label class="lbl" for="ch-official-group">使用分组</label>
-                <select class="field" id="ch-official-group" required>
-                  <option value="">正在加载分组…</option>
-                </select>
-                <label class="lbl" for="ch-official-budget">每条渠道日预算（USD，0 为不限）</label>
-                <input class="field" id="ch-official-budget" type="number" min="0" max="100000" step="0.000001" inputmode="decimal" value="0" />
-              </div>
-              <div>
-                <label class="lbl" for="ch-official-keys">官方 API Key</label>
-                <textarea class="field" id="ch-official-keys" rows="6" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="ch-official-help" placeholder="每行粘贴一条 API Key，单次最多 25 条" required></textarea>
-                <p class="ops-muted" id="ch-official-help">验证只读取厂商的模型列表。启用后，分组请求会消耗官方 API 额度。</p>
-              </div>
+        </section>
+
+        <section id="intake-pane-subscription" class="subscription-pool hidden" aria-labelledby="subscription-pool-title">
+          <div class="ops-section-head">
+            <div>
+              <h2 id="subscription-pool-title" tabindex="-1">订阅账号授权池</h2>
+              <p class="ops-muted">通过厂商登录授权接入自有订阅用量。新账号绑定后默认暂停，核对无误后在下方渠道列表启用。</p>
             </div>
+            <button class="btn hidden" type="button" id="subscription-view" onclick="viewSubscriptionPool()">查看订阅渠道</button>
+          </div>
+          <dl class="subscription-providers">
+            <div>
+              <dt>ChatGPT Plus / Pro</dt><dd id="subscription-openai">正在读取配置</dd>
+              <button class="btn btn-primary" type="button" id="subscription-start" onclick="startSubscriptionAuthorization('openai')" disabled>使用 ChatGPT 登录并授权</button>
+            </div>
+            <div>
+              <dt>Claude Pro / Max</dt><dd id="subscription-anthropic">正在读取配置</dd>
+              <button class="btn" type="button" id="subscription-start-anthropic" onclick="startSubscriptionAuthorization('anthropic')" disabled>获取 Claude 授权码</button>
+            </div>
+            <div>
+              <dt>Gemini Google AI Pro / Ultra</dt><dd id="subscription-gemini">正在读取配置</dd>
+              <button class="btn" type="button" id="subscription-start-gemini" onclick="startSubscriptionAuthorization('gemini')" disabled>获取 Google 授权码</button>
+            </div>
+          </dl>
+          <form id="subscription-manual-form" class="hidden" autocomplete="off" onsubmit="completeManualSubscription(event)">
+            <p class="ops-muted" id="subscription-manual-hint"></p>
+            <input class="field" id="subscription-manual-code" autocomplete="off" spellcheck="false" required>
+            <input type="hidden" id="subscription-manual-state">
             <div class="official-pool-actions">
-              <button class="btn btn-primary" id="ch-official-submit" type="submit">验证并导入</button>
-              <label for="ch-official-activate"><input type="checkbox" id="ch-official-activate" /> 导入后直接启用</label>
+              <a class="btn hidden" id="subscription-manual-link" target="_blank" rel="noopener noreferrer">打开授权页面</a>
+              <button class="btn btn-primary" type="submit" id="subscription-manual-submit">提交授权码</button>
+              <button class="btn" type="button" onclick="cancelManualSubscription()">取消</button>
             </div>
-          </fieldset>
+          </form>
           <div class="official-pool-actions">
-            <p id="ch-official-status" role="status"></p>
-            <button class="btn hidden" id="ch-official-view" type="button">查看号池</button>
+            <button class="btn hidden" type="button" id="subscription-retry" onclick="loadSubscriptionProviders()">刷新接入状态</button>
+            <p id="subscription-result" role="status"></p>
           </div>
-          <ul class="official-pool-errors hidden" id="ch-official-errors" aria-label="验证失败明细"></ul>
-        </form>
-      </section>
-      <div class="grid-2">
-        <form class="card" onsubmit="createChannel(event)">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px">
-            <h2 style="font-size:15px;margin:0" id="ch-form-title">新增上游通道</h2>
-            <div style="display:flex;gap:4px">
-              <button type="button" class="btn btn-primary" id="btn-mode-single" style="padding:3px 10px;font-size:11.5px" onclick="setChCreateMode('single')">单条接入</button>
-              <button type="button" class="btn" id="btn-mode-batch" style="padding:3px 10px;font-size:11.5px" onclick="setChCreateMode('batch')">批量建池导入</button>
-            </div>
-          </div>
-          <p style="font-size:11.5px;color:var(--ink-3);margin-bottom:8px">点击下方快捷模板可一键填入各大厂商标准地址：</p>
-          <div class="tpl-pills">
-            <button type="button" class="tpl-pill" onclick="applyChTpl('Anthropic-Official','anthropic','https://api.anthropic.com')">Anthropic 官方</button>
-            <button type="button" class="tpl-pill" onclick="applyChTpl('OpenAI-Official','openai','https://api.openai.com/v1')">OpenAI 官方</button>
-            <button type="button" class="tpl-pill" onclick="applyChTpl('Gemini-Official','gemini','https://generativelanguage.googleapis.com')">Gemini 官方</button>
-            <button type="button" class="tpl-pill" onclick="applyChTpl('DeepSeek-Official','openai','https://api.deepseek.com','/v1/chat/completions')">DeepSeek</button>
-            <button type="button" class="tpl-pill" onclick="applyChTpl('xAI-Grok','openai','https://api.x.ai/v1')">xAI Grok</button>
-            <button type="button" class="tpl-pill" onclick="applyChTpl('OpenRouter-OpenAI','openai','https://openrouter.ai/api/v1','/v1/chat/completions, /v1/responses',50)">OpenRouter · OpenAI</button>
-            <button type="button" class="tpl-pill" onclick="applyChTpl('OpenRouter-Messages','anthropic','https://openrouter.ai/api/v1','/v1/messages',50)">OpenRouter · Claude Messages</button>
-            <button type="button" class="tpl-pill" onclick="applyChTpl('Moonshot-Kimi','openai','https://api.moonshot.cn/v1')">Moonshot</button>
-            <button type="button" class="tpl-pill" onclick="applyChTpl('DashScope-Qwen','openai','https://dashscope.aliyuncs.com/compatible-mode/v1','/v1/chat/completions',10,false)">阿里百炼 · 北京</button>
-            <button type="button" class="tpl-pill" onclick="applyChTpl('Zhipu-GLM','openai','https://open.bigmodel.cn/api/paas/v4')">智谱 GLM</button>
-          </div>
-          <div style="display:grid;grid-template-columns:2fr 1fr;gap:8px">
-            <div>
-              <label class="lbl" id="lbl-ch-name">渠道名称</label>
-              <input class="field" id="ch-name" placeholder="如 Anthropic-Official-Primary" minlength="2" maxlength="96" required />
-            </div>
-            <div>
-              <label class="lbl">号池批次标签</label>
-              <input class="field" id="ch-pool-tag" placeholder="如 anthropic-pool" maxlength="64" />
-            </div>
-          </div>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
-            <div>
-              <label class="lbl">协议</label>
-              <select class="field" id="ch-proto" onchange="syncDefaultBase()">
-                <option value="anthropic">Anthropic (/v1/messages)</option>
-                <option value="openai">OpenAI (/v1/chat &amp; responses)</option>
-                <option value="gemini">Gemini (/v1beta)</option>
-              </select>
-            </div>
-            <div>
-              <label class="lbl">鉴权模式</label>
-              <select class="field" id="ch-auth">
-                <option value="api_key">商业 API Key</option>
-                <option value="gcp_service_account">Google Cloud 服务账号 (JSON)</option>
-                <option value="oauth_token">标准 OAuth2 令牌</option>
-                <option value="cce_pool">CCE 本地通道</option>
-              </select>
-            </div>
-          </div>
-          <label class="lbl">上游 Base URL</label>
-          <input class="field" id="ch-base" type="url" value="https://api.anthropic.com" maxlength="256" required />
+          <details id="subscription-setup" class="ops-details hidden">
+            <summary>查看 OAuth 回调地址</summary>
+            <code id="subscription-callback-url"></code>
+          </details>
+          <details id="subscription-import" class="ops-details">
+            <summary>批量导入 refresh token（已有登录态时免逐个授权）</summary>
+            <form onsubmit="importSubscriptionBatch(event)" autocomplete="off">
+              <div class="official-pool-grid">
+                <div>
+                  <label class="lbl" for="subscription-import-provider">厂商</label>
+                  <select class="field" id="subscription-import-provider">
+                    <option value="openai">ChatGPT</option>
+                    <option value="anthropic">Claude</option>
+                    <option value="gemini">Gemini</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="lbl" for="subscription-import-lines">refresh token（每行一个）</label>
+                  <textarea class="field" id="subscription-import-lines" rows="4" spellcheck="false"
+                    placeholder="Gemini 可写成 &lt;refresh_token&gt;|&lt;项目ID&gt; 跳过项目发现"></textarea>
+                </div>
+              </div>
+              <div class="official-pool-actions">
+                <button class="btn btn-primary" type="submit" id="subscription-import-submit">开始导入</button>
+                <p id="subscription-import-result" role="status"></p>
+              </div>
+            </form>
+          </details>
+        </section>
+      </div>
 
-          <div id="box-single-secret">
-            <label class="lbl">API Key / 服务账号 JSON / Access Token</label>
-            <input class="field" id="ch-key" type="password" autocomplete="off" placeholder="加密保存（GCP 模式可直接粘贴单行 JSON）" />
+      <div class="card" style="overflow-x:auto">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px">
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+            <h2 id="ch-pool-title" tabindex="-1" style="font-size:16px;margin:0">已接入上游渠道池</h2>
+            <input class="field" id="ch-search-q" type="search" placeholder="搜索名称 / 批次 / 模型 / URL…" style="width:210px;padding:5px 10px;font-size:12px" oninput="renderChannelsTable()" />
+            <select class="field" id="ch-filter-pool" style="width:auto;padding:5px 9px;font-size:12px" onchange="loadChannelPool(this.value)">
+              <option value="">全部号池批次</option>
+            </select>
+            <select class="field" id="ch-filter-status" style="width:auto;padding:5px 9px;font-size:12px" onchange="renderChannelsTable()">
+              <option value="">全部状态</option>
+              <option value="ACTIVE">仅看 ACTIVE</option>
+              <option value="ABNORMAL">仅看熔断/限额/异常</option>
+              <option value="DISABLED">仅看已暂停</option>
+            </select>
           </div>
-          <div id="box-batch-secrets" class="hidden">
-            <label class="lbl" for="ch-batch-keys">凭证列表（每行 1 条 API Key 或单行 JSON，最多 500 条，可加上 <code>名称|</code>）</label>
-            <textarea class="field" id="ch-batch-keys" rows="5" spellcheck="false" autocomplete="off" style="font-family:var(--mono);font-size:11.5px" placeholder="sk-ant-api03-xxxx...&#10;备用2号|sk-ant-api03-yyyy..."></textarea>
-            <label class="lbl">出口代理池（选填，每行 1 个 socks5/http 代理，自动轮询分配给各渠道）</label>
-            <textarea class="field" id="ch-batch-proxies" rows="2" spellcheck="false" autocomplete="off" style="font-family:var(--mono);font-size:11.5px" placeholder="socks5://user:pass@proxy.example:1080&#10;http://user:pass@proxy.example:8080"></textarea>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+            <span id="ch-sel-count" class="ops-muted" style="font-size:11.5px;margin-right:4px"></span>
+            <button class="btn" type="button" onclick="bulkPoolAction('probe')">⚡ 批量探活</button>
+            <button class="btn btn-good" type="button" onclick="bulkPoolAction('enable')">批量启用</button>
+            <button class="btn" type="button" onclick="bulkPoolAction('disable')">批量暂停</button>
+            <details class="action-menu" id="ch-more-ops">
+              <summary class="btn">更多维护 ▾</summary>
+              <div class="action-pop">
+                <button class="btn" type="button" onclick="document.getElementById('ch-more-ops').open=false;bulkPoolAction('reset_circuit')">解除熔断恢复</button>
+                <button class="btn" type="button" onclick="document.getElementById('ch-more-ops').open=false;bulkPoolAction('reset_daily_usage')">清零当日用量</button>
+                <button class="btn btn-danger" type="button" onclick="document.getElementById('ch-more-ops').open=false;bulkPoolAction('delete_dead')">清理封禁/过期号</button>
+              </div>
+            </details>
           </div>
-
-          <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px">
-            <div><label class="lbl">所属分组</label><input class="field" id="ch-group" value="default" maxlength="48" /></div>
-            <div><label class="lbl">优先级 (小优先)</label><input class="field" id="ch-prio" type="number" value="10" min="1" max="100" /></div>
-            <div><label class="lbl">单号最大并发</label><input class="field" id="ch-conc" type="number" value="20" min="1" max="500" /></div>
-          </div>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
-            <div><label class="lbl">单号总预算封顶 ($，0=不限)</label><input class="field" id="ch-budget-total" type="number" step="0.000001" min="0" max="1000000" value="0" /></div>
-            <div><label class="lbl">单号日预算封顶 ($，0=不限)</label><input class="field" id="ch-budget-daily" type="number" step="0.000001" min="0" max="100000" value="0" /></div>
-          </div>
-          <label class="lbl" for="ch-allowed-groups">额外可访问的分组（逗号分隔）</label>
-          <input class="field" id="ch-allowed-groups" placeholder="留空时仅所属分组可用" />
-          <label class="lbl">支持模型列表（逗号分隔，* 为全部）</label>
-          <input class="field" id="ch-models" value="*" placeholder="如 claude-*, gpt-*" />
-          <label class="lbl" for="ch-paths">支持的请求路径（逗号分隔）</label>
-          <input class="field" id="ch-paths" placeholder="如 /v1/messages，留空表示该协议全部路径" />
-          <label class="lbl">模型名映射 Model Map（选填，每行 外部模型=上游真实模型）</label>
-          <textarea class="field" id="ch-map" rows="2" placeholder="如 claude-sonnet-5-5=claude-sonnet-4-20250514"></textarea>
-          <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px">
-            <div id="box-single-proxy"><label class="lbl">代理 Proxy</label><input class="field" id="ch-proxy" type="password" autocomplete="off" placeholder="选填 socks5/http" /></div>
-            <div><label class="lbl">首字超时(s)</label><input class="field" id="ch-ttft-to" type="number" value="15" min="1" max="120" /></div>
-            <div><label class="lbl">成本倍率</label><input class="field" id="ch-mult" type="number" step="0.0001" value="1.0" min="0" max="10" /></div>
-          </div>
-          <label class="lbl"><input id="ch-patrol" type="checkbox" checked /> 定时巡检模型列表</label>
-          <button class="btn btn-primary" id="btn-ch-submit" type="submit" style="width:100%;margin-top:14px;padding:9px">保存并激活上游渠道</button>
-        </form>
-
-        <div class="card" style="overflow-x:auto">
-          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px">
-            <h2 id="ch-pool-title" tabindex="-1" style="font-size:15px;margin:0">已接入上游渠道池</h2>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
-              <select class="field" id="ch-filter-pool" style="width:auto;padding:4px 8px;font-size:11.5px" onchange="loadChannelPool(this.value)">
-                <option value="">全部号池批次</option>
-              </select>
-              <select class="field" id="ch-filter-status" style="width:auto;padding:4px 8px;font-size:11.5px" onchange="renderChannelsTable()">
-                <option value="">全部状态</option>
-                <option value="ACTIVE">仅看 ACTIVE</option>
-                <option value="ABNORMAL">仅看熔断/限额/异常</option>
-                <option value="DISABLED">仅看已暂停</option>
-              </select>
-              <button class="btn" onclick="bulkPoolAction('probe')">⚡ 批量探活</button>
-              <button class="btn" onclick="bulkPoolAction('enable')">批量启用</button>
-              <button class="btn" onclick="bulkPoolAction('disable')">批量暂停</button>
-              <button class="btn" onclick="bulkPoolAction('reset_circuit')">解除熔断</button>
-              <button class="btn" onclick="bulkPoolAction('reset_daily_usage')">重置当日用量</button>
-              <button class="btn btn-danger" onclick="bulkPoolAction('delete_dead')">清理失效号</button>
-            </div>
-          </div>
-          <table>
-            <thead><tr><th style="width:28px"><input type="checkbox" id="ch-sel-all" aria-label="选择当前显示的所有渠道" onchange="toggleSelectAllCh(this.checked)" /></th><th>ID / 名称 / 批次</th><th>协议 / 分组</th><th>预算消耗 / 实时水位</th><th>优先级 / 并发</th><th>状态</th><th>操作</th></tr></thead>
-            <tbody id="ch-tbody"></tbody>
-          </table>
-          <div id="ch-pager" class="hidden" style="display:flex;gap:8px;align-items:center;justify-content:flex-end;margin-top:10px;font-size:12px">
-            <button class="btn" type="button" id="ch-prev" onclick="goChannelPage(-1)">← 上一页</button>
-            <span id="ch-page-label" class="ops-muted"></span>
-            <button class="btn" type="button" id="ch-next" onclick="goChannelPage(1)">下一页 →</button>
-          </div>
+        </div>
+        <table>
+          <thead><tr><th style="width:28px"><input type="checkbox" id="ch-sel-all" aria-label="选择当前显示的所有渠道" onchange="toggleSelectAllCh(this.checked)" /></th><th>ID / 名称 / 批次</th><th>协议 / 分组</th><th>预算进度 / 实时水位</th><th>优先级 / 并发负载</th><th>状态</th><th>操作</th></tr></thead>
+          <tbody id="ch-tbody"></tbody>
+        </table>
+        <div id="ch-pager" class="hidden" style="display:flex;gap:8px;align-items:center;justify-content:flex-end;margin-top:10px;font-size:12px">
+          <button class="btn" type="button" id="ch-prev" onclick="goChannelPage(-1)">← 上一页</button>
+          <span id="ch-page-label" class="ops-muted"></span>
+          <button class="btn" type="button" id="ch-next" onclick="goChannelPage(1)">下一页 →</button>
         </div>
       </div>
     </section>
 
-    <!-- TAB 3: BILLING ORDERS & REDEEM CODES (GROWTH ENGINE) -->
+    <!-- TAB 3: BILLING ORDERS, WISE CHECKOUT & REDEEM CODES -->
     <section id="pane-billing" class="hidden">
-      <div class="grid-2" style="margin-bottom:18px">
-        <div class="card">
-          <h2 style="font-size:15px;margin-bottom:4px">预付卡密 &amp; 推广活动码生成器</h2>
-          <p style="font-size:12px;color:var(--ink-3);margin-bottom:10px">无需等待第三方支付审批，生成卡密即可在微信/闲鱼/社群售卖或发放拉新体验福利（同一用户限兑 1 次）。</p>
+      <div class="card" style="overflow-x:auto;margin-bottom:18px">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px">
+          <div>
+            <h2 id="orders-title" tabindex="-1" style="font-size:16px">站内充值订单 &amp; Wise 到账核销</h2>
+            <p class="ops-muted">客户提交 Wise 交易编号后会自动触发运维通知；在 Wise 商户后台核实金额无误后点击「核对 Wise 到账」发放额度。</p>
+          </div>
+          <form id="orders-filter" onsubmit="filterBillingOrders(event)" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <input class="field" id="orders-number" type="search" maxlength="64" autocomplete="off" spellcheck="false" placeholder="按订单号搜索…" style="width:190px;padding:6px 10px" />
+            <label style="display:flex;align-items:center;gap:6px;font-size:12px;cursor:pointer">
+              <input id="orders-wise-review" type="checkbox" onchange="filterBillingOrders(event)" /> 仅看待核对 Wise 订单
+            </label>
+            <button class="btn" type="submit">查询</button>
+            <button class="btn" type="button" onclick="loadBillingOrders()">↻ 刷新</button>
+          </form>
+        </div>
+        <table>
+          <thead><tr><th>订单号 / 时间</th><th>客户邮箱</th><th>收款方式 / 凭证</th><th>金额</th><th>状态</th><th>操作</th></tr></thead>
+          <tbody id="orders-tbody"></tbody>
+        </table>
+        <p class="ops-muted" id="orders-status" role="status"></p>
+      </div>
 
-          <div style="padding:11px 12px;border-radius:12px;background:var(--panel-2);margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;gap:8px">
+      <div class="grid-2" style="grid-template-columns:1fr 1fr;margin-bottom:18px">
+        <div class="card">
+          <h2 style="font-size:15px;margin-bottom:4px">收银台与拉新规则配置</h2>
+          <p style="font-size:12px;color:var(--ink-3);margin-bottom:12px">保存后即刻在前台收银台生效，无需重启网关或修改服务器配置。</p>
+
+          <div style="padding:12px 14px;border-radius:12px;background:var(--panel-2);border:1px solid var(--line);margin-bottom:12px">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
+              <span style="font-size:13px;font-weight:600">Wise 美元收款链接</span>
+              <span id="pay-wise-status" class="ops-muted" role="status" style="font-size:11.5px"></span>
+            </div>
+            <div style="font-size:11.5px;color:var(--ink-3);margin-bottom:8px">支持开放金额链接（<code>/pay/business/商户名</code>，自动带入订单金额与备注）或固定金额链接（<code>/pay/r/…</code>）。</div>
+            <label class="lbl" for="pay-wise-link">Wise 收款链接</label>
+            <input class="field" id="pay-wise-link" autocomplete="off" spellcheck="false" style="font-family:var(--mono);margin-bottom:8px"
+              placeholder="https://wise.com/pay/business/… 或 https://wise.com/pay/r/…" />
+            <div style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap">
+              <div style="flex:1;min-width:150px">
+                <label class="lbl" for="pay-wise-amount" style="margin-top:0">固定金额 USD（开放链接留空）</label>
+                <input class="field" id="pay-wise-amount" type="number" min="1" max="5000" step="0.01" placeholder="开放金额无需填写" />
+              </div>
+              <button class="btn btn-primary" type="button" onclick="saveWiseSettings()">保存 Wise 配置</button>
+              <button class="btn" type="button" onclick="clearWiseSettings()">停用隐藏</button>
+            </div>
+          </div>
+
+          <div style="padding:12px 14px;border-radius:12px;background:var(--panel-2);border:1px solid var(--line);margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
             <div>
-              <div style="font-size:12px;font-weight:600">新用户注册自动赠送体验金 ($ USD)</div>
+              <div style="font-size:12.5px;font-weight:600">新用户注册自动赠送体验金 ($ USD)</div>
               <div style="font-size:11px;color:var(--ink-3)">设为 0 关闭；设为如 0.50 则新注册用户自动获赠体验 Key</div>
             </div>
             <div style="display:flex;gap:6px;align-items:center">
-              <input class="field" id="growth-trial-usd" type="number" step="0.1" min="0" style="width:82px" value="0" />
-              <button class="btn btn-primary" onclick="saveTrialSetting()">保存</button>
+              <input class="field" id="growth-trial-usd" type="number" step="0.1" min="0" style="width:88px" value="0" />
+              <button class="btn btn-primary" type="button" onclick="saveTrialSetting()">保存</button>
             </div>
           </div>
 
-        <div class="card">
-          <h2 style="font-size:15px;margin-bottom:4px">收款方式设置</h2>
-          <p style="font-size:12px;color:var(--ink-3);margin-bottom:10px">在此填写后立即生效，无需改服务器配置。留空即在前台隐藏该方式。</p>
-          <div style="padding:11px 12px;border-radius:12px;background:var(--panel-2);margin-bottom:12px">
-            <div style="font-size:12px;font-weight:600;margin-bottom:2px">Wise 收款</div>
-            <div style="font-size:11px;color:var(--ink-3);margin-bottom:8px">粘贴 Wise 收款链接。固定金额链接需同时填写金额；人工核对到账后才入账。</div>
-            <label class="lbl" for="pay-wise-link">Wise 链接</label>
-            <input class="field" id="pay-wise-link" autocomplete="off" spellcheck="false" style="font-family:var(--mono);margin-bottom:8px"
-              placeholder="https://wise.com/pay/business/… 或 https://wise.com/pay/r/…" />
-            <div style="display:flex;gap:8px;align-items:flex-end">
-              <div><label class="lbl" for="pay-wise-amount">固定金额 (USD，开放链接留空)</label>
-                <input class="field" id="pay-wise-amount" type="number" min="1" max="5000" step="0.01" style="width:150px" /></div>
-              <button class="btn btn-primary" onclick="saveWiseSettings()">保存 Wise</button>
-              <button class="btn" onclick="clearWiseSettings()">清空</button>
-            </div>
-            <p id="pay-wise-status" class="ops-muted" role="status" style="margin-top:8px"></p>
-          </div>
           <div style="font-size:11.5px;color:var(--ink-3)" id="pay-other-status">正在读取 Stripe / USDT 状态…</div>
         </div>
+
+        <div class="card">
+          <h2 style="font-size:15px;margin-bottom:4px">预付卡密 &amp; 推广活动码生成器</h2>
+          <p style="font-size:12px;color:var(--ink-3);margin-bottom:10px">生成即用，适合发卡商城自动发货、社群售卖或发放拉新福利（同一账号限兑 1 次）。</p>
           <form onsubmit="generateRedeemCodes(event)">
             <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px">
               <div><label class="lbl">单张面额 ($)</label><input class="field" id="rc-usd" type="number" step="0.5" min="0.1" value="20" required /></div>
               <div><label class="lbl">生成张数</label><input class="field" id="rc-count" type="number" min="1" max="200" value="10" required /></div>
               <div><label class="lbl">每码可用人数</label><input class="field" id="rc-maxuses" type="number" min="1" max="10000" value="1" required /></div>
             </div>
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
-              <div><label class="lbl">自定义口令码（仅张数=1可填）</label><input class="field" id="rc-custom" placeholder="如 VIP2026（留空随机生成）" /></div>
-              <div><label class="lbl">兑换同时升级分组（选填）</label><input class="field" id="rc-group" placeholder="如 official-high-stability" /></div>
-            </div>
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
-              <div><label class="lbl">有效期（天）</label><input class="field" id="rc-days" type="number" value="365" /></div>
-              <div><label class="lbl">批次备注</label><input class="field" id="rc-note" placeholder="如 首批内测客户卡" /></div>
-            </div>
+            <details class="adv-box">
+              <summary>展开口令定制、分组升级与有效期设置（选填）</summary>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px">
+                <div><label class="lbl">自定义口令码（仅张数=1可填）</label><input class="field" id="rc-custom" placeholder="如 VIP2026（留空随机生成）" /></div>
+                <div><label class="lbl">兑换同时升级分组</label><input class="field" id="rc-group" placeholder="如 official-high-stability" /></div>
+              </div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+                <div><label class="lbl">有效期（天）</label><input class="field" id="rc-days" type="number" value="365" /></div>
+                <div><label class="lbl">批次备注</label><input class="field" id="rc-note" placeholder="如 首批内测客户卡" /></div>
+              </div>
+            </details>
             <div id="rc-generated-box" class="hidden" style="margin-top:12px;padding:12px;border-radius:10px;background:rgba(52,211,153,0.12);border:1px solid rgba(52,211,153,0.35)">
               <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
                 <span style="font-size:11.5px;color:var(--good);font-weight:600" id="rc-gen-title">已生成卡密</span>
@@ -664,40 +759,17 @@
             <button class="btn btn-primary" type="submit" style="width:100%;margin-top:12px;padding:9px">立即生成充值卡密 / 活动码</button>
           </form>
         </div>
+      </div>
 
-        <div class="card" style="overflow-x:auto">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
-            <div>
-              <h2 id="orders-title" tabindex="-1" style="font-size:15px">站内充值订单</h2>
-              <p class="ops-muted">在 Wise 商户后台确认到账后，可在这里为订单发放额度。</p>
-            </div>
-            <button class="btn" onclick="loadBillingOrders()">↻ 刷新</button>
-          </div>
-          <form id="orders-filter" onsubmit="filterBillingOrders(event)" style="display:flex;align-items:end;gap:10px;flex-wrap:wrap;margin-bottom:12px">
-            <div>
-              <label class="lbl" for="orders-number">订单号</label>
-              <input class="field" id="orders-number" type="search" maxlength="64" autocomplete="off" spellcheck="false" />
-            </div>
-            <label style="display:flex;align-items:center;gap:6px;min-height:34px;font-size:12px">
-              <input id="orders-wise-review" type="checkbox" /> 仅显示待核对的 Wise 订单
-            </label>
-            <button class="btn" type="submit">查询</button>
-          </form>
+      <details class="card ops-details" open>
+        <summary style="font-size:15px;font-weight:600;color:var(--ink)">已签发兑换码 / 活动码列表</summary>
+        <div style="overflow-x:auto">
           <table>
-            <thead><tr><th>订单号 / 时间</th><th>客户邮箱</th><th>方式</th><th>金额</th><th>状态</th><th>操作</th></tr></thead>
-            <tbody id="orders-tbody"></tbody>
+            <thead><tr><th>兑换码</th><th>面额 ($)</th><th>已兑 / 上限</th><th>赠送分组</th><th>备注 / 批次</th><th>状态</th><th>操作</th></tr></thead>
+            <tbody id="redeem-tbody"></tbody>
           </table>
-          <p class="ops-muted" id="orders-status" role="status"></p>
         </div>
-      </div>
-
-      <div class="card" style="overflow-x:auto">
-        <h2 style="font-size:15px;margin-bottom:12px">已签发兑换码 / 活动码列表</h2>
-        <table>
-          <thead><tr><th>兑换码</th><th>面额 ($)</th><th>已兑 / 上限</th><th>赠送分组</th><th>备注 / 批次</th><th>状态</th><th>操作</th></tr></thead>
-          <tbody id="redeem-tbody"></tbody>
-        </table>
-      </div>
+      </details>
     </section>
 
     <!-- TAB 4: USERS & GROUPS -->
@@ -924,22 +996,25 @@
         <div><label class="lbl">总预算封顶 ($，0=不限)</label><input class="field" id="ech-budget-total" type="number" step="0.000001" min="0" max="1000000" /></div>
         <div><label class="lbl">日预算封顶 ($，0=不限)</label><input class="field" id="ech-budget-daily" type="number" step="0.000001" min="0" max="100000" /></div>
       </div>
-      <label class="lbl" for="ech-allowed-groups">额外可访问的分组（逗号分隔）</label>
-      <input class="field" id="ech-allowed-groups" placeholder="留空时仅所属分组可用" />
-      <label class="lbl">支持模型（逗号分隔，* 为全部）</label>
-      <input class="field" id="ech-models" />
-      <label class="lbl" for="ech-paths">支持的请求路径（逗号分隔）</label>
-      <input class="field" id="ech-paths" placeholder="留空表示该协议全部路径" />
-      <label class="lbl">Model Map 模型映射（每行 外部名=上游名）</label>
-      <textarea class="field" id="ech-map" rows="3"></textarea>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
-        <div><label class="lbl">首字超时 (s)</label><input class="field" id="ech-ttft" type="number" min="1" max="120" /></div>
-        <div><label class="lbl">成本系数</label><input class="field" id="ech-mult" type="number" step="0.0001" min="0" max="10" /></div>
-      </div>
-      <div style="display:flex;gap:14px;align-items:center;margin-top:8px">
-        <label class="lbl" style="margin:0"><input id="ech-patrol" type="checkbox" /> 定时巡检模型列表</label>
-        <label class="lbl" style="margin:0"><input id="ech-reset-budget" type="checkbox" /> 清零已消耗预算计数</label>
-      </div>
+      <details class="adv-box">
+        <summary>展开路由范围、模型映射与高级参数</summary>
+        <label class="lbl" for="ech-allowed-groups">额外可访问的分组（逗号分隔）</label>
+        <input class="field" id="ech-allowed-groups" placeholder="留空时仅所属分组可用" />
+        <label class="lbl">支持模型（逗号分隔，* 为全部）</label>
+        <input class="field" id="ech-models" />
+        <label class="lbl" for="ech-paths">支持的请求路径（逗号分隔）</label>
+        <input class="field" id="ech-paths" placeholder="留空表示该协议全部路径" />
+        <label class="lbl">Model Map 模型映射（每行 外部名=上游名）</label>
+        <textarea class="field" id="ech-map" rows="2"></textarea>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+          <div><label class="lbl">首字超时 (s)</label><input class="field" id="ech-ttft" type="number" min="1" max="120" /></div>
+          <div><label class="lbl">成本系数</label><input class="field" id="ech-mult" type="number" step="0.0001" min="0" max="10" /></div>
+        </div>
+        <div style="display:flex;gap:14px;align-items:center;margin-top:8px;flex-wrap:wrap">
+          <label class="lbl" style="margin:0"><input id="ech-patrol" type="checkbox" /> 定时巡检模型列表</label>
+          <label class="lbl" style="margin:0"><input id="ech-reset-budget" type="checkbox" /> 清零已消耗预算计数</label>
+        </div>
+      </details>
       <button class="btn btn-primary" type="submit" style="width:100%;margin-top:14px">保存渠道修改</button>
     </form>
   </div>
@@ -1026,15 +1101,30 @@
     let subscriptionLoadSequence = 0;
     let subscriptionStarting = false;
 
+    function toggleChannelIntake(forceOpen) {
+      const drawer = document.getElementById('channel-intake-drawer');
+      const btn = document.getElementById('btn-toggle-intake');
+      const open = typeof forceOpen === 'boolean' ? forceOpen : drawer.classList.contains('hidden');
+      drawer.classList.toggle('hidden', !open);
+      btn.textContent = open ? '收起接入面板 ▲' : '+ 接入新渠道 / 批量建池';
+    }
+
+    function setChannelIntakeTab(kind) {
+      ['official', 'custom', 'subscription'].forEach(k => {
+        document.getElementById('seg-intake-' + k).classList.toggle('active', k === kind);
+        document.getElementById('intake-pane-' + k).classList.toggle('hidden', k !== kind);
+      });
+    }
+
     function setChCreateMode(mode) {
       CH_CREATE_MODE = mode;
       const isBatch = mode === 'batch';
       const auth = document.getElementById('ch-auth');
       if (isBatch && auth.value === 'cce_pool') auth.value = 'api_key';
       auth.querySelector('option[value="cce_pool"]').disabled = isBatch;
-      document.getElementById('btn-mode-single').className = isBatch ? 'btn' : 'btn btn-primary';
-      document.getElementById('btn-mode-batch').className = isBatch ? 'btn btn-primary' : 'btn';
-      document.getElementById('ch-form-title').textContent = isBatch ? '批量建池导入' : '新增上游通道';
+      document.getElementById('btn-mode-single').className = isBatch ? 'seg-btn' : 'seg-btn active';
+      document.getElementById('btn-mode-batch').className = isBatch ? 'seg-btn active' : 'seg-btn';
+      document.getElementById('ch-form-title').textContent = isBatch ? '批量建池导入 (最多 500 条)' : '新增自定义通道 / 批量代理池';
       document.getElementById('lbl-ch-name').textContent = isBatch ? '渠道命名前缀 (自动加 -001)' : '渠道名称';
       document.getElementById('ch-name').placeholder = isBatch ? '如 Anthropic-Pool' : '如 Anthropic-Official-Primary';
       document.getElementById('ch-name').maxLength = isBatch ? 64 : 96;
@@ -1177,9 +1267,31 @@
 
     function openOpsArea(tab, target) {
       setTab(tab);
+      if (tab === 'channels') {
+        if (target === 'ch-official-title') { toggleChannelIntake(true); setChannelIntakeTab('official'); }
+        else if (target === 'ch-name') { toggleChannelIntake(true); setChannelIntakeTab('custom'); }
+        else if (target === 'subscription-pool-title') { toggleChannelIntake(true); setChannelIntakeTab('subscription'); }
+      }
       const el = document.getElementById(target);
-      el.focus({ preventScroll: true });
-      el.scrollIntoView({ block: 'start' });
+      if (el) {
+        el.focus({ preventScroll: true });
+        el.scrollIntoView({ block: 'start' });
+      }
+    }
+
+    function updateNavBadges(overview) {
+      const chBadge = document.getElementById('badge-tab-channels');
+      const billBadge = document.getElementById('badge-tab-billing');
+      const chIssues = Number(overview?.channels_circuit_open || 0) + Number(overview?.channels_quota_paused || 0);
+      const pendingOrds = Number(overview?.pending_orders_count || 0);
+      if (chBadge) {
+        chBadge.textContent = chIssues;
+        chBadge.classList.toggle('hidden', chIssues <= 0);
+      }
+      if (billBadge) {
+        billBadge.textContent = pendingOrds;
+        billBadge.classList.toggle('hidden', pendingOrds <= 0);
+      }
     }
 
     function renderOpsOverview(overview) {
@@ -1192,7 +1304,9 @@
         health.textContent = '暂时无法获取最近 24 小时的网关状态。';
         return;
       }
+      updateNavBadges(overview);
       const firstChannel = overview.channels_total === 0;
+      if (firstChannel) toggleChannelIntake(true);
       const interrupted = overview.channels_circuit_open + overview.channels_quota_paused;
       channelState.textContent = firstChannel ? '验证并启用官方 API Key，网关即可转发分组请求。'
         : overview.channels_active === 0 ? '当前没有可用渠道，请检查配置和额度。'
@@ -2039,18 +2153,47 @@
       return auth === 'chatgpt_subscription' ? 'openai' : (auth.endsWith('_subscription') ? auth.slice(0, -13) : '');
     }
 
+    function updateSelectedChCount() {
+      const n = document.querySelectorAll('.ch-row-cb:checked').length;
+      const el = document.getElementById('ch-sel-count');
+      if (el) el.textContent = n ? `已选 ${n} 条` : '';
+    }
+
+    function renderPoolSummaryStrip() {
+      const strip = document.getElementById('pool-health-strip');
+      if (!strip) return;
+      const total = CHANNELS_CACHE.length;
+      const active = CHANNELS_CACHE.filter(c => c.status === 'ACTIVE' && !c.subscription_limited).length;
+      const cb = CHANNELS_CACHE.filter(c => c.status === 'CIRCUIT_OPEN').length;
+      const capped = CHANNELS_CACHE.filter(c => c.status === 'QUOTA_EXHAUSTED' || c.status === 'DAILY_CAP_REACHED' || c.subscription_limited).length;
+      const inflight = CHANNELS_CACHE.reduce((acc, c) => acc + Number(c.inflight || 0), 0);
+      strip.innerHTML = [
+        `<span class="pool-pill"><b style="color:var(--good)">● ${active}</b> 在线调度 / 共 ${channelTotal || total}</span>`,
+        `<span class="pool-pill">在途并发 <b>${inflight}</b></span>`,
+        cb ? `<span class="pool-pill" style="border-color:rgba(251,113,133,0.4);color:var(--bad)">熔断冷却 ${cb}</span>` : '',
+        capped ? `<span class="pool-pill" style="border-color:rgba(251,191,36,0.4);color:var(--warn)">限额暂停 ${capped}</span>` : '',
+      ].filter(Boolean).join('');
+    }
+
     function renderChannelsTable() {
+      renderPoolSummaryStrip();
       const poolFilter = document.getElementById('ch-filter-pool').value;
       const statusFilter = document.getElementById('ch-filter-status').value;
+      const q = (document.getElementById('ch-search-q')?.value || '').trim().toLowerCase();
       document.getElementById('subscription-view').classList.toggle('hidden', !CHANNELS_CACHE.some(isManagedChannel));
       const rows = CHANNELS_CACHE.filter(c => {
         if (poolFilter && c.pool_tag !== poolFilter) return false;
         if (statusFilter === 'ACTIVE' && (c.status !== 'ACTIVE' || c.subscription_limited)) return false;
         if (statusFilter === 'DISABLED' && c.status !== 'DISABLED') return false;
         if (statusFilter === 'ABNORMAL' && !c.subscription_limited && (c.status === 'ACTIVE' || c.status === 'DISABLED')) return false;
+        if (q) {
+          const hay = `${c.id} ${c.name} ${c.pool_tag || ''} ${c.base_url || ''} ${c.group_slug || ''} ${(c.models || []).join(' ')}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
         return true;
       });
       document.getElementById('ch-sel-all').checked = false;
+      updateSelectedChCount();
       const pages = Math.max(1, Math.ceil(channelTotal / CHANNEL_PAGE_SIZE));
       const pager = document.getElementById('ch-pager');
       pager.classList.toggle('hidden', channelTotal <= CHANNEL_PAGE_SIZE);
@@ -2070,17 +2213,21 @@
         const mapCnt = Object.keys(c.model_map || {}).length;
         const totCap = c.budget_limit_usd > 0 ? `$${Number(c.used_budget_usd||0).toFixed(2)}/$${Number(c.budget_limit_usd).toFixed(0)}` : `$${Number(c.used_budget_usd||0).toFixed(2)}/∞`;
         const dayCap = c.daily_budget_usd > 0 ? `日 $${Number(c.daily_used_usd||0).toFixed(2)}/$${Number(c.daily_budget_usd).toFixed(0)}` : '';
+        const pct = c.daily_budget_usd > 0 ? Math.min(100, Math.round((Number(c.daily_used_usd||0) / Number(c.daily_budget_usd)) * 100))
+          : (c.budget_limit_usd > 0 ? Math.min(100, Math.round((Number(c.used_budget_usd||0) / Number(c.budget_limit_usd)) * 100)) : 0);
+        const meterHtml = (c.daily_budget_usd > 0 || c.budget_limit_usd > 0)
+          ? `<div class="meter-track"><div class="meter-fill" style="width:${pct}%;background:${pct>=90?'var(--bad)':pct>=70?'var(--warn)':'var(--good)'}"></div></div>` : '';
         const wm = Number(c.watermark_factor ?? 1.0);
         const wmBadge = wm < 1.0 ? `<span class="badge b-warn" title="上游剩余配额偏低，自动降权分流">${Math.round(wm*100)}% 水位</span>` : `<span style="color:var(--good)">100% 水位</span>`;
         return `
         <tr>
-          <td><input type="checkbox" class="ch-row-cb" value="${c.id}" aria-label="选择渠道 #${c.id} ${esc(channelLabel)}" /></td>
+          <td><input type="checkbox" class="ch-row-cb" value="${c.id}" onchange="updateSelectedChCount()" aria-label="选择渠道 #${c.id} ${esc(channelLabel)}" /></td>
           <td>
             <b>#${c.id} ${esc(channelLabel)}</b>${c.pool_tag ? ` <span class="badge" style="font-family:var(--mono)">${esc(c.pool_tag)}</span>` : ''}${c.has_proxy ? ` <span class="badge" title="已绑定独立出口代理">Proxy</span>` : ''}
             <div style="font-size:11px;color:var(--ink-3)">${esc(c.base_url)} · ${esc((c.models||['*']).join(','))}${mapCnt ? ` (+${mapCnt}映射)` : ''}</div>
           </td>
           <td style="font-family:var(--mono);font-size:11.5px">${esc(c.protocol)} · ${esc(c.group_slug)}<div style="font-size:10.5px;color:var(--ink-3)">${managed ? (authorized ? `${providerLabel} 订阅授权` : '订阅授权已断开') : esc(c.auth_type)}</div></td>
-          <td style="font-family:var(--mono);font-size:11px"><div>总 ${totCap}</div>${dayCap ? `<div style="color:var(--ink-2)">${dayCap}</div>` : ''}<div>${wmBadge}</div></td>
+          <td style="font-family:var(--mono);font-size:11px"><div>总 ${totCap}${dayCap ? ` · ${dayCap}` : ''}</div>${meterHtml}<div>${wmBadge}</div></td>
           <td style="font-family:var(--mono);font-size:11.5px">P${c.priority} · ${c.inflight}/${c.max_concurrency} · ${c.cost_multiplier}x</td>
           <td><span class="badge ${limited ? 'b-warn' : (c.status === 'ACTIVE' ? 'b-good' : (c.status === 'DISABLED' ? 'b-warn' : 'b-bad'))}">${limited ? '订阅限额' : esc(c.status)}</span>${limited ? `<div class="ops-muted">${retryAt ? `可于 ${esc(retryAt)} 后重试` : '请在厂商后台查看用量'}</div>` : (c.last_error ? `<div style="font-size:10.5px;color:var(--bad);max-width:190px;overflow:hidden;text-overflow:ellipsis" title="${esc(c.last_error)}">${esc(c.last_error)}</div>` : '')}</td>
           <td>
@@ -2095,11 +2242,12 @@
             </div>
           </td>
         </tr>`;
-      }).join('') || `<tr><td colspan="7" style="text-align:center;color:var(--ink-3);padding:28px">暂无符合筛选条件的上游渠道</td></tr>`;
+      }).join('') || `<tr><td colspan="7" style="text-align:center;color:var(--ink-3);padding:28px">暂无符合筛选条件的上游渠道，点击右上角「+ 接入新渠道 / 批量建池」开始配置</td></tr>`;
     }
 
     function toggleSelectAllCh(checked) {
       document.querySelectorAll('.ch-row-cb').forEach(cb => { cb.checked = checked; });
+      updateSelectedChCount();
     }
 
     async function bulkPoolAction(action) {

@@ -34,7 +34,7 @@ from app.crypto import create_jwt, decrypt_text, encrypt_text, hash_password
 from app.database import SessionLocal, get_db
 from app import email_service
 from app.engine import (
-    accounting, credentials, operator_analytics, patrol, pricing, reconcile, risk, router as ch_router,
+    accounting, adapters, credentials, operator_analytics, patrol, pricing, reconcile, risk, router as ch_router,
     subscription_accounts,
 )
 from app.engine.state_store import state_store
@@ -218,9 +218,15 @@ class ExpenseCreate(BaseModel):
         return expense_date
 
 
-def _ser_ch(ch: RelayChannel) -> dict[str, Any]:
+def _ser_ch(
+    ch: RelayChannel,
+    *,
+    wm_override: tuple[float, dict] | None = None,
+    inflight_override: int | None = None,
+) -> dict[str, Any]:
     today_str = utcnow().strftime("%Y-%m-%d")
-    wm_factor, wm_detail = state_store.get_channel_watermark(ch.id)
+    wm_factor, wm_detail = wm_override if wm_override is not None else state_store.get_channel_watermark(ch.id)
+    inflight = inflight_override if inflight_override is not None else ch_router.channel_inflight_count(ch.id)
     daily_used = float(ch.daily_used_usd or 0) if (ch.daily_budget_date or "") == today_str else 0.0
     try:
         base_url = _validate_channel_url(ch.base_url)
@@ -249,7 +255,7 @@ def _ser_ch(ch: RelayChannel) -> dict[str, Any]:
         "weight": ch.weight,
         "priority": ch.priority,
         "max_concurrency": ch.max_concurrency,
-        "inflight": ch_router.channel_inflight_count(ch.id),
+        "inflight": inflight,
         "rpm_limit": ch.rpm_limit,
         "sticky_ttl_seconds": ch.sticky_ttl_seconds,
         "first_byte_timeout_sec": ch.first_byte_timeout_sec,
@@ -528,10 +534,22 @@ def list_channels(
         q = q.filter(RelayChannel.pool_tag == pool_tag.strip().lower())
     ordered = q.order_by(RelayChannel.priority.asc(), RelayChannel.id.asc())
     if not page_size:
-        return {"channels": [_ser_ch(r) for r in ordered.all()]}
+        rows = ordered.all()
+        ids = [r.id for r in rows]
+        wm_map = state_store.get_channel_watermarks_batch(ids)
+        in_map = state_store.count_slots_batch([f"ch:{cid}" for cid in ids])
+        return {"channels": [_ser_ch(r, wm_override=wm_map.get(r.id), inflight_override=in_map.get(f"ch:{r.id}", 0)) for r in rows]}
     total = ordered.count()
     rows = ordered.offset((page - 1) * page_size).limit(page_size).all()
-    return {"channels": [_ser_ch(r) for r in rows], "page": page, "page_size": page_size, "total": total}
+    ids = [r.id for r in rows]
+    wm_map = state_store.get_channel_watermarks_batch(ids)
+    in_map = state_store.count_slots_batch([f"ch:{cid}" for cid in ids])
+    return {
+        "channels": [_ser_ch(r, wm_override=wm_map.get(r.id), inflight_override=in_map.get(f"ch:{r.id}", 0)) for r in rows],
+        "page": page,
+        "page_size": page_size,
+        "total": total,
+    }
 
 
 @admin_router.post("/channels", status_code=201)
@@ -918,6 +936,8 @@ async def bulk_channel_action(body: ChannelBulkAction, db: Session = Depends(get
     _commit_channel_changes(db)
     for channel_id in invalidate_stickies:
         state_store.invalidate_channel_stickies(channel_id)
+        if is_deletion:
+            adapters.evict_upstream_client(channel_id)
     result = {"action": body.action, "affected": affected}
     if is_deletion:
         result["skipped_in_use"] = skipped_in_use
@@ -1031,6 +1051,8 @@ def update_channel(channel_id: int, payload: dict[str, Any], db: Session = Depen
             _pause_channel(ch)
     db.add(ch)
     _commit_channel_changes(db)
+    if "proxy_url" in payload or "base_url" in payload:
+        adapters.evict_upstream_client(channel_id)
     if payload.get("status") == "DISABLED":
         state_store.invalidate_channel_stickies(channel_id)
     return {"channel": _ser_ch(ch)}
@@ -1215,6 +1237,7 @@ def delete_channel(channel_id: int, db: Session = Depends(get_db)) -> dict[str, 
     db.delete(ch)
     _commit_channel_changes(db)
     state_store.invalidate_channel_stickies(channel_id)
+    adapters.evict_upstream_client(channel_id)
     return {"deleted": channel_id}
 
 

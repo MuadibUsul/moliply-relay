@@ -354,7 +354,9 @@ def _pick_from_candidates(
             active_by_id[ch.id] = ch
         elif ch.status == "CIRCUIT_OPEN" and (ch.cooldown_until is None or ch.cooldown_until <= now_dt):
             half_open_candidates.append(ch)
-    watermarks = {channel_id: state_store.get_channel_watermark(channel_id)[0] for channel_id in active_by_id}
+    wm_batch = state_store.get_channel_watermarks_batch(list(active_by_id.keys()))
+    watermarks = {cid: wm_batch.get(cid, (1.0, {}))[0] for cid in active_by_id}
+    inflights = state_store.count_slots_batch([f"ch:{cid}" for cid in active_by_id])
 
     # 1. Sticky affinity hit on ACTIVE channel (sliding TTL refresh on hit, with critical watermark spillover).
     if active_by_id:
@@ -390,7 +392,12 @@ def _pick_from_candidates(
             eligible = active_pool
             if any(watermarks[c.id] > 0.20 for c in active_pool):
                 eligible = [c for c in active_pool if watermarks[c.id] > 0.05]
-            weights = [max(1, int(c.weight or 1)) * watermarks[c.id] for c in eligible]
+            weights = [
+                max(1, int(c.weight or 1))
+                * watermarks[c.id]
+                * max(0.15, 1.0 - 0.75 * min(1.0, inflights.get(f"ch:{c.id}", 0) / max(1, int(c.max_concurrency or 10))))
+                for c in eligible
+            ]
             chosen = random.choices(eligible, weights=weights, k=1)[0]
             slot_id = acquire_channel_slot(chosen, req_id=req_id)
             if slot_id is not None:
@@ -480,7 +487,7 @@ def select_channel_with_slot(
     """
     excluded = set(exclude_ids)
     now_dt = utcnow()
-    recover_elapsed_daily_caps(db, today_str=now_dt.strftime("%Y-%m-%d"))
+    today_str = now_dt.strftime("%Y-%m-%d")
     eff_group = (group_slug or "default").strip().lower()
     if managed_provider is not None and (
         eff_group != subscription_accounts.configured_group(managed_provider)
@@ -500,10 +507,23 @@ def select_channel_with_slot(
         .filter(
             RelayChannel.protocol == protocol,
             auth_filter,
-            RelayChannel.status.in_(["ACTIVE", "CIRCUIT_OPEN"]),
+            RelayChannel.status.in_(["ACTIVE", "CIRCUIT_OPEN", "DAILY_CAP_REACHED"]),
         )
         .all()
     )
+    if any(ch.status == "DAILY_CAP_REACHED" and (ch.daily_budget_date or "") < today_str for ch in rows):
+        recover_elapsed_daily_caps(db, today_str=today_str)
+        rows = (
+            db.query(RelayChannel)
+            .filter(
+                RelayChannel.protocol == protocol,
+                auth_filter,
+                RelayChannel.status.in_(["ACTIVE", "CIRCUIT_OPEN"]),
+            )
+            .all()
+        )
+    else:
+        rows = [ch for ch in rows if ch.status != "DAILY_CAP_REACHED"]
     # A bridged caller arrives on a path the plan channel does not advertise;
     # its own registered paths are what matters there.
     check_path = path and not managed_bridged
@@ -643,7 +663,13 @@ def record_channel_failure(
     next_failure_count = RelayChannel.consecutive_failures + 1
     force_open = bool(was_probe or retry_after_seconds)
     should_open = true() if force_open else next_failure_count >= threshold
-    cooldown = min(600, max(10, int(retry_after_seconds or (default_cd * (2 if was_probe else 1)))))
+    # Add +/-15% jitter (and +0~15% on explicit Retry-After) to prevent synchronized probe storms across large pools
+    if retry_after_seconds:
+        base_cd = float(retry_after_seconds) * random.uniform(1.0, 1.15)
+    else:
+        probe_mult = 2.0 if was_probe else 1.0
+        base_cd = float(default_cd) * probe_mult * random.uniform(0.85, 1.15)
+    cooldown = min(600, max(10, int(round(base_cd))))
     last_error = (reason or "")[:250]
     row = db.execute(update(RelayChannel).where(
         RelayChannel.id == channel_id, RelayChannel.status.in_(("ACTIVE", "CIRCUIT_OPEN")),

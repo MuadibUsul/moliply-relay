@@ -307,6 +307,32 @@ class StateStore:
                 return 0
             return sum(1 for exp in bucket.values() if exp > mono)
 
+    def count_slots_batch(self, scope_names: list[str] | tuple[str, ...]) -> dict[str, int]:
+        """Fetch active concurrency counts for many scopes in a single Redis pipeline."""
+        names = list(dict.fromkeys(scope_names))
+        if not names:
+            return {}
+        r = self._client()
+        if r is not None:
+            try:
+                now_ms = int(time.time() * 1000)
+                pipe = r.pipeline()
+                for s in names:
+                    k = self._pfx(f"conc:{s}")
+                    pipe.zremrangebyscore(k, "-inf", now_ms)
+                    pipe.zcard(k)
+                raw_res = pipe.execute()
+                return {s: int(raw_res[i * 2 + 1] or 0) for i, s in enumerate(names)}
+            except Exception:  # noqa: BLE001
+                pass
+        mono = time.monotonic()
+        out: dict[str, int] = {}
+        with self._lock:
+            for s in names:
+                bucket = self._mem_conc.get(self._pfx(f"conc:{s}"))
+                out[s] = sum(1 for exp in bucket.values() if exp > mono) if bucket else 0
+        return out
+
     # --- 4. Multi-Scope RPM & TPM Rate Limiters --------------------------------
 
     def check_rpm(self, scope: str, identifier: str | int, rpm_limit: int, *, burst_ratio: float = 0.34) -> tuple[bool, float]:
@@ -514,6 +540,44 @@ class StateStore:
                 self._mem_watermarks.pop(int(channel_id), None)
                 return 1.0, {}
             return factor, dict(meta)
+
+    def get_channel_watermarks_batch(self, channel_ids: list[int] | tuple[int, ...] | set[int]) -> dict[int, tuple[float, dict]]:
+        """Read rate-limit watermarks for a candidate pool in a single Redis MGET."""
+        import json
+
+        ids = [int(cid) for cid in dict.fromkeys(channel_ids)]
+        if not ids:
+            return {}
+        r = self._client()
+        if r is not None:
+            try:
+                raw_vals = r.mget([self._pfx(f"wm:ch:{cid}") for cid in ids])
+                out_redis: dict[int, tuple[float, dict]] = {}
+                for cid, raw in zip(ids, raw_vals):
+                    if not raw:
+                        out_redis[cid] = (1.0, {})
+                        continue
+                    try:
+                        parsed = json.loads(raw)
+                        out_redis[cid] = (float(parsed.get("factor", 1.0)), dict(parsed.get("detail") or {}))
+                    except ValueError:
+                        out_redis[cid] = (1.0, {})
+                return out_redis
+            except Exception:  # noqa: BLE001
+                pass
+        now = time.monotonic()
+        out_mem: dict[int, tuple[float, dict]] = {}
+        with self._lock:
+            for cid in ids:
+                hit = self._mem_watermarks.get(cid)
+                if hit is None:
+                    out_mem[cid] = (1.0, {})
+                elif hit[2] <= now:
+                    self._mem_watermarks.pop(cid, None)
+                    out_mem[cid] = (1.0, {})
+                else:
+                    out_mem[cid] = (hit[0], dict(hit[1]))
+        return out_mem
 
 
 state_store = StateStore()

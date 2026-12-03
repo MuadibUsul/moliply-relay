@@ -30,6 +30,7 @@ from sqlalchemy import case, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.alerts import send_ops_alert
 from app.auth_routes import require_admin, require_user
 from app.config import settings
 from app.crypto import decrypt_text, encrypt_text
@@ -694,6 +695,13 @@ def submit_wise_reference(
     # Keep the submission snapshot even if staff confirms payment just after commit.
     db.refresh(row)
     db.commit()
+    send_ops_alert(
+        "Wise 充值待核销提醒",
+        f"订单 {row.order_no}（${row.amount_usd:.2f} USD，客户 {row.user_email}）已提交 Wise 交易编号：{ref}，请前往后台核对入账。",
+        severity="info",
+        dedup_key=f"wise:ref:{row.order_no}:{ref}",
+        cooldown_seconds=300,
+    )
     response.headers["Cache-Control"] = "no-store"
     return _serialize_order(row)
 

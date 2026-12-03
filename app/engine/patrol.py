@@ -146,9 +146,13 @@ async def run_patrol_cycle_once(session_factory: sessionmaker, *, probe_channels
             or (ch.status == "CIRCUIT_OPEN" and (ch.cooldown_until is None or ch.cooldown_until <= now))
         ]
 
-    results = []
-    for cid in targets:
-        results.append(await probe_single_channel(session_factory, cid))
+    sem = asyncio.Semaphore(max(1, int(settings.patrol_concurrency or 12)))
+
+    async def _probe_bounded(cid: int) -> dict[str, Any]:
+        async with sem:
+            return await probe_single_channel(session_factory, cid)
+
+    results = list(await asyncio.gather(*(_probe_bounded(cid) for cid in targets)))
 
     return {
         "checked_channels": len(results),
