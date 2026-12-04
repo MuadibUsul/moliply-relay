@@ -795,12 +795,11 @@
     <svg class="notch-ear right" viewBox="0 0 50 50"><path fill="currentColor" d="M0 0h50C22.4 0 0 22.4 0 50V0z"/></svg>
 
     <div class="notch-bar">
-      <div class="solais-brand" onclick="switchView('landing')" title="MOLIPLY · A Mosiken LLC Product">
+      <div class="solais-brand" onclick="switchView('landing')" title="MOLIPLY">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
           <path d="M3 7.5 7.5 3h3.2L3 10.7V7.5zm0 6.2L13.7 3h3.2L3 16.9v-3.2zM4.8 21 21 4.8V8L8 21H4.8zm6.2 0L21 11v3.2L14.2 21H11zm6.3 0L21 17.3V21h-3.7z"/>
         </svg>
         <span>MOLIPLY</span>
-        <span class="corp-badge">MOSIKEN LLC</span>
       </div>
 
       <nav class="notch-nav">
@@ -847,7 +846,7 @@
       <canvas id="caustics-canvas"></canvas>
 
       <div class="hero-copy">
-        <span class="pill-tag label-mono reveal-blur" id="hero-pill" style="color:inherit;margin-bottom:22px;background:rgba(255,255,255,0.28)">MOSIKEN LLC · MULTI-MODEL API GATEWAY · ZERO MUTATION</span>
+        <span class="pill-tag label-mono reveal-blur" id="hero-pill" style="color:inherit;margin-bottom:22px;background:rgba(255,255,255,0.28)">MULTI-MODEL API GATEWAY · ZERO MUTATION</span>
         <h1 class="page-title reveal-blur reveal-d1" id="hero-title">The future is multi-model</h1>
         <p class="lead reveal-blur reveal-d2" id="hero-sub">在一个中立、零畸变的统一平台上运行全部 AI 负载 — 原生透传 Anthropic、OpenAI 与 Gemini 协议，内置 0.1× 提示词缓存与自动容灾。</p>
         <div class="hero-ctas reveal-blur reveal-d3">
@@ -1180,13 +1179,6 @@
       <button class="ws-item" data-ws="presets" onclick="setWsTab('presets')"><span id="ws-n-presets">预设模板</span></button>
       <button class="ws-item" data-ws="observability" onclick="setWsTab('observability')"><span id="ws-n-observability">实时可观测</span></button>
       <button class="ws-item" data-ws="settings" onclick="setWsTab('settings')"><span id="ws-n-settings">账户设置</span></button>
-      <div style="margin-top:14px;padding:12px 12px 4px;border-top:1px solid var(--line)">
-        <div class="label-mono" style="display:flex;align-items:center;gap:6px;font-size:10.5px;color:var(--ink-2)">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 22 8.5 22 15.5 12 22 2 15.5 2 8.5 12 2"/><circle cx="12" cy="12" r="3"/></svg>
-          <strong>MOSIKEN LLC</strong>
-        </div>
-        <div style="font-size:11.5px;color:var(--ink-3);margin-top:3px;line-height:1.45" id="ws-corp-lbl">企业级 AI 基础设施运营主体</div>
-      </div>
     </aside>
 
     <div class="ws-content">
@@ -1503,7 +1495,7 @@
         </button>
       </form>
       <div id="auth-oauth-box" class="hidden" style="margin-top:14px;padding-top:14px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:8px"></div>
-      <div style="margin-top:14px;padding-top:10px;border-top:1px dashed var(--line);text-align:center;font-size:11.5px;color:var(--ink-3)" id="auth-corp-note">© 2026 Mosiken LLC · 企业级零内容留存隐私安全保障</div>
+      <div style="margin-top:14px;padding-top:10px;border-top:1px dashed var(--line);text-align:center;font-size:11.5px;color:var(--ink-3)" id="auth-corp-note">企业级零内容留存隐私安全保障</div>
     </div>
   </div>
 
@@ -1645,7 +1637,6 @@
         <div id="redeem-result-box" class="tone-mint hidden" style="padding:14px;border-radius:14px;margin-bottom:12px;font-size:13.5px"></div>
         <button class="btn-main" style="width:100%" onclick="submitRedeemCode()">立即激活到账 →</button>
       </div>
-      <div style="margin-top:14px;padding-top:10px;border-top:1px dashed var(--line);text-align:center;font-size:11.5px;color:var(--ink-3)" id="co-corp-note">结算与服务主体为 Mosiken LLC</div>
     </div>
   </div>
 
@@ -2302,9 +2293,8 @@
         'opt-30d': ['近 30 天', 'Past 30 days'], 'opt-7d': ['近 7 天', 'Past 7 days'], 'opt-24h': ['近 24 小时', 'Past 24 hours'],
         'ft-tag': ['中立、零畸变的 AI API 统一网关与多模型工作台。', 'Neutral zero-mutation AI API relay and multi-model workspace.'],
         'ft-corp-entity': ['由 Mosiken LLC 独立研发与全球商业化运营。', 'Engineered & operated globally by Mosiken LLC.'],
-        'ws-corp-lbl': ['企业级 AI 基础设施运营主体', 'Enterprise AI Infrastructure Operator'],
         'sub-corp-copy': ['© 2026 Mosiken LLC 版权所有 · MOLIPLY 零内容留存企业级 AI 网关', '© 2026 Mosiken LLC. All rights reserved. · MOLIPLY Zero-Content Logging AI Gateway'],
-        'auth-corp-note': ['© 2026 Mosiken LLC · 企业级零内容留存隐私安全保障', '© 2026 Mosiken LLC · Enterprise Zero-Content Logging Privacy'],
+        'auth-corp-note': ['企业级零内容留存隐私安全保障', 'Enterprise Zero-Content Logging Privacy'],
         'co-title': ['账户额度充值', 'Top up account credits'],
         'co-sub': ['选择支付方式或使用兑换码充值。', 'Choose a payment method or redeem a prepaid code.'],
         'co-tab-pay': ['在线支付充值', 'Pay online'],
@@ -2314,8 +2304,7 @@
         'co-btn-pay': ['创建充值订单', 'Create top-up order'],
         'co-btn-check': ['刷新支付状态', 'Refresh payment status'],
         'co-btn-back': ['返回', 'Back'],
-        'co-corp-note': ['结算与服务主体为 Mosiken LLC', 'Operated by Mosiken LLC'],
-        'hero-pill': ['MOSIKEN LLC · 多模型 AI 统一网关 · 零畸变协议直通', 'MOSIKEN LLC · MULTI-MODEL API GATEWAY · ZERO MUTATION'],
+        'hero-pill': ['多模型 AI 统一网关 · 零畸变协议直通', 'MULTI-MODEL API GATEWAY · ZERO MUTATION'],
         'ft-c1': ['产品', 'PRODUCT'], 'ft-c2': ['工作台', 'WORKSPACE'], 'ft-c3': ['充值与卡密', 'BILLING'], 'ft-c4': ['系统可观测', 'SYSTEM'],
         'ftl-1': ['模型广场', 'Model Plaza'], 'ftl-2': ['接入文档', 'Docs'], 'ftl-3': ['价格方案', 'Pricing'],
         'ftl-4': ['活跃概览', 'Activity'], 'ftl-5': ['密钥管理', 'API Keys'], 'ftl-6': ['在线演练场', 'Playground'],
