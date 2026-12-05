@@ -92,6 +92,9 @@ def test_bilingual_en_routes_hreflang_workspace_noindex_and_llms_txt() -> None:
         assert llms_full.status_code == 200
         assert "ANTHROPIC_BASE_URL" in llms_full.text
 
+        for seo_path in ("/sitemap.xml", "/robots.txt", "/llms.txt", "/llms-full.txt"):
+            assert client.head(seo_path).status_code == 200
+
 
 def test_programmatic_model_and_integration_pages_with_sitemap() -> None:
     with TestClient(app) as client:

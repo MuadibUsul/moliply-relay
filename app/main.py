@@ -1180,7 +1180,7 @@ async def admin_console() -> HTMLResponse:
     )
 
 
-@app.get("/robots.txt", response_class=PlainTextResponse)
+@app.api_route("/robots.txt", methods=["GET", "HEAD"], response_class=PlainTextResponse)
 async def robots_txt() -> PlainTextResponse:
     from app import seo_geo
 
@@ -1190,7 +1190,7 @@ async def robots_txt() -> PlainTextResponse:
     )
 
 
-@app.get("/sitemap.xml")
+@app.api_route("/sitemap.xml", methods=["GET", "HEAD"])
 async def sitemap_xml(db: Session = Depends(get_db)) -> Response:
     from app import seo_geo
 
@@ -1204,7 +1204,7 @@ async def sitemap_xml(db: Session = Depends(get_db)) -> Response:
     )
 
 
-@app.get("/llms.txt", response_class=PlainTextResponse)
+@app.api_route("/llms.txt", methods=["GET", "HEAD"], response_class=PlainTextResponse)
 def llms_txt(db: Session = Depends(get_db)) -> Response:
     from app import seo_geo
 
@@ -1216,7 +1216,7 @@ def llms_txt(db: Session = Depends(get_db)) -> Response:
     )
 
 
-@app.get("/llms-full.txt", response_class=PlainTextResponse)
+@app.api_route("/llms-full.txt", methods=["GET", "HEAD"], response_class=PlainTextResponse)
 def llms_full_txt(db: Session = Depends(get_db)) -> Response:
     from app import seo_geo
 
