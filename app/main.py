@@ -1115,6 +1115,63 @@ def portal_status_en(db: Session = Depends(get_db)) -> HTMLResponse:
     return _portal_response(db, view="status", lang="en")
 
 
+@app.get("/models/{model_id:path}", response_class=HTMLResponse)
+def portal_model_detail(model_id: str, db: Session = Depends(get_db)) -> Response:
+    return _model_detail_response(db, model_id=model_id, lang="zh")
+
+
+@app.get("/en/models/{model_id:path}", response_class=HTMLResponse)
+def portal_model_detail_en(model_id: str, db: Session = Depends(get_db)) -> Response:
+    return _model_detail_response(db, model_id=model_id, lang="en")
+
+
+@app.get("/integrations/{tool_slug}", response_class=HTMLResponse)
+def portal_integration(tool_slug: str, db: Session = Depends(get_db)) -> Response:
+    return _integration_response(db, tool_slug=tool_slug, lang="zh")
+
+
+@app.get("/en/integrations/{tool_slug}", response_class=HTMLResponse)
+def portal_integration_en(tool_slug: str, db: Session = Depends(get_db)) -> Response:
+    return _integration_response(db, tool_slug=tool_slug, lang="en")
+
+
+def _model_detail_response(db: Session, *, model_id: str, lang: str) -> Response:
+    from app import seo_geo
+
+    all_models = _serialize_public_models(db)
+    target = next((m for m in all_models if m["model"] == model_id), None)
+    if target is None:
+        return HTMLResponse("Model not found", status_code=404)
+    st = status_api.build_public_status(
+        db,
+        model_providers={model: meta["provider"] for model, meta in _MODEL_META.items() if "provider" in meta},
+    )
+    st_entry = next((m for m in st.get("models", []) if m.get("model") == model_id), None)
+    html = seo_geo.render_model_detail_html(
+        target,
+        st_entry,
+        all_models,
+        lang=lang,
+        base_url=settings.public_base_url,
+    )
+    return HTMLResponse(html, headers={"Cache-Control": "public, max-age=60, stale-while-revalidate=600"})
+
+
+def _integration_response(db: Session, *, tool_slug: str, lang: str) -> Response:
+    from app import seo_geo
+
+    if tool_slug not in seo_geo.INTEGRATION_SPECS:
+        return HTMLResponse("Integration guide not found", status_code=404)
+    all_models = _serialize_public_models(db)
+    html = seo_geo.render_integration_html(
+        tool_slug,
+        all_models,
+        lang=lang,
+        base_url=settings.public_base_url,
+    )
+    return HTMLResponse(html, headers={"Cache-Control": "public, max-age=300, stale-while-revalidate=600"})
+
+
 @app.get("/admin", response_class=HTMLResponse)
 async def admin_console() -> HTMLResponse:
     return HTMLResponse(
@@ -1134,11 +1191,12 @@ async def robots_txt() -> PlainTextResponse:
 
 
 @app.get("/sitemap.xml")
-async def sitemap_xml() -> Response:
+async def sitemap_xml(db: Session = Depends(get_db)) -> Response:
     from app import seo_geo
 
     today_iso = utcnow().strftime("%Y-%m-%d")
-    xml = seo_geo.build_sitemap_xml(settings.public_base_url, today_iso)
+    model_ids = [str(m["model"]) for m in _serialize_public_models(db)]
+    xml = seo_geo.build_sitemap_xml(settings.public_base_url, today_iso, model_ids=model_ids)
     return Response(
         content=xml,
         media_type="application/xml",

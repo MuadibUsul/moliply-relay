@@ -91,3 +91,35 @@ def test_bilingual_en_routes_hreflang_workspace_noindex_and_llms_txt() -> None:
         llms_full = client.get("/llms-full.txt")
         assert llms_full.status_code == 200
         assert "ANTHROPIC_BASE_URL" in llms_full.text
+
+
+def test_programmatic_model_and_integration_pages_with_sitemap() -> None:
+    with TestClient(app) as client:
+        m_zh = client.get("/models/claude-sonnet-5-5")
+        assert m_zh.status_code == 200
+        assert "claude-sonnet-5-5" in m_zh.text
+        assert "0.1" in m_zh.text
+        assert len(re.findall(r"<h1\b[^>]*>.*?</h1>", m_zh.text, re.S)) == 1
+        assert 'hreflang="en"' in m_zh.text
+
+        m_en = client.get("/en/models/claude-sonnet-5-5")
+        assert m_en.status_code == 200
+        assert '<html lang="en"' in m_en.text
+        assert "10M-Token Monthly Cache Savings" in m_en.text
+
+        assert client.get("/models/does-not-exist-xyz").status_code == 404
+
+        int_zh = client.get("/integrations/claude-code")
+        assert int_zh.status_code == 200
+        assert "ANTHROPIC_BASE_URL" in int_zh.text
+        assert len(re.findall(r"<h1\b[^>]*>.*?</h1>", int_zh.text, re.S)) == 1
+
+        int_en = client.get("/en/integrations/cursor")
+        assert int_en.status_code == 200
+        assert "Cursor IDE" in int_en.text
+
+        sitemap = client.get("/sitemap.xml").text
+        assert "/models/claude-sonnet-5-5" in sitemap
+        assert "/en/models/claude-sonnet-5-5" in sitemap
+        assert "/integrations/claude-code" in sitemap
+        assert "/en/integrations/claude-code" in sitemap
