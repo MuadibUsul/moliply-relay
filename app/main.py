@@ -643,6 +643,7 @@ async def _proxy(request: Request, db: Session, *, protocol: str, path: str, mod
         max_attempts = max(1, min(6, max_attempts))
 
     for _ in range(max_attempts):
+        anth_to_oai_bridged = False
         picked = ch_router.select_channel_with_slot(
             db,
             protocol=protocol,
@@ -658,6 +659,27 @@ async def _proxy(request: Request, db: Session, *, protocol: str, path: str, mod
             managed_provider=managed,
             managed_bridged=bridged,
         )
+        if picked is None and managed is None and protocol == "anthropic":
+            if path == "/v1/messages/count_tokens" and not tried:
+                accounting.settle_credit(db, api_key.id, actual_cost_usd=Decimal("0"), req_id=req_id)
+                state_store.release_slot(f"grp:{eff_group}", req_id)
+                return JSONResponse({"input_tokens": est_in_tok}, status_code=200)
+            if path == "/v1/messages":
+                picked = ch_router.select_channel_with_slot(
+                    db,
+                    protocol="openai",
+                    model=model,
+                    api_key_id=api_key.id,
+                    path="/v1/chat/completions",
+                    user_scope=user_scope,
+                    group_slug=eff_group,
+                    session_fp=sess_fp,
+                    req_id=req_id,
+                    sticky_ttl_override=sticky_ttl_hint,
+                    exclude_ids=tried,
+                )
+                if picked is not None:
+                    anth_to_oai_bridged = True
         if picked is None:
             break
         ch, slot_id, is_probe = picked
@@ -678,6 +700,19 @@ async def _proxy(request: Request, db: Session, *, protocol: str, path: str, mod
                 ch_router.retain_subscription_affinity(eff_group, user_scope, model, cid, retry_after, managed.key, sess_fp)
                 break
             send_body, eff_model = metered_body, model
+        elif anth_to_oai_bridged:
+            try:
+                parsed_anth = json.loads(metered_body)
+                oai_payload = adapters.anthropic_to_openai_chat(parsed_anth)
+                oai_bytes = json.dumps(oai_payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+            except (ValueError, TypeError) as exc:
+                ch_router.release_channel_slot(cid, slot_id)
+                last_err, last_code = f"Invalid Anthropic payload for OpenAI bridge: {exc}", 400
+                break
+            send_body, eff_model, _ = adapters.maybe_remap_model(
+                oai_bytes, ch.model_map_json, protocol="openai", path="/v1/chat/completions",
+            )
+            eff_model = eff_model or model
         else:
             send_body, eff_model, _ = adapters.maybe_remap_model(metered_body, ch.model_map_json, protocol=protocol, path=path)
             eff_model = eff_model or model
@@ -743,8 +778,12 @@ async def _proxy(request: Request, db: Session, *, protocol: str, path: str, mod
             # Per-channel proxy only; plan traffic must not pick up ambient env proxies.
             client = adapters.get_upstream_client(cid, cred.proxy_url, trust_env=False)
         else:
-            url = _upstream_url(ch.base_url, path, query)
-            headers = adapters.build_upstream_headers(dict(request.headers), cred)
+            upstream_path = "/v1/chat/completions" if anth_to_oai_bridged else path
+            url = _upstream_url(ch.base_url, upstream_path, query)
+            incoming_hdrs = dict(request.headers)
+            if anth_to_oai_bridged:
+                incoming_hdrs = {k: v for k, v in incoming_hdrs.items() if not k.lower().startswith("anthropic-")}
+            headers = adapters.build_upstream_headers(incoming_hdrs, cred)
             client = adapters.get_upstream_client(cid, cred.proxy_url)
 
         for auth_try in range(2):
@@ -861,19 +900,24 @@ async def _proxy(request: Request, db: Session, *, protocol: str, path: str, mod
                     adapters.EnvelopeStreamUnwrapper(sse=True) if managed is not None and managed.key == "gemini" else None
                 )
                 chat_bridge = adapters.ResponsesToChatStream(model) if bridged else None
+                anth_bridge = adapters.OpenAIChatToAnthropicStream(model) if anth_to_oai_bridged else None
 
-                def _transform_chunk(raw_chunk: bytes, _unw=unwrapper, _br=chat_bridge) -> bytes:
+                def _transform_chunk(raw_chunk: bytes, _unw=unwrapper, _br=chat_bridge, _ab=anth_bridge) -> bytes:
                     if _unw is not None:
                         return _unw.feed(raw_chunk)
                     if _br is not None:
                         return _br.feed(raw_chunk)
+                    if _ab is not None:
+                        return _ab.feed(raw_chunk)
                     return raw_chunk
 
-                def _flush_tail(_unw=unwrapper, _br=chat_bridge) -> bytes:
+                def _flush_tail(_unw=unwrapper, _br=chat_bridge, _ab=anth_bridge) -> bytes:
                     if _unw is not None:
                         return _unw.flush()
                     if _br is not None:
                         return _br.end()
+                    if _ab is not None:
+                        return _ab.end()
                     return b""
 
                 pump = UpstreamStreamPump(resp.aiter_bytes())
@@ -1050,6 +1094,17 @@ async def _proxy(request: Request, db: Session, *, protocol: str, path: str, mod
                     if isinstance(shaped, dict) and "output" in shaped:
                         content = json.dumps(
                             adapters.responses_json_to_chat(shaped, model), separators=(",", ":"),
+                        ).encode("utf-8")
+                if anth_to_oai_bridged and sc < 400:
+                    try:
+                        shaped = json.loads(content)
+                    except ValueError:
+                        shaped = None
+                    if isinstance(shaped, dict) and "choices" in shaped:
+                        content = json.dumps(
+                            adapters.openai_chat_to_anthropic_json(shaped, model),
+                            ensure_ascii=False,
+                            separators=(",", ":"),
                         ).encode("utf-8")
                 usage = adapters.UsageSummary()
                 if sc < 400:

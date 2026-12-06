@@ -388,3 +388,112 @@ def test_models_list_and_detail_expose_smart_config_metadata():
 
         r_missing = client.get("/v1/models/no-such-model", headers={"x-api-key": token, "anthropic-version": "2023-06-01"})
         assert r_missing.status_code == 404
+
+
+def test_anthropic_messages_bridges_to_openai_channel_sync_stream_and_count_tokens(monkeypatch):
+    import json as _json
+
+    with TestClient(app) as client:
+        channel_router.reset_router_state()
+        with SessionLocal() as db:
+            db.query(RelayChannel).delete()
+            key, token = accounting.issue_relay_key(db, credit_limit_usd=Decimal("10"), group_slug="bridge-oai-test")
+            key_id = key.id
+            db.add(RelayChannel(
+                name="DeepSeek OpenAI-only", protocol="openai", group_slug="bridge-oai-test",
+                base_url="https://api.deepseek.invalid", api_key_enc=encrypt_text("ds-key"),
+                models_json=["*"], model_map_json={"deepseek-v4-pro": "deepseek-reasoner"},
+                health_check_enabled=False,
+            ))
+            db.commit()
+
+        # 1. /v1/messages/count_tokens falls back cleanly to local estimate (200 OK instead of 503)
+        rc = client.post(
+            "/v1/messages/count_tokens",
+            headers={"x-api-key": token, "anthropic-version": "2023-06-01"},
+            json={"model": "deepseek-v4-pro", "messages": [{"role": "user", "content": "Hello world"}]},
+        )
+        assert rc.status_code == 200 and rc.json()["input_tokens"] > 0
+
+        # 2. Non-streaming /v1/messages bridged to OpenAI /v1/chat/completions (with model_map + reasoning + cache hit)
+        seen_urls = []
+        seen_models = []
+
+        async def mock_oai_request(self, method, url, *, headers, content):
+            seen_urls.append(str(url))
+            seen_models.append(_json.loads(content)["model"])
+            assert "anthropic-version" not in {k.lower() for k in headers}
+            return httpx.Response(200, json={
+                "id": "chatcmpl-ds-1",
+                "model": "deepseek-reasoner",
+                "choices": [{
+                    "index": 0,
+                    "message": {
+                        "role": "assistant",
+                        "reasoning_content": "Let me think",
+                        "content": "Answer is 42.",
+                    },
+                    "finish_reason": "stop",
+                }],
+                "usage": {
+                    "prompt_tokens": 1000,
+                    "completion_tokens": 50,
+                    "prompt_cache_hit_tokens": 800,
+                },
+            })
+
+        monkeypatch.setattr(httpx.AsyncClient, "request", mock_oai_request)
+        r_sync = client.post(
+            "/v1/messages",
+            headers={"x-api-key": token, "anthropic-version": "2023-06-01"},
+            json={
+                "model": "deepseek-v4-pro",
+                "max_tokens": 256,
+                "system": [{"type": "text", "text": "You are a coding assistant."}],
+                "messages": [{"role": "user", "content": "What is 6*7?"}],
+            },
+        )
+        assert r_sync.status_code == 200, r_sync.text
+        body = r_sync.json()
+        assert body["type"] == "message" and body["stop_reason"] == "end_turn"
+        assert body["content"][0] == {"type": "thinking", "thinking": "Let me think"}
+        assert body["content"][1] == {"type": "text", "text": "Answer is 42."}
+        assert body["usage"]["cache_read_input_tokens"] == 800
+        assert body["usage"]["input_tokens"] == 200
+        assert seen_urls == ["https://api.deepseek.invalid/v1/chat/completions"]
+        assert seen_models == ["deepseek-reasoner"]
+
+        # 3. Streaming /v1/messages bridged from OpenAI SSE -> Anthropic SSE
+        async def mock_oai_send(self, request, *, stream):
+            sse = (
+                b'data: {"id":"chatcmpl-ds-2","choices":[{"index":0,"delta":{"reasoning_content":"step1"}}]}\n\n'
+                b'data: {"id":"chatcmpl-ds-2","choices":[{"index":0,"delta":{"content":"hello "}}]}\n\n'
+                b'data: {"id":"chatcmpl-ds-2","choices":[{"index":0,"delta":{"content":"world"},"finish_reason":"stop"}]}\n\n'
+                b'data: {"id":"chatcmpl-ds-2","choices":[],"usage":{"prompt_tokens":500,"completion_tokens":20,"prompt_cache_hit_tokens":400}}\n\n'
+                b'data: [DONE]\n\n'
+            )
+            return httpx.Response(200, headers={"content-type": "text/event-stream"}, content=sse, request=request)
+
+        monkeypatch.setattr(httpx.AsyncClient, "send", mock_oai_send)
+        r_stream = client.post(
+            "/v1/messages",
+            headers={"x-api-key": token, "anthropic-version": "2023-06-01"},
+            json={
+                "model": "deepseek-v4-pro",
+                "max_tokens": 256,
+                "stream": True,
+                "messages": [{"role": "user", "content": "stream test"}],
+            },
+        )
+        assert r_stream.status_code == 200
+        text_out = r_stream.text
+        assert "event: message_start" in text_out
+        assert '"type":"thinking_delta","thinking":"step1"' in text_out
+        assert '"type":"text_delta","text":"hello "' in text_out
+        assert "event: message_stop" in text_out
+
+        with SessionLocal() as db:
+            logs = db.query(RelayUsageLog).filter_by(api_key_id=key_id).order_by(RelayUsageLog.id).all()
+            assert len(logs) == 2
+            assert logs[0].cache_read_tokens == 800 and logs[0].saved_amount_usd > 0
+            assert logs[1].cache_read_tokens == 400 and logs[1].output_tokens == 20 and logs[1].error_code == ""
