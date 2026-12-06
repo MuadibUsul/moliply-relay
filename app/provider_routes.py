@@ -438,12 +438,21 @@ async def provider_codex_device_poll(
         return res
 
     ch = _ensure_shared_pool_channel(db, "codex")
+    acct_identity = res.get("account_email") or res["access_token"][:32]
+    fp = account_pool.compute_account_fingerprint("codex", acct_identity)
+    dup = db.query(RelayPoolAccount).filter(
+        RelayPoolAccount.account_fingerprint == fp,
+        RelayPoolAccount.status != "DISABLED",
+    ).first()
+    if dup is not None:
+        return {"status": "error", "detail": "该 Codex 订阅账号已在共享池托管中，请勿重复托管"}
     exp_at = utcnow() + timedelta(seconds=max(60, int(res.get("expires_in") or 3600)))
     acct = RelayPoolAccount(
         channel_id=ch.id,
         owner_email=email,
         provider_type="codex",
         plan_tier=res.get("plan_tier") or "Plus",
+        account_fingerprint=fp,
         label=res.get("account_email") or f"codex-{email.split('@')[0]}",
         auth_scheme="bearer",
         access_token_enc=encrypt_text(res["access_token"]),
@@ -494,12 +503,21 @@ async def provider_claude_oauth_complete(
         raise HTTPException(status_code=400, detail=str(exc)) from None
 
     ch = _ensure_shared_pool_channel(db, "claude")
+    acct_identity = res.get("account_email") or res["access_token"][:32]
+    fp = account_pool.compute_account_fingerprint("claude", acct_identity)
+    dup = db.query(RelayPoolAccount).filter(
+        RelayPoolAccount.account_fingerprint == fp,
+        RelayPoolAccount.status != "DISABLED",
+    ).first()
+    if dup is not None:
+        raise HTTPException(status_code=409, detail="该 Claude 订阅账号已在共享池托管中，请勿重复托管")
     exp_at = utcnow() + timedelta(seconds=max(60, int(res.get("expires_in") or 3600)))
     acct = RelayPoolAccount(
         channel_id=ch.id,
         owner_email=email,
         provider_type="claude",
         plan_tier=res.get("plan_tier") or "Pro",
+        account_fingerprint=fp,
         label=res.get("account_email") or f"claude-{email.split('@')[0]}",
         auth_scheme="bearer",
         access_token_enc=encrypt_text(res["access_token"]),
@@ -574,6 +592,13 @@ async def provider_batch_import_accounts(
                 errors.append(f"第 {idx} 行: {exc}")
                 continue
 
+        fp = account_pool.compute_account_fingerprint(body.provider_type, label if "@" in label else tok)
+        if db.query(RelayPoolAccount.id).filter(
+            RelayPoolAccount.account_fingerprint == fp,
+            RelayPoolAccount.status != "DISABLED",
+        ).first() is not None:
+            errors.append(f"第 {idx} 行: 该账号已在池中，跳过重复托管")
+            continue
         extra_hdrs = {"anthropic-beta": "oauth-2025-04-20"} if body.provider_type == "claude" and access_tok.startswith("sk-ant-oat") else {}
         scheme = "x-api-key" if (body.provider_type == "claude" and not extra_hdrs) else "bearer"
         acct = RelayPoolAccount(
@@ -581,6 +606,7 @@ async def provider_batch_import_accounts(
             owner_email=email,
             provider_type=body.provider_type,
             plan_tier=plan_tier,
+            account_fingerprint=fp,
             label=label[:120],
             auth_scheme=scheme,
             access_token_enc=encrypt_text(access_tok),

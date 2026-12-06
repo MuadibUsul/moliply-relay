@@ -25,6 +25,11 @@ _DEDUP_UNTIL: dict[str, float] = {}
 def reset_alert_dedup() -> None:
     with _LOCK:
         _DEDUP_UNTIL.clear()
+    try:
+        from app.engine.state_store import state_store
+        state_store.reset_all()
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def _deliver_all(
@@ -137,11 +142,10 @@ def send_ops_alert(
     sync: bool = False,
 ) -> dict[str, Any]:
     if dedup_key and cooldown_seconds > 0:
-        now = time.monotonic()
-        with _LOCK:
-            if _DEDUP_UNTIL.get(dedup_key, 0.0) > now:
-                return {"sent": False, "suppressed": True}
-            _DEDUP_UNTIL[dedup_key] = now + cooldown_seconds
+        from app.engine.state_store import state_store
+
+        if not state_store.acquire_dedup_window(f"alert:{dedup_key}", cooldown_seconds):
+            return {"sent": False, "suppressed": True}
 
     has_any = any(
         [

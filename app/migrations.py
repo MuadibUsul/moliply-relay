@@ -580,6 +580,28 @@ def _down_0014(conn) -> None:
         conn.execute(text("DROP TABLE relay_provider_ledgers"))
 
 
+def _up_0015(conn) -> None:
+    """Idempotency unique index on provider earnings ledger + duplicate hosting fingerprint."""
+    _add_col_if_missing(conn, "relay_pool_accounts", "account_fingerprint", "VARCHAR(64) NOT NULL DEFAULT ''")
+    if _has_table(conn, "relay_pool_accounts"):
+        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_relay_pool_accounts_fp ON relay_pool_accounts (account_fingerprint)"))
+    if _has_table(conn, "relay_provider_ledgers"):
+        conn.execute(
+            text(
+                """
+                CREATE UNIQUE INDEX IF NOT EXISTS uq_relay_provider_ledgers_req
+                ON relay_provider_ledgers (request_id) WHERE request_id <> ''
+                """
+            )
+        )
+
+
+def _down_0015(conn) -> None:
+    conn.execute(text("DROP INDEX IF EXISTS uq_relay_provider_ledgers_req"))
+    conn.execute(text("DROP INDEX IF EXISTS ix_relay_pool_accounts_fp"))
+    _drop_col_if_present(conn, "relay_pool_accounts", "account_fingerprint")
+
+
 MIGRATIONS: tuple[tuple[str, Callable, Callable], ...] = (
     ("0001_groups_and_isolation", _up_0001, _down_0001),
     ("0002_channel_ha_patrol", _up_0002, _down_0002),
@@ -595,6 +617,7 @@ MIGRATIONS: tuple[tuple[str, Callable, Callable], ...] = (
     ("0012_account_pool_channel", _up_0012, _down_0012),
     ("0013_subscription_pool", _up_0013, _down_0013),
     ("0014_crowdsourced_pool_earn", _up_0014, _down_0014),
+    ("0015_hardening_constraints", _up_0015, _down_0015),
 )
 
 

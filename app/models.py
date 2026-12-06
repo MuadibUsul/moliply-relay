@@ -331,6 +331,7 @@ class RelayPoolAccount(Base):
     owner_email: Mapped[str] = mapped_column(String(160), nullable=False, default="", index=True)
     provider_type: Mapped[str] = mapped_column(String(32), nullable=False, default="openai", index=True)
     plan_tier: Mapped[str] = mapped_column(String(32), nullable=False, default="Plus")
+    account_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False, default="", index=True)
     label: Mapped[str] = mapped_column(String(120), nullable=False, default="")
     auth_scheme: Mapped[str] = mapped_column(String(24), nullable=False, default="bearer")
     access_token_enc: Mapped[str] = mapped_column(Text, nullable=False, default="")

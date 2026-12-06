@@ -227,3 +227,42 @@ def evaluate_spend_anomaly(
         sync=sync_alert,
     )
     return {"triggered": True, "frozen": frozen, "spend_5m_usd": round(s5, 4), "spend_1h_usd": round(s60, 4)}
+
+
+def check_in_memory_distillation_guard(
+    *,
+    key_id: int,
+    owner_email: str,
+    raw_body: bytes,
+    model: str,
+    threshold_per_min: int = 45,
+) -> RateLimitResult:
+    """Zero-retention in-memory anti-distillation burst guard.
+
+    Computes an irreversible SHA-256 digest of the leading payload structure in memory
+    (never storing or logging any prompt text). Blocks automated identical-template
+    distillation floods before they can trigger upstream shared-pool bans.
+    """
+    import hashlib
+
+    if not raw_body or threshold_per_min <= 0:
+        return RateLimitResult(allowed=True)
+    # Hash only the key + model + first 512 bytes (structural template prefix) -> discard immediately
+    digest = hashlib.sha256(f"{key_id}:{model}:".encode("utf-8") + raw_body[:512]).hexdigest()[:16]
+    hits = state_store.incr_window_counter("distill", f"{key_id}:{digest}", window_seconds=60)
+    if hits > threshold_per_min:
+        send_ops_alert(
+            "疑似自动化模型蒸馏高频突发已拦截",
+            f"Key #{key_id} ({owner_email or 'unknown'}) 在 60 秒内对模型 `{model}` 发送了 {hits} 次同模板重复请求，已触发零留存防蒸馏保护拦截。",
+            severity="warning",
+            dedup_key=f"relay:distill:{key_id}:{digest}",
+            cooldown_seconds=300,
+        )
+        return RateLimitResult(
+            allowed=False,
+            status_code=429,
+            error_code="distillation_burst_detected",
+            message="Automated high-frequency identical template burst detected; please slow down.",
+            headers={"Retry-After": "60"},
+        )
+    return RateLimitResult(allowed=True)

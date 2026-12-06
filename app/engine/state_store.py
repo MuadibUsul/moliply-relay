@@ -144,6 +144,8 @@ class StateStore:
         self._mem_rpm: dict[str, tuple[float, float]] = {}
         self._mem_tpm: dict[str, tuple[int, float]] = {}
         self._mem_spend: dict[str, tuple[float, float]] = {}
+        self._mem_kv: dict[str, tuple[str, float]] = {}
+        self._mem_counters: dict[str, tuple[int, float]] = {}
 
     def _pfx(self, sub: str) -> str:
         return f"{settings.redis_key_prefix}:{sub}"
@@ -178,6 +180,8 @@ class StateStore:
             self._mem_watermarks.clear()
             self._mem_telemetry.clear()
             self._mem_subkey_cd.clear()
+            self._mem_kv.clear()
+            self._mem_counters.clear()
             self._mem_conc.clear()
             self._mem_rpm.clear()
             self._mem_tpm.clear()
@@ -856,6 +860,99 @@ class StateStore:
             for k in expired:
                 bucket.pop(k, None)
             return set(bucket.keys())
+
+    # ---- Distributed Ephemeral JSON KV, Dedup & Sliding Counters -----------
+
+    def set_ephemeral_json(self, scope: str, key_id: str, payload: dict[str, Any], ttl_seconds: int = 900) -> None:
+        raw = json.dumps(payload, separators=(",", ":"))
+        full_key = f"kv:{scope}:{key_id}"
+        ttl = max(5, int(ttl_seconds))
+        r = self._client()
+        if r is not None:
+            try:
+                r.set(self._pfx(full_key), raw, ex=ttl)
+                return
+            except Exception:  # noqa: BLE001
+                pass
+        with self._lock:
+            self._mem_kv[full_key] = (raw, time.monotonic() + ttl)
+
+    def get_ephemeral_json(self, scope: str, key_id: str) -> dict[str, Any] | None:
+        full_key = f"kv:{scope}:{key_id}"
+        r = self._client()
+        if r is not None:
+            try:
+                raw = r.get(self._pfx(full_key))
+                return json.loads(raw) if raw else None
+            except Exception:  # noqa: BLE001
+                pass
+        now = time.monotonic()
+        with self._lock:
+            entry = self._mem_kv.get(full_key)
+            if not entry:
+                return None
+            raw, exp = entry
+            if exp <= now:
+                self._mem_kv.pop(full_key, None)
+                return None
+            try:
+                return json.loads(raw)
+            except ValueError:
+                return None
+
+    def delete_ephemeral(self, scope: str, key_id: str) -> None:
+        full_key = f"kv:{scope}:{key_id}"
+        r = self._client()
+        if r is not None:
+            try:
+                r.delete(self._pfx(full_key))
+            except Exception:  # noqa: BLE001
+                pass
+        with self._lock:
+            self._mem_kv.pop(full_key, None)
+
+    def acquire_dedup_window(self, dedup_key: str, ttl_seconds: int = 300) -> bool:
+        """Atomic distributed deduplication gate (True = allowed to fire, False = suppressed)."""
+        ttl = max(1, int(ttl_seconds))
+        full_key = f"dedup:{dedup_key}"
+        r = self._client()
+        if r is not None:
+            try:
+                return bool(r.set(self._pfx(full_key), "1", nx=True, ex=ttl))
+            except Exception:  # noqa: BLE001
+                pass
+        now = time.monotonic()
+        with self._lock:
+            entry = self._mem_kv.get(full_key)
+            if entry and entry[1] > now:
+                return False
+            self._mem_kv[full_key] = ("1", now + ttl)
+            return True
+
+    def incr_window_counter(self, scope: str, key_id: str, window_seconds: int = 60) -> int:
+        """Increment a short-window counter (used for zero-retention hash-based abuse detection)."""
+        ttl = max(5, int(window_seconds))
+        full_key = f"cnt:{scope}:{key_id}"
+        r = self._client()
+        if r is not None:
+            try:
+                rk = self._pfx(full_key)
+                pipe = r.pipeline()
+                pipe.incr(rk)
+                pipe.expire(rk, ttl)
+                val, _ = pipe.execute()
+                return int(val or 1)
+            except Exception:  # noqa: BLE001
+                pass
+        now = time.monotonic()
+        with self._lock:
+            cur = self._mem_counters.get(full_key)
+            if not cur or cur[1] <= now:
+                self._mem_counters[full_key] = (1, now + ttl)
+                return 1
+            nxt = cur[0] + 1
+            self._mem_counters[full_key] = (nxt, cur[1])
+            return nxt
 
 
 state_store = StateStore()

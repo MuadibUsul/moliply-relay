@@ -16,13 +16,14 @@ import asyncio
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from decimal import Decimal
+import hashlib
 import logging
 import random
 import socket
 import time
 from urllib.parse import urlsplit
 import uuid
-from typing import Any
+from typing import Any, Mapping
 
 import httpx
 from sqlalchemy import func, select
@@ -117,6 +118,45 @@ async def verify_proxy_quality(
     return {"ok": True, "tcp_ms": tcp_ms, "ttfb_ms": ttfb_ms, "detail": "ok"}
 
 
+def compute_account_fingerprint(provider_type: str, identity: str) -> str:
+    """Stable SHA-256 fingerprint preventing duplicate hosting of the same upstream account."""
+    raw = f"{(provider_type or 'openai').strip().lower()}:{(identity or '').strip().lower()}"
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def update_account_window_from_headers(
+    db: Session,
+    account_id: int,
+    headers: Mapping[str, str] | None,
+) -> None:
+    """Parse upstream ratelimit remaining/limit headers and update real 5h/week quota percentages."""
+    if not headers:
+        return
+    lower = {k.lower(): v for k, v in headers.items()}
+    pairs = (
+        ("anthropic-ratelimit-tokens-remaining", "anthropic-ratelimit-tokens-limit"),
+        ("anthropic-ratelimit-requests-remaining", "anthropic-ratelimit-requests-limit"),
+        ("x-ratelimit-remaining-tokens", "x-ratelimit-limit-tokens"),
+        ("x-ratelimit-remaining-requests", "x-ratelimit-limit-requests"),
+    )
+    ratios: list[float] = []
+    for rem_k, lim_k in pairs:
+        try:
+            rem = float(lower.get(rem_k, ""))
+            lim = float(lower.get(lim_k, ""))
+            if lim > 0 and rem >= 0:
+                ratios.append(max(0.0, min(1.0, rem / lim)))
+        except ValueError:
+            continue
+    if not ratios:
+        return
+    pct = int(round(min(ratios) * 100))
+    acct = db.get(RelayPoolAccount, account_id)
+    if acct is not None and acct.window_5h_remaining_pct != pct:
+        acct.window_5h_remaining_pct = pct
+        db.commit()
+
+
 def settle_provider_earning(
     db: Session,
     account_id: int,
@@ -125,10 +165,15 @@ def settle_provider_earning(
     model: str,
     retail_usd: Decimal,
 ) -> Decimal:
-    """Credit the owner of a user-hosted shared pool account (70% provider / 30% platform)."""
+    """Idempotently credit the owner of a user-hosted shared pool account (70% provider / 30% platform)."""
     acct = db.get(RelayPoolAccount, account_id)
     if acct is None:
         return Decimal("0")
+    req_id = (request_id or "").strip()[:64]
+    if req_id:
+        existing = db.query(RelayProviderLedger.id).filter(RelayProviderLedger.request_id == req_id).first()
+        if existing is not None:
+            return Decimal("0")
     acct.total_requests = int(acct.total_requests or 0) + 1
     acct.reputation_score = min(100, int(acct.reputation_score or 50) + 1)
     owner = (acct.owner_email or "").strip().lower()
@@ -141,7 +186,7 @@ def settle_provider_earning(
             RelayProviderLedger(
                 owner_email=owner,
                 account_id=acct.id,
-                request_id=request_id,
+                request_id=req_id,
                 model=model[:96],
                 retail_usd=Decimal(retail_usd).quantize(Decimal("0.000001")),
                 provider_share_usd=share,

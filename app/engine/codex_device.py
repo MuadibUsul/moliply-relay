@@ -22,6 +22,7 @@ from urllib.parse import urlencode
 import httpx
 
 from app.config import settings
+from app.engine.state_store import state_store
 
 # OpenAI Codex CLI public OAuth device-code endpoints
 CODEX_CLIENT_ID = "app_EMoamEEZ73f0CkXaXp7hrann"
@@ -38,17 +39,8 @@ CLAUDE_TOKEN_URL = "https://console.anthropic.com/v1/oauth/token"
 CLAUDE_REDIRECT_URI = "https://console.anthropic.com/oauth/code/callback"
 CLAUDE_SCOPES = "org:create_api_key user:profile user:inference"
 
-# In-memory short-lived pending auth attempts (TTL = 15 minutes)
-_PENDING_CODEX: dict[str, dict[str, Any]] = {}
-_PENDING_CLAUDE: dict[str, dict[str, Any]] = {}
+# Short-lived pending auth attempts stored in Redis via state_store (multi-worker safe, TTL = 15m)
 _ATTEMPT_TTL_SEC = 900
-
-
-def _prune_expired(store: dict[str, dict[str, Any]]) -> None:
-    now = time.monotonic()
-    stale = [k for k, v in store.items() if now - v.get("created_mono", 0.0) > _ATTEMPT_TTL_SEC]
-    for k in stale:
-        store.pop(k, None)
 
 
 def _decode_jwt_payload(tok: str) -> dict[str, Any]:
@@ -77,7 +69,6 @@ async def start_codex_device_auth(
     proxy_url: str | None = None,
 ) -> dict[str, Any]:
     """Request a one-time 8-char Codex device code from OpenAI."""
-    _prune_expired(_PENDING_CODEX)
     client_id = _codex_client_id()
     async with httpx.AsyncClient(proxy=proxy_url or None, timeout=15.0, follow_redirects=False) as client:
         resp = await client.post(
@@ -95,15 +86,19 @@ async def start_codex_device_auth(
         raise RuntimeError("OpenAI 返回缺少 device_auth_id 或 user_code")
 
     session_id = secrets.token_urlsafe(18)
-    _PENDING_CODEX[session_id] = {
-        "owner_email": owner_email,
-        "proxy_id": proxy_id,
-        "proxy_url": proxy_url or "",
-        "device_auth_id": device_auth_id,
-        "user_code": user_code,
-        "client_id": client_id,
-        "created_mono": time.monotonic(),
-    }
+    state_store.set_ephemeral_json(
+        "codex_device",
+        session_id,
+        {
+            "owner_email": owner_email,
+            "proxy_id": proxy_id,
+            "proxy_url": proxy_url or "",
+            "device_auth_id": device_auth_id,
+            "user_code": user_code,
+            "client_id": client_id,
+        },
+        ttl_seconds=_ATTEMPT_TTL_SEC,
+    )
     return {
         "session_id": session_id,
         "user_code": user_code,
@@ -115,8 +110,7 @@ async def start_codex_device_auth(
 
 async def poll_codex_device_auth(session_id: str, *, owner_email: str) -> dict[str, Any]:
     """Poll OpenAI deviceauth/token; once approved, exchange for access_token & refresh_token."""
-    _prune_expired(_PENDING_CODEX)
-    st = _PENDING_CODEX.get(session_id)
+    st = state_store.get_ephemeral_json("codex_device", session_id)
     if not st or st.get("owner_email") != owner_email:
         return {"status": "expired", "detail": "授权会话已过期，请重新发起"}
 
@@ -157,7 +151,7 @@ async def poll_codex_device_auth(session_id: str, *, owner_email: str) -> dict[s
 
         tok = tok_resp.json()
 
-    _PENDING_CODEX.pop(session_id, None)
+    state_store.delete_ephemeral("codex_device", session_id)
     access_token = str(tok.get("access_token") or "").strip()
     refresh_token = str(tok.get("refresh_token") or "").strip()
     expires_in = int(tok.get("expires_in") or 3600)
@@ -214,7 +208,6 @@ def start_claude_oauth_pkce(
     proxy_url: str | None = None,
 ) -> dict[str, Any]:
     """Create a Claude OAuth 2.0 PKCE authorize link (user pastes `code#state` back)."""
-    _prune_expired(_PENDING_CLAUDE)
     verifier = secrets.token_urlsafe(48)
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode("ascii")).digest()).rstrip(b"=").decode("ascii")
     state = secrets.token_urlsafe(24)
@@ -230,15 +223,19 @@ def start_claude_oauth_pkce(
         "state": state,
     })
     session_id = secrets.token_urlsafe(18)
-    _PENDING_CLAUDE[session_id] = {
-        "owner_email": owner_email,
-        "proxy_id": proxy_id,
-        "proxy_url": proxy_url or "",
-        "verifier": verifier,
-        "state": state,
-        "client_id": client_id,
-        "created_mono": time.monotonic(),
-    }
+    state_store.set_ephemeral_json(
+        "claude_pkce",
+        session_id,
+        {
+            "owner_email": owner_email,
+            "proxy_id": proxy_id,
+            "proxy_url": proxy_url or "",
+            "verifier": verifier,
+            "state": state,
+            "client_id": client_id,
+        },
+        ttl_seconds=_ATTEMPT_TTL_SEC,
+    )
     return {
         "session_id": session_id,
         "authorize_url": f"{CLAUDE_AUTH_URL}?{params}",
@@ -253,8 +250,7 @@ async def complete_claude_oauth_pkce(
     owner_email: str,
 ) -> dict[str, Any]:
     """Exchange a pasted Claude `code#state` grant for access_token & refresh_token."""
-    _prune_expired(_PENDING_CLAUDE)
-    st = _PENDING_CLAUDE.get(session_id)
+    st = state_store.get_ephemeral_json("claude_pkce", session_id)
     if not st or st.get("owner_email") != owner_email:
         raise RuntimeError("Claude 授权会话已过期，请重新发起")
 
@@ -284,7 +280,7 @@ async def complete_claude_oauth_pkce(
         raise RuntimeError(f"Claude 授权码兑换失败 (HTTP {resp.status_code}): {resp.text[:200]}")
 
     tok = resp.json()
-    _PENDING_CLAUDE.pop(session_id, None)
+    state_store.delete_ephemeral("claude_pkce", session_id)
     access_token = str(tok.get("access_token") or "").strip()
     refresh_token = str(tok.get("refresh_token") or "").strip()
     if not access_token:

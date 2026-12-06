@@ -4,9 +4,11 @@ services:
   redis:
     image: redis:7-alpine
     restart: unless-stopped
-    mem_limit: 64m
+    mem_limit: 256m
     pids_limit: 64
-    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "48mb", "--maxmemory-policy", "allkeys-lru"]
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "192mb", "--maxmemory-policy", "volatile-lru"]
+    volumes:
+      - moliply_redis_data:/data
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 10s
@@ -19,7 +21,7 @@ services:
       context: .
       dockerfile: Dockerfile
     restart: unless-stopped
-    mem_limit: 384m
+    mem_limit: 1024m
     pids_limit: 256
     security_opt:
       - no-new-privileges:true
@@ -38,3 +40,4 @@ services:
 
 volumes:
   moliply_relay_data:
+  moliply_redis_data:

@@ -562,6 +562,20 @@ async def _proxy(
             headers=rl_res.headers or {},
         )
 
+    # Zero-retention in-memory anti-distillation burst guard (never stores/logs prompt text)
+    distill_res = risk.check_in_memory_distillation_guard(
+        key_id=api_key.id,
+        owner_email=owner_email,
+        raw_body=raw_body,
+        model=model,
+    )
+    if not distill_res.allowed:
+        return JSONResponse(
+            adapters.protocol_error_response(protocol, distill_res.status_code, distill_res.message, distill_res.error_code),
+            status_code=distill_res.status_code,
+            headers=distill_res.headers or {},
+        )
+
     # Enforce strict per-group concurrency isolation pool
     if not state_store.acquire_slot(f"grp:{eff_group}", req_id, grp_max_conc, lease_seconds=330):
         return JSONResponse(
@@ -1129,6 +1143,8 @@ async def _proxy(
             if is_stream:
                 if managed is None and resp.status_code < 400:
                     ch_router.record_upstream_ratelimit_headers(cid, resp.headers)
+                    if pool_lease is not None:
+                        account_pool.update_account_window_from_headers(db, pool_lease.account_id, resp.headers)
                 out_h = _managed_response_headers(managed.key, resp, cred.secret, True) if managed is not None else {
                     k: v for k, v in resp.headers.items() if k.lower() not in _DROP_STREAM_HEADERS
                 }
@@ -1382,6 +1398,8 @@ async def _proxy(
                 if sc < 400:
                     if managed is None:
                         ch_router.record_upstream_ratelimit_headers(cid, resp.headers)
+                        if pool_lease is not None:
+                            account_pool.update_account_window_from_headers(db, pool_lease.account_id, resp.headers)
                     ch_router.record_channel_success(db, cid, was_probe=is_probe, ttft_ms=int((time.monotonic() - t0) * 1000))
                     try:
                         usage = adapters.extract_usage_from_json(protocol, json.loads(content))

@@ -23,7 +23,7 @@ from app.alerts import send_ops_alert
 from app.config import settings
 from app.engine import account_pool, accounting, adapters, credentials, model_discovery, reconcile, router as ch_router, subscription_accounts, subscription_pool
 from app.engine.state_store import state_store
-from app.models import RelayChannel, utcnow
+from app.models import RelayChannel, RelayModelPrice, utcnow
 
 logger = logging.getLogger(__name__)
 _PROACTIVE_REFRESH_WINDOW = timedelta(minutes=15)
@@ -213,6 +213,29 @@ def evaluate_pool_health(db, *, notify: bool = True) -> list[dict[str, Any]]:
     return alerts
 
 
+def check_pricing_margin_safety(db: Any, *, notify: bool = True) -> list[dict[str, Any]]:
+    """Detect inverted or suspiciously low retail margins on active models."""
+    rows = db.query(RelayModelPrice).filter(RelayModelPrice.active.is_(True)).all()
+    flagged: list[dict[str, Any]] = []
+    for p in rows:
+        mult = float(p.retail_multiplier or 1.0)
+        in_p = float(p.input_per_1m or 0)
+        out_p = float(p.output_per_1m or 0)
+        if mult < 0.85 or (in_p == 0 and out_p > 0):
+            flagged.append({"model": p.model_pattern, "retail_multiplier": mult, "input_per_1m": in_p, "output_per_1m": out_p})
+    if flagged and notify:
+        sample = ", ".join(f"{x['model']} ({x['retail_multiplier']}x)" for x in flagged[:5])
+        send_ops_alert(
+            "模型定价倒挂/低毛利预警",
+            f"检测到 {len(flagged)} 个已上架模型存在低倍率或零输入价风险：{sample}，请及时核对模型定价避免亏本。",
+            severity="warning",
+            dedup_key="relay:pricing_margin_inversion",
+            cooldown_seconds=3600,
+            metadata={"flagged_count": len(flagged)},
+        )
+    return flagged
+
+
 async def run_patrol_cycle_once(session_factory: sessionmaker, *, probe_channels: bool = True) -> dict[str, Any]:
     """Execute one complete health patrol + orphan lease sweep cycle."""
     now = utcnow()
@@ -261,6 +284,7 @@ async def run_patrol_cycle_once(session_factory: sessionmaker, *, probe_channels
             warm_result = await _warm_cycle(session_factory)
     with session_factory() as db:
         low_pools = evaluate_pool_health(db, notify=True)
+        margin_alerts = check_pricing_margin_safety(db, notify=True)
 
     return {
         "checked_channels": len(results),
@@ -269,6 +293,7 @@ async def run_patrol_cycle_once(session_factory: sessionmaker, *, probe_channels
         "results": results,
         "low_pools": low_pools,
         "account_pool_patrol": pool_patrol,
+        "margin_alerts": margin_alerts,
         "subscription_pool_patrol": sub_pool_patrol,
         "warming": warm_result,
     }
