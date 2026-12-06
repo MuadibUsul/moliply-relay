@@ -117,6 +117,7 @@
     </nav>
     <div id="user-area" style="display:flex;align-items:center;gap:8px;font-size:13px">
       <span id="user-email-lbl" class="muted">未登录</span>
+      <button type="button" class="btn btn-primary hidden" id="btn-login-top" onclick="switchTab('earn')">登录 / 注册</button>
       <button type="button" class="btn hidden" id="btn-logout" onclick="logoutProvider()">退出</button>
     </div>
   </header>
@@ -283,8 +284,8 @@
   <div id="toast" class="toast hidden"></div>
 
   <script>
-    let P_TOKEN = localStorage.getItem('moli_provider_jwt') || localStorage.getItem('moli_relay_jwt') || '';
-    let P_EMAIL = localStorage.getItem('moli_provider_email') || localStorage.getItem('moli_relay_email') || '';
+    let P_TOKEN = localStorage.getItem('moli_provider_jwt') || localStorage.getItem('moli_jwt') || '';
+    let P_EMAIL = localStorage.getItem('moli_provider_email') || localStorage.getItem('moli_email') || '';
     let ACTIVE_TAB = 'earn';
     let AUTH_MODE = 'login';
     let SELECTED_REGION = 'auto';
@@ -330,12 +331,15 @@
     function updateUserBar() {
       const lbl = document.getElementById('user-email-lbl');
       const out = document.getElementById('btn-logout');
+      const lin = document.getElementById('btn-login-top');
       if (P_TOKEN) {
         lbl.textContent = P_EMAIL || '已登录号主';
         out.classList.remove('hidden');
+        lin.classList.add('hidden');
       } else {
         lbl.textContent = '未登录';
         out.classList.add('hidden');
+        lin.classList.remove('hidden');
       }
     }
 
