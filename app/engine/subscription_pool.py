@@ -51,7 +51,11 @@ POOL_STATES = frozenset({"ACTIVE", "COOLDOWN", "REAUTH", "BANNED", "DISABLED"})
 _IDLE_TRANSIENT_COOLDOWN_SEC = 60
 _EGRESS_FAILURE_COOLDOWN_SEC = 120
 _REAUTH_BAN_THRESHOLD = 3
-_SLOT_TTL_SECONDS = 330
+# Concurrency slots are Redis ZSET members with an expiry, so a worker that dies
+# mid-stream only parks an account for this long. Kept well above a normal
+# first-byte wait, and short enough that one crash does not strand a
+# single-slot account for minutes.
+_SLOT_TTL_SECONDS = 90
 _SESSION_SLOT_RE = re.compile(r"\{session\}")
 _EGRESS_IP_RE = re.compile(r"^[0-9a-fA-F:.]{3,64}$")
 
