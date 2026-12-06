@@ -392,21 +392,85 @@
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button class="btn" type="button" onclick="runPatrolNow()">⚡ 全池主动巡检</button>
-          <button class="btn btn-primary" type="button" id="btn-toggle-intake" onclick="toggleChannelIntake()">+ 接入新渠道 / 批量建池</button>
+          <button class="btn btn-primary" type="button" onclick="openPoolWizard()">+ 新建号池渠道</button>
+          <button class="btn" type="button" id="btn-toggle-intake" onclick="toggleChannelIntake()">+ 接入商业 API / 订阅</button>
         </div>
       </div>
 
       <div id="channel-intake-drawer" class="card hidden" style="margin-bottom:16px">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px;padding-bottom:12px;border-bottom:1px solid var(--line)">
           <div class="seg-bar" role="tablist" aria-label="渠道接入方式">
-            <button type="button" class="seg-btn active" id="seg-intake-official" onclick="setChannelIntakeTab('official')">1. 官方 API 验活建池（推荐）</button>
-            <button type="button" class="seg-btn" id="seg-intake-custom" onclick="setChannelIntakeTab('custom')">2. 自定义 / 多代理批量建池</button>
-            <button type="button" class="seg-btn" id="seg-intake-subscription" onclick="setChannelIntakeTab('subscription')">3. 订阅账号授权池</button>
+            <button type="button" class="seg-btn active" id="seg-intake-pool" onclick="setChannelIntakeTab('pool')">1. 号池渠道（多账号轮询）</button>
+            <button type="button" class="seg-btn" id="seg-intake-official" onclick="setChannelIntakeTab('official')">2. 商业 API Key</button>
+            <button type="button" class="seg-btn" id="seg-intake-subscription" onclick="setChannelIntakeTab('subscription')">3. 官方订阅授权 (OAuth)</button>
+            <button type="button" class="seg-btn" id="seg-intake-custom" onclick="setChannelIntakeTab('custom')">4. 高级自定义渠道</button>
           </div>
           <button type="button" class="btn" onclick="toggleChannelIntake(false)">收起面板 ×</button>
         </div>
 
-        <section id="intake-pane-official" class="official-pool" style="margin-bottom:0" aria-labelledby="ch-official-title">
+        <section id="intake-pane-pool">
+          <form onsubmit="createPoolChannelWizard(event)" autocomplete="off">
+            <div style="margin-bottom:12px">
+              <h2 style="font-size:16px;margin:0 0 4px">一步创建「号池渠道」（把多个账号 / Token 打包成一条高可用渠道）</h2>
+              <p class="ops-muted" style="margin:0">用户照常调用中转站，网关自动在号池里轮询分配；遇到 429 自动冷却、401/403 自动摘除并无缝切到下一个健康账号，用户完全无感。</p>
+            </div>
+
+            <div style="margin-bottom:12px">
+              <label class="lbl" style="font-weight:600">第 1 步：点选你要建哪种号池（自动填好地址和协议）</label>
+              <div class="tpl-pills" style="margin-top:6px">
+                <button type="button" class="tpl-pill" onclick="applyPoolWizTpl('OpenAI-号池','openai','https://api.openai.com/v1')">OpenAI / GPT</button>
+                <button type="button" class="tpl-pill" onclick="applyPoolWizTpl('Claude-号池','anthropic','https://api.anthropic.com')">Anthropic / Claude</button>
+                <button type="button" class="tpl-pill" onclick="applyPoolWizTpl('Gemini-号池','gemini','https://generativelanguage.googleapis.com')">Google / Gemini</button>
+                <button type="button" class="tpl-pill" onclick="applyPoolWizTpl('DeepSeek-号池','openai','https://api.deepseek.com')">DeepSeek</button>
+                <button type="button" class="tpl-pill" onclick="applyPoolWizTpl('中转站-号池','openai','')">其他 OpenAI 兼容中转</button>
+              </div>
+            </div>
+
+            <div style="display:grid;grid-template-columns:1.2fr 1fr 1.8fr;gap:10px;margin-bottom:10px">
+              <div>
+                <label class="lbl">号池名称</label>
+                <input class="field" id="pw-name" placeholder="如 GPT-号池" value="OpenAI-号池" minlength="2" maxlength="96" required />
+              </div>
+              <div>
+                <label class="lbl">协议类型</label>
+                <select class="field" id="pw-proto">
+                  <option value="openai">OpenAI (/v1/chat)</option>
+                  <option value="anthropic">Anthropic (/v1/messages)</option>
+                  <option value="gemini">Gemini (/v1beta)</option>
+                </select>
+              </div>
+              <div>
+                <label class="lbl">上游接口地址 (Base URL)</label>
+                <input class="field" id="pw-base" type="url" value="https://api.openai.com/v1" placeholder="https://api.openai.com/v1" required />
+              </div>
+            </div>
+
+            <div style="margin-bottom:10px">
+              <label class="lbl" style="font-weight:600">第 2 步：把账号 Token / Key 粘贴到下面（一行一个，可先粘 1 个，后面随时追加）</label>
+              <textarea class="field" id="pw-lines" rows="4" spellcheck="false" autocomplete="off" style="font-family:var(--mono);font-size:12px" placeholder="最简单直接一行贴一个 Token：&#10;sk-xxxx-账号1&#10;sk-yyyy-账号2&#10;&#10;也可以带备注或独立代理（用竖线 | 隔开）：&#10;老板1号|sk-zzzz|http://proxy:8080"></textarea>
+            </div>
+
+            <details class="adv-box" style="margin-bottom:12px">
+              <summary>选填高级项：绑定出口代理 IP、调整分组/并发/支持模型（新手可跳过，默认已配好）</summary>
+              <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:8px">
+                <div><label class="lbl">所属分组</label><input class="field" id="pw-group" value="default" maxlength="48" /></div>
+                <div><label class="lbl">单账号最大并发</label><input class="field" id="pw-conc" type="number" value="4" min="1" max="100" /></div>
+                <div><label class="lbl">支持模型（* 为全部）</label><input class="field" id="pw-models" value="*" placeholder="如 gpt-4o, gpt-4o-mini" /></div>
+              </div>
+              <div style="margin-top:8px">
+                <label class="lbl">批量出口代理（选填，每行 1 个 http:// 或 socks5://，自动按 1 代理 : 5 账号隔离分配）</label>
+                <textarea class="field" id="pw-proxies" rows="2" spellcheck="false" autocomplete="off" style="font-family:var(--mono);font-size:11.5px" placeholder="http://user:pass@1.2.3.4:8080&#10;socks5://user:pass@5.6.7.8:1080"></textarea>
+              </div>
+            </details>
+
+            <div style="display:flex;justify-content:flex-end;align-items:center;gap:10px">
+              <span class="ops-muted" style="font-size:12px">创建后可随时在渠道列表点「管理号池」增删账号</span>
+              <button class="btn btn-primary" id="btn-pw-submit" type="submit" style="min-width:220px;padding:9px 20px">一键创建号池并导入账号</button>
+            </div>
+          </form>
+        </section>
+
+        <section id="intake-pane-official" class="official-pool hidden" style="margin-bottom:0" aria-labelledby="ch-official-title">
           <div class="ops-section-head">
             <div>
               <h2 id="ch-official-title" tabindex="-1">官方 API 号池（自动探活模型列表）</h2>
@@ -1117,11 +1181,83 @@
       const btn = document.getElementById('btn-toggle-intake');
       const open = typeof forceOpen === 'boolean' ? forceOpen : drawer.classList.contains('hidden');
       drawer.classList.toggle('hidden', !open);
-      btn.textContent = open ? '收起接入面板 ▲' : '+ 接入新渠道 / 批量建池';
+      btn.textContent = open ? '收起接入面板 ▲' : '+ 接入商业 API / 订阅';
+    }
+
+    function openPoolWizard() {
+      toggleChannelIntake(true);
+      setChannelIntakeTab('pool');
+      document.getElementById('pw-lines')?.focus();
+    }
+
+    function applyPoolWizTpl(name, proto, base) {
+      document.getElementById('pw-name').value = name;
+      document.getElementById('pw-proto').value = proto;
+      document.getElementById('pw-base').value = base;
+    }
+
+    async function createPoolChannelWizard(e) {
+      e.preventDefault();
+      const btn = document.getElementById('btn-pw-submit');
+      if (btn.disabled) return;
+      btn.disabled = true;
+      try {
+        const name = document.getElementById('pw-name').value.trim();
+        const protocol = document.getElementById('pw-proto').value;
+        const base_url = document.getElementById('pw-base').value.trim();
+        const group_slug = document.getElementById('pw-group').value.trim() || 'default';
+        const maxConc = Number(document.getElementById('pw-conc').value) || 4;
+        const models = (document.getElementById('pw-models').value || '*').split(',').map(s => s.trim()).filter(Boolean);
+        const lines = document.getElementById('pw-lines').value.split('\n').map(s => s.trim()).filter(s => s && !s.startsWith('#'));
+        const proxies = document.getElementById('pw-proxies').value.split('\n').map(s => s.trim()).filter(s => s && !s.startsWith('#'));
+
+        for (let i = 0; i < proxies.length; i++) {
+          const pxName = `${name}-px-${Date.now().toString().slice(-4)}-${i + 1}`;
+          try {
+            await api('/api/v1/admin/relay/pool/proxies', {
+              method: 'POST',
+              body: JSON.stringify({ name: pxName, proxy_url: proxies[i], max_accounts: 5 }),
+            });
+          } catch (_) {}
+        }
+
+        const chRes = await api('/api/v1/admin/relay/channels', {
+          method: 'POST',
+          body: JSON.stringify({
+            name,
+            protocol,
+            auth_type: 'account_pool',
+            base_url,
+            group_slug,
+            models: models.length ? models : ['*'],
+            max_concurrency: Math.max(20, maxConc * Math.max(1, lines.length)),
+          }),
+        });
+        const chId = chRes.channel?.id || chRes.id;
+
+        let added = 0;
+        if (lines.length && chId) {
+          const addRes = await api(`/api/v1/admin/relay/channels/${chId}/pool/accounts`, {
+            method: 'POST',
+            body: JSON.stringify({ lines, auto_assign_proxy: true, max_concurrency: maxConc, weight: 10 }),
+          });
+          added = addRes.added || 0;
+        }
+
+        document.getElementById('pw-lines').value = '';
+        document.getElementById('pw-proxies').value = '';
+        toggleChannelIntake(false);
+        toast(added ? `✓ 号池「${name}」已创建并导入 ${added} 个账号，立即生效！` : `✓ 号池「${name}」已创建，请点「管理号池」导入账号`);
+        loadAll();
+      } catch (err) {
+        toast(err.message);
+      } finally {
+        btn.disabled = false;
+      }
     }
 
     function setChannelIntakeTab(kind) {
-      ['official', 'custom', 'subscription'].forEach(k => {
+      ['pool', 'official', 'custom', 'subscription'].forEach(k => {
         document.getElementById('seg-intake-' + k).classList.toggle('active', k === kind);
         document.getElementById('intake-pane-' + k).classList.toggle('hidden', k !== kind);
       });
@@ -2220,7 +2356,7 @@
         <tr>
           <td><input type="checkbox" class="ch-row-cb" value="${c.id}" onchange="updateSelectedChCount()" aria-label="选择渠道 #${c.id} ${esc(channelLabel)}" /></td>
           <td>
-            <b>#${c.id} ${esc(channelLabel)}</b>${c.pool_tag ? ` <span class="badge" style="font-family:var(--mono)">${esc(c.pool_tag)}</span>` : ''}${c.has_proxy ? ` <span class="badge" title="已绑定独立出口代理">Proxy</span>` : ''}
+            <b>#${c.id} ${esc(channelLabel)}</b>${c.auth_type === 'account_pool' ? ` <span class="badge ${(c.pool_stats?.active||0) > 0 ? 'b-good' : 'b-warn'}">号池 ${c.pool_stats?.active||0}/${c.pool_stats?.total||0} 可用</span>` : ''}${c.pool_tag ? ` <span class="badge" style="font-family:var(--mono)">${esc(c.pool_tag)}</span>` : ''}${c.has_proxy ? ` <span class="badge" title="已绑定独立出口代理">Proxy</span>` : ''}
             <div style="font-size:11px;color:var(--ink-3)">${esc(c.base_url)} · ${esc((c.models||['*']).join(','))}${mapCnt ? ` (+${mapCnt}映射)` : ''}</div>
           </td>
           <td style="font-family:var(--mono);font-size:11.5px">${esc(c.protocol)} · ${esc(c.group_slug)}<div style="font-size:10.5px;color:var(--ink-3)">${managed ? (authorized ? `${providerLabel} 订阅授权` : '订阅授权已断开') : (c.auth_type === 'account_pool' ? `号池 · Active ${(c.pool_stats?.active||0)}/${(c.pool_stats?.total||0)}` : esc(c.auth_type))}</div></td>
@@ -3001,14 +3137,14 @@
         const st = acRes.stats || {};
         document.getElementById('pm-title').textContent = `号池管理 · #${acRes.channel_id} ${acRes.channel_name} (${acRes.protocol})`;
         document.getElementById('pm-stats').innerHTML =
-          `<span class="badge b-good">Active ${st.active||0}</span> ` +
-          `<span class="badge b-warn">Cooldown ${st.cooldown||0}</span> ` +
-          `<span class="badge">Refreshing ${st.refreshing||0}</span> ` +
-          `<span class="badge b-bad">Banned ${st.banned||0}</span> ` +
-          `<span class="badge" style="font-family:var(--mono)">水位 ${Math.round((st.healthy_ratio||0)*100)}%</span>`;
+          `<span class="badge b-good">运行中 ${st.active||0}</span> ` +
+          `<span class="badge b-warn">冷却中 ${st.cooldown||0}</span> ` +
+          `<span class="badge">刷新中 ${st.refreshing||0}</span> ` +
+          `<span class="badge b-bad">已封禁 ${st.banned||0}</span> ` +
+          `<span class="badge" style="font-family:var(--mono)">健康水位 ${Math.round((st.healthy_ratio||0)*100)}%</span>`;
 
         const pxSel = document.getElementById('pm-proxy-sel');
-        pxSel.innerHTML = `<option value="">自动按 1:N 分配代理池（或直连）</option>` +
+        pxSel.innerHTML = `<option value="">自动分配代理池（没配代理则直连）</option>` +
           (pxRes.proxies || []).map(p => `<option value="${p.id}">${esc(p.name)} (${p.bound_accounts}/${p.max_accounts})</option>`).join('');
 
         document.getElementById('pm-proxies-list').innerHTML = (pxRes.proxies || []).map(p =>
@@ -3016,11 +3152,12 @@
         ).join('') || `<span style="font-size:11.5px;color:var(--ink-3)">暂无独立代理节点（默认直连）</span>`;
 
         const statusCls = s => s === 'ACTIVE' ? 'b-good' : (s === 'COOLDOWN' || s === 'REFRESHING' ? 'b-warn' : 'b-bad');
+        const statusTxt = s => ({ ACTIVE: '运行中', COOLDOWN: '冷却中', REFRESHING: '刷新中', BANNED: '已封禁', DISABLED: '已禁用' }[s] || s);
         document.getElementById('pm-acct-tbody').innerHTML = (acRes.accounts || []).map(a => `
           <tr>
             <td><b>#${a.id} ${esc(a.label)}</b><div style="font-size:10.5px;color:var(--ink-3)">${esc(a.proxy_name)} · 权重 ${a.weight} · 配额 ${a.remaining_quota}</div></td>
             <td style="font-family:var(--mono);font-size:11.5px">${a.inflight}/${a.max_concurrency}</td>
-            <td><span class="badge ${statusCls(a.status)}">${esc(a.status)}</span>${a.ban_reason ? `<div style="font-size:10.5px;color:var(--bad)">${esc(a.ban_reason)}</div>` : ''}</td>
+            <td><span class="badge ${statusCls(a.status)}">${esc(statusTxt(a.status))}</span>${a.ban_reason ? `<div style="font-size:10.5px;color:var(--bad)">${esc(a.ban_reason)}</div>` : ''}</td>
             <td>
               <div style="display:flex;gap:4px;flex-wrap:wrap">
                 <button class="btn" onclick="probePoolAcct(${a.id})">探活</button>
@@ -3105,27 +3242,27 @@
         <button class="btn" onclick="closePoolMgr()">关闭</button>
       </div>
 
-      <div style="padding:12px;border:1px solid var(--border,#1e2d45);border-radius:8px;margin-bottom:12px">
-        <div style="font-size:12px;font-weight:600;margin-bottom:6px">出口代理池（1 Proxy IP : N Accounts 隔离）</div>
-        <div id="pm-proxies-list" style="margin-bottom:8px"></div>
+      <form onsubmit="addPoolAccounts(event)" style="padding:12px;border:1px solid var(--border,#1e2d45);border-radius:8px;margin-bottom:12px">
+        <div style="font-size:12.5px;font-weight:600;margin-bottom:6px">+ 追加账号 / Token（一行一条：直接粘 <code>Token</code>，或 <code>备注|Token|代理URL</code>）</div>
+        <textarea class="field" id="pm-lines" rows="3" placeholder="sk-xxx-1&#10;老板2号|sk-xxx-2|http://proxy:8080"></textarea>
+        <div style="display:grid;grid-template-columns:2fr 1fr 1fr auto;gap:8px;margin-top:8px">
+          <select class="field" id="pm-proxy-sel"></select>
+          <input class="field" id="pm-conc" type="number" value="4" min="1" placeholder="单号并发" title="单账号最大并发" />
+          <input class="field" id="pm-weight" type="number" value="10" min="1" placeholder="权重" title="调度权重" />
+          <button class="btn btn-primary" type="submit">立即入池</button>
+        </div>
+      </form>
+
+      <details class="adv-box" style="margin-bottom:12px">
+        <summary>出口代理池设置（选填：配置独立 IP，防同 IP 批量封号）</summary>
+        <div id="pm-proxies-list" style="margin:8px 0"></div>
         <div style="display:grid;grid-template-columns:1fr 2fr 80px auto;gap:6px">
           <input class="field" id="pm-px-name" placeholder="节点名如 jp-res-01" />
           <input class="field" id="pm-px-url" placeholder="http://user:pass@ip:port 或 socks5://..." />
           <input class="field" id="pm-px-max" type="number" value="5" min="1" title="单代理最大绑定账号数" />
           <button class="btn" type="button" onclick="addPoolProxy()">添加代理</button>
         </div>
-      </div>
-
-      <form onsubmit="addPoolAccounts(event)" style="padding:12px;border:1px solid var(--border,#1e2d45);border-radius:8px;margin-bottom:12px">
-        <div style="font-size:12px;font-weight:600;margin-bottom:6px">批量导入账号 / Token（每行一条：<code>token</code> 或 <code>备注|token|独立代理URL</code>）</div>
-        <textarea class="field" id="pm-lines" rows="3" placeholder="sk-xxx-1&#10;acct-a@mail.com|sk-xxx-2|http://proxy:8080"></textarea>
-        <div style="display:grid;grid-template-columns:2fr 1fr 1fr auto;gap:8px;margin-top:8px">
-          <select class="field" id="pm-proxy-sel"></select>
-          <input class="field" id="pm-conc" type="number" value="4" min="1" placeholder="单号并发" title="单账号最大并发" />
-          <input class="field" id="pm-weight" type="number" value="10" min="1" placeholder="权重" title="调度权重" />
-          <button class="btn btn-primary" type="submit">批量入池</button>
-        </div>
-      </form>
+      </details>
 
       <table class="tbl" style="width:100%">
         <thead><tr><th>账号 / 代理</th><th>并发</th><th>状态机</th><th>操作</th></tr></thead>
