@@ -51,6 +51,24 @@ class Settings(BaseSettings):
     )
     gemini_subscription_group_slug: str = "owner-subscriptions"
 
+    # Subscription plan-usage pool (pooled Codex / Claude Code / Antigravity accounts).
+    # Disabled by default: the single-account `*_subscription` channels keep working.
+    subscription_pool_enabled: bool = False
+    pool_max_account_tries: int = 3
+    pool_account_max_concurrency: int = 1
+    pool_window_default_seconds: int = 18_000
+    pool_week_window_seconds: int = 604_800
+    pool_egress_dedup: bool = True
+    proxy_idle_reclaim_days: int = 21
+    proxy_pool_max_accounts_default: int = 1
+    proxy_pool_egress_verify_url: str = "https://api.ipify.org?format=json"
+    warm_enabled: bool = False
+    warm_interval_seconds: int = 21_600
+    warm_concurrency: int = 5
+    antigravity_subscription_client_id: str = ""
+    antigravity_subscription_client_secret: str = Field(default="", repr=False)
+    antigravity_subscription_group_slug: str = "owner-subscriptions"
+
     # Email Verification & Password Reset (Gmail SMTP `smtp.gmail.com:587` default)
     smtp_host: str = "smtp.gmail.com"
     smtp_port: int = 587

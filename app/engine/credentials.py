@@ -245,6 +245,18 @@ def subscription_client_id(provider: SubscriptionProvider) -> str:
     return settings.gemini_subscription_client_id.strip()
 
 
+def subscription_client_id_for(provider_key: str) -> str:
+    """Client id for a bare provider key (pool accounts only carry the key)."""
+    key = (provider_key or "").strip().lower()
+    if key == "openai":
+        return settings.chatgpt_subscription_client_id.strip()
+    if key == "anthropic":
+        return settings.anthropic_subscription_client_id.strip()
+    if key in {"gemini", "antigravity"}:
+        return settings.gemini_subscription_client_id.strip()
+    return ""
+
+
 def _bearer(value: Any) -> str:
     return value if isinstance(value, str) and re.fullmatch(r"[!-~]{1,65536}", value) else ""
 
@@ -628,18 +640,32 @@ async def _refresh_claude_subscription(creds: dict[str, Any], proxy_url: str | N
     return await _post_token_service(provider, CLAUDE_SUBSCRIPTION_TOKEN_URL, form, proxy_url=proxy_url)
 
 
-async def _refresh_gemini_subscription(creds: dict[str, Any], proxy_url: str | None = None) -> dict[str, Any]:
+async def _refresh_gemini_subscription(
+    creds: dict[str, Any], proxy_url: str | None = None, *, variant: str = "",
+) -> dict[str, Any]:
     provider = subscription_accounts.PROVIDERS["gemini"]
     refresh_token = _bearer(creds.get("refresh_token"))
-    client_id = subscription_client_id(provider)
+    # Antigravity is a separate preview client, so it must not be refreshed with
+    # the Gemini CLI client id.
+    antigravity = (variant or "").strip().lower() == "antigravity"
+    client_id = (
+        settings.antigravity_subscription_client_id.strip() if antigravity
+        else subscription_client_id(provider)
+    )
+    client_secret = (
+        settings.antigravity_subscription_client_secret.strip() if antigravity
+        else settings.gemini_subscription_client_secret.strip()
+    )
     if not refresh_token:
         raise CredentialError("Gemini subscription account must be reauthorized")
     if not subscription_group(provider) or not client_id:
         raise CredentialRefreshUnavailable("Gemini subscription OAuth client is unavailable")
     form = {
         "grant_type": "refresh_token", "refresh_token": refresh_token,
-        "client_id": client_id, "client_secret": settings.gemini_subscription_client_secret.strip(),
+        "client_id": client_id,
     }
+    if client_secret:
+        form["client_secret"] = client_secret
     return await _post_token_service(provider, GEMINI_SUBSCRIPTION_TOKEN_URL, form, proxy_url=proxy_url)
 
 

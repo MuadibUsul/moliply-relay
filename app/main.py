@@ -30,10 +30,10 @@ from app.billing_routes import billing_router
 from app.config import settings
 from app.crypto import decrypt_text
 from app.database import SessionLocal, get_db, init_db
-from app.engine import account_pool, accounting, adapters, credentials, model_discovery, patrol, pricing, readiness, risk, router as ch_router, session_fp, status_api, subscription_accounts
+from app.engine import account_pool, accounting, adapters, credentials, model_discovery, patrol, pricing, readiness, risk, router as ch_router, session_fp, status_api, subscription_accounts, subscription_pool
 from app.engine.state_store import state_store
 from app.engine.streams import RelayStreamingResponse, StreamMonitor, UpstreamStreamPump
-from app.models import RelayApiKey, RelayChannel, RelayPoolAccount, RelayUsageLog, RelayUser, RelayUserByokKey, utcnow
+from app.models import RelayApiKey, RelayChannel, RelayPoolAccount, RelaySubscriptionAccount, RelayUsageLog, RelayUser, RelayUserByokKey, utcnow
 from app.subscription_routes import subscription_admin_router, subscription_callback_router
 
 logger = logging.getLogger(__name__)
@@ -273,6 +273,11 @@ def _managed_error_message(provider: str, code: str) -> str:
 
 def _managed_limit_code(provider: subscription_accounts.SubscriptionProvider) -> str:
     return next(iter(provider.limit_error_codes), "upstream_error")
+
+
+def _sub_account_id(lease_obj: subscription_pool.SubscriptionLease | None) -> int | None:
+    """Usage-log attribution for pooled plan accounts."""
+    return lease_obj.account_id if lease_obj is not None else None
 
 
 def _managed_error_code(payload: Any) -> str:
@@ -750,16 +755,51 @@ async def _proxy(
             preferred_cred_id = str(cur_binding.get("credential_id") or "")
 
         is_pool_channel = (ch.auth_type or "").strip().lower() == account_pool.ACCOUNT_POOL_AUTH
+        is_sub_pool_channel = (ch.auth_type or "").strip().lower() == subscription_pool.SUBSCRIPTION_POOL_AUTH
         pool_excluded: set[int] = set()
-        max_pool_tries = 3 if is_pool_channel else 1
+        max_pool_tries = 1
+        if is_pool_channel:
+            max_pool_tries = 3
+        elif is_sub_pool_channel:
+            max_pool_tries = max(1, int(settings.pool_max_account_tries or 1))
         pool_lease: account_pool.PoolAccountLease | None = None
+        sub_lease: subscription_pool.SubscriptionLease | None = None
         resp: httpx.Response | None = None
         cred: credentials.ResolvedCredential | None = None
         abort_outer = False
 
         for pool_try in range(max_pool_tries):
             pool_lease = None
-            if is_pool_channel:
+            sub_lease = None
+            if is_sub_pool_channel:
+                try:
+                    sub_lease = subscription_pool.lease(
+                        db,
+                        ch,
+                        preferred_credential_id=preferred_cred_id if pool_try == 0 else "",
+                        exclude_account_ids=pool_excluded,
+                    )
+                except subscription_pool.PoolUnavailable as exc:
+                    ch_router.release_channel_slot(cid, slot_id)
+                    if is_probe:
+                        state_store.release_probe(cid)
+                    last_err, last_code = str(exc), 429
+                    last_error_code = _managed_limit_code(managed) if managed is not None else "upstream_error"
+                    if exc.retry_after:
+                        last_headers["Retry-After"] = str(exc.retry_after)
+                    break
+                pool_excluded.add(sub_lease.account_id)
+                cred = credentials.ResolvedCredential(
+                    secret=sub_lease.secret,
+                    auth_scheme="bearer",
+                    extra_headers=sub_lease.extra_headers,
+                    proxy_url=sub_lease.proxy_url,
+                    refreshable=True,
+                    managed_provider=sub_lease.provider,
+                    credential_id=f"sub:{sub_lease.account_id}",
+                    account_id=sub_lease.label,
+                )
+            elif is_pool_channel:
                 pool_lease = account_pool.acquire_pool_account(
                     db,
                     ch,
@@ -796,21 +836,25 @@ async def _proxy(
                         abort_outer = True
                     break
 
-            if managed is None and (ch.sticky_ttl_seconds is None or int(ch.sticky_ttl_seconds) > 0):
-                eff_pin_ttl = sticky_ttl_hint if sticky_ttl_hint is not None else (
-                    int(settings.sticky_session_ttl_seconds or 600) if int(ch.sticky_ttl_seconds or 0) in (0, 300) else int(ch.sticky_ttl_seconds)
-                )
-                ch_router.repin_session_sticky(
-                    eff_group,
-                    user_scope,
-                    model,
-                    sess_fp,
-                    cid,
-                    ttl_seconds=eff_pin_ttl,
-                    credential_id=cred.credential_id,
-                    account_id=cred.account_id,
-                    expected_old_channel_id=tried[-2] if len(tried) >= 2 else None,
-                )
+            # Plan channels keep the session pin too: it is what makes the cache
+            # prefix and the plan window stay with one account.
+            if managed is None or is_sub_pool_channel:
+                if ch.sticky_ttl_seconds is None or int(ch.sticky_ttl_seconds) > 0:
+                    eff_pin_ttl = sticky_ttl_hint if sticky_ttl_hint is not None else (
+                        int(settings.sticky_session_ttl_seconds or 600) if int(ch.sticky_ttl_seconds or 0) in (0, 300) else int(ch.sticky_ttl_seconds)
+                    )
+                    ch_router.repin_session_sticky(
+                        eff_group,
+                        user_scope,
+                        model,
+                        sess_fp,
+                        cid,
+                        ttl_seconds=eff_pin_ttl,
+                        credential_id=cred.credential_id,
+                        account_id=cred.account_id,
+                        expected_old_channel_id=tried[-2] if len(tried) >= 2 else None,
+                        managed_provider=managed,
+                    )
 
             if managed is not None:
                 if managed.key == "openai":
@@ -820,12 +864,15 @@ async def _proxy(
                     url = managed.base_url + path
                 else:
                     gemini_model = ""
+                    project_hint = (sub_lease.project if sub_lease is not None else "") or credentials.subscription_project(ch)
                     try:
                         send_body, gemini_model = adapters.prepare_gemini_subscription_request(
-                            metered_body, model, credentials.subscription_project(ch), session_id=sess_fp,
+                            metered_body, model, project_hint, session_id=sess_fp,
                         )
                     except ValueError as exc:
                         ch_router.release_channel_slot(cid, slot_id)
+                        account_pool.release_pool_account(pool_lease)
+                        subscription_pool.release(sub_lease)
                         last_err, last_code = str(exc), 400
                         abort_outer = True
                         break
@@ -834,7 +881,9 @@ async def _proxy(
                     url = f"{managed.base_url}/v1internal:{action}" + ("?alt=sse" if is_stream else "")
                 headers = _managed_request_headers(managed.key, cred, is_stream, dict(request.headers))
                 # Per-channel proxy only; plan traffic must not pick up ambient env proxies.
-                client = adapters.get_upstream_client(cid, cred.proxy_url, trust_env=False)
+                # Each pooled account gets its own transport so its egress stays isolated.
+                client_key: int | str = sub_lease.proxy_key if sub_lease is not None else cid
+                client = adapters.get_upstream_client(client_key, cred.proxy_url, trust_env=False)
             else:
                 upstream_path = "/v1/chat/completions" if anth_to_oai_bridged else path
                 url = _upstream_url(ch.base_url, upstream_path, query)
@@ -881,6 +930,33 @@ async def _proxy(
 
                 if cand_resp.status_code == 401 and cred.refreshable and auth_try == 0:
                     await cand_resp.aclose()
+                    if sub_lease is not None:
+                        # Pool path: refresh this account in place, else swap it out.
+                        acct_obj = db.get(RelaySubscriptionAccount, sub_lease.account_id)
+                        refreshed = acct_obj is not None and await subscription_pool.refresh(
+                            db, sub_lease.account_id, channel_name=ch.name,
+                        )
+                        if refreshed and acct_obj is not None:
+                            db.refresh(acct_obj)
+                            cred = credentials.ResolvedCredential(
+                                secret=decrypt_text(acct_obj.access_token_enc).strip(),
+                                auth_scheme="bearer",
+                                extra_headers=subscription_pool._build_headers(acct_obj),
+                                proxy_url=sub_lease.proxy_url,
+                                refreshable=True,
+                                managed_provider=sub_lease.provider,
+                                credential_id=f"sub:{sub_lease.account_id}",
+                                account_id=sub_lease.label,
+                            )
+                            headers = _managed_request_headers(managed.key, cred, is_stream, dict(request.headers))
+                            continue
+                        subscription_pool.release(sub_lease)
+                        last_err, last_code = "Upstream pool account token refresh failed", 502
+                        if pool_try + 1 < max_pool_tries:
+                            pool_retry_next = True
+                            break
+                        ch_router.release_channel_slot(cid, slot_id)
+                        break
                     if pool_lease is not None:
                         acct_obj = db.get(RelayPoolAccount, pool_lease.account_id)
                         if acct_obj is not None and await account_pool.refresh_pool_account_token(db, ch, acct_obj):
@@ -927,6 +1003,30 @@ async def _proxy(
                     ch_router.release_channel_slot(cid, slot_id)
                     if is_probe:
                         state_store.release_probe(cid)
+
+                    if sub_lease is not None:
+                        retry_after = ch_router.parse_retry_after_seconds(
+                            cand_resp.headers, max_seconds=86400 * 365,
+                        )
+                        if retry_after is not None:
+                            last_headers["Retry-After"] = str(retry_after)
+                        subscription_pool.release(sub_lease)
+                        if status == 429 or last_error_code in managed.limit_error_codes:
+                            subscription_pool.mark_rate_limited(
+                                db, sub_lease.account_id, retry_after_seconds=retry_after, reason=last_error_code,
+                            )
+                        elif status in {401, 403} or last_error_code in managed.reauth_error_codes:
+                            subscription_pool.mark_reauth(
+                                db, sub_lease.account_id, channel_name=ch.name, reason=last_error_code,
+                            )
+                        elif status in {408, 409, 425} or status >= 500:
+                            subscription_pool.mark_transient(db, sub_lease.account_id, reason=f"http_{status}")
+                        if pool_try + 1 < max_pool_tries:
+                            pool_retry_next = True
+                            break
+                        # Exhausted our tries: surface the provider error, not a bare 502.
+                        break
+
                     if status == 429:
                         retry_after = ch_router.parse_retry_after_seconds(
                             {"Retry-After": cand_resp.headers.get("Retry-After", "")}, max_seconds=86400 * 365,
@@ -974,6 +1074,18 @@ async def _proxy(
                     ra = ch_router.parse_retry_after_seconds(cand_resp.headers)
                     await cand_resp.aclose()
                     last_err, last_code = f"Upstream HTTP {sc}", sc
+                    if sub_lease is not None:
+                        subscription_pool.release(sub_lease)
+                        subscription_pool.mark_rate_limited(
+                            db, sub_lease.account_id, retry_after_seconds=ra, reason=f"http_{sc}",
+                        )
+                        if ra is not None:
+                            last_headers["Retry-After"] = str(ra)
+                        if pool_try + 1 < max_pool_tries:
+                            pool_retry_next = True
+                            break
+                        ch_router.release_channel_slot(cid, slot_id)
+                        break
                     if pool_lease is not None:
                         account_pool.release_pool_account(pool_lease)
                         account_pool.transition_account_cooldown(
@@ -1020,6 +1132,9 @@ async def _proxy(
                 out_h["x-moliply-channel"] = str(cid)
                 if pool_lease is not None:
                     out_h["x-moliply-pool-account"] = str(pool_lease.account_id)
+                if sub_lease is not None:
+                    out_h["x-moliply-subscription-account"] = str(sub_lease.account_id)
+                    subscription_pool.note_usage(db, sub_lease.account_id)
                 out_h["x-moliply-group"] = eff_group
                 out_h["x-moliply-session-fp"] = sess_fp
 
@@ -1128,7 +1243,7 @@ async def _proxy(
                     ):
                         yield out_chunk
 
-                async def _finish_stream(interruption: str, r=resp, ch_id=cid, s_id=slot_id, probe_flag=is_probe, upstream_model=eff_model, mult=cm, g_mult=grp_mult, g_slug=eff_group, kid=api_key.id, rid=req_id, est_in=est_in_tok, provider=managed, expected_cred=attempt_credential, _pool_lease=pool_lease) -> None:
+                async def _finish_stream(interruption: str, r=resp, ch_id=cid, s_id=slot_id, probe_flag=is_probe, upstream_model=eff_model, mult=cm, g_mult=grp_mult, g_slug=eff_group, kid=api_key.id, rid=req_id, est_in=est_in_tok, provider=managed, expected_cred=attempt_credential, _pool_lease=pool_lease, _sub_lease=sub_lease) -> None:
                     try:
                         await _close_stream(r)
                         error_code = monitor.finish(r.status_code, interruption)
@@ -1171,6 +1286,7 @@ async def _proxy(
                                 request_id=rid,
                                 api_key_id=kid,
                                 channel_id=ch_id,
+                                subscription_account_id=_sub_account_id(sub_lease),
                                 group_slug=g_slug,
                                 protocol=protocol,
                                 model=model,
@@ -1201,11 +1317,20 @@ async def _proxy(
                                 risk.evaluate_spend_anomaly(sdb, key_id=kid, user_email=owner_email, cost_usd=retail, model=model)
                             if not error_code and r.status_code < 400:
                                 ch_router.record_channel_success(sdb, ch_id, was_probe=probe_flag, ttft_ms=monitor.ttft_ms)
+                                if _sub_lease is not None:
+                                    subscription_pool.note_usage(sdb, _sub_lease.account_id)
                             elif provider is not None and error_code in provider.limit_error_codes:
-                                if ch_router.record_subscription_limit(sdb, ch_id, expected_cred, None, error_code):
+                                if _sub_lease is not None:
+                                    subscription_pool.mark_rate_limited(
+                                        sdb, _sub_lease.account_id, reason=error_code,
+                                    )
+                                elif ch_router.record_subscription_limit(sdb, ch_id, expected_cred, None, error_code):
                                     ch_router.retain_subscription_affinity(g_slug, user_scope, model, ch_id, None, provider.key, sess_fp)
                             elif provider is not None and error_code in provider.reauth_error_codes:
-                                ch_router.evict_dead_pool_channel(sdb, ch_id, status="AUTH_EXPIRED", reason=error_code, expected_credentials_enc=expected_cred)
+                                if _sub_lease is not None:
+                                    subscription_pool.mark_reauth(sdb, _sub_lease.account_id, reason=error_code)
+                                else:
+                                    ch_router.evict_dead_pool_channel(sdb, ch_id, status="AUTH_EXPIRED", reason=error_code, expected_credentials_enc=expected_cred)
                             elif provider is None and error_code in {"stream_incomplete", "stream_upstream_error"} and (r.status_code < 400 or r.status_code >= 500):
                                 ch_router.record_channel_failure(sdb, ch_id, reason=error_code, was_probe=probe_flag)
                             elif probe_flag:
@@ -1214,6 +1339,7 @@ async def _proxy(
                         if managed is not None and probe_flag:
                             state_store.release_probe(ch_id)
                         account_pool.release_pool_account(_pool_lease)
+                        subscription_pool.release(_sub_lease)
                         ch_router.release_channel_slot(ch_id, s_id)
                         state_store.release_slot(f"grp:{g_slug}", rid)
 
@@ -1258,6 +1384,8 @@ async def _proxy(
                 # expiry of a soft one so the pin does not drift.
                 if managed is not None and credentials.subscription_limit_active(ch):
                     ch_router.record_channel_success(db, cid, was_probe=is_probe)
+                if sub_lease is not None and sc < 400:
+                    subscription_pool.note_usage(db, sub_lease.account_id)
                 retail, up = pricing.calculate_costs(
                     model=model,
                     input_tokens=usage.input_tokens,
@@ -1282,6 +1410,7 @@ async def _proxy(
                     request_id=req_id,
                     api_key_id=api_key.id,
                     channel_id=cid,
+                    subscription_account_id=_sub_account_id(sub_lease),
                     group_slug=eff_group,
                     protocol=protocol,
                     model=model,
@@ -1311,6 +1440,8 @@ async def _proxy(
                 resp_hdrs = {"x-moliply-channel": str(cid), "x-moliply-group": eff_group, "x-moliply-session-fp": sess_fp}
                 if pool_lease is not None:
                     resp_hdrs["x-moliply-pool-account"] = str(pool_lease.account_id)
+                if sub_lease is not None:
+                    resp_hdrs["x-moliply-subscription-account"] = str(sub_lease.account_id)
                 return Response(
                     content=content,
                     status_code=sc,
@@ -1319,6 +1450,7 @@ async def _proxy(
                 )
             finally:
                 account_pool.release_pool_account(pool_lease)
+                subscription_pool.release(sub_lease)
                 ch_router.release_channel_slot(cid, slot_id)
                 state_store.release_slot(f"grp:{eff_group}", req_id)
 

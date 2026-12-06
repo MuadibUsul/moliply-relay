@@ -432,6 +432,83 @@ def _down_0012(conn) -> None:
         conn.execute(text("DROP TABLE relay_pool_proxies"))
 
 
+def _up_0013(conn) -> None:
+    """Pooled plan-usage subscription accounts + egress-tier columns on the proxy pool."""
+    auto_pk = "SERIAL PRIMARY KEY" if conn.dialect.name == "postgresql" else "INTEGER PRIMARY KEY AUTOINCREMENT"
+    # Egress tiers: a node now declares the provider it serves, how it rotates
+    # its IP, its region, its occupancy and its cost.
+    _add_col_if_missing(conn, "relay_pool_proxies", "provider", "VARCHAR(24) NOT NULL DEFAULT ''")
+    _add_col_if_missing(conn, "relay_pool_proxies", "mode", "VARCHAR(24) NOT NULL DEFAULT 'rotating_gateway'")
+    _add_col_if_missing(conn, "relay_pool_proxies", "region", "VARCHAR(32) NOT NULL DEFAULT ''")
+    _add_col_if_missing(conn, "relay_pool_proxies", "used", "INTEGER NOT NULL DEFAULT 0")
+    _add_col_if_missing(conn, "relay_pool_proxies", "session_ttl_seconds", "INTEGER NOT NULL DEFAULT 0")
+    _add_col_if_missing(conn, "relay_pool_proxies", "max_bandwidth_mbps", "NUMERIC(8, 2) NOT NULL DEFAULT 0")
+    _add_col_if_missing(conn, "relay_pool_proxies", "cost_usd_month", "NUMERIC(10, 2) NOT NULL DEFAULT 0")
+    _add_col_if_missing(conn, "relay_pool_proxies", "last_egress_ip", "VARCHAR(64) NOT NULL DEFAULT ''")
+    _add_col_if_missing(conn, "relay_pool_proxies", "last_checked_at", "TIMESTAMP NULL")
+
+    if not _has_table(conn, "relay_subscription_accounts"):
+        conn.execute(
+            text(
+                f"""
+                CREATE TABLE relay_subscription_accounts (
+                    id {auto_pk},
+                    provider VARCHAR(24) NOT NULL,
+                    variant VARCHAR(32) NOT NULL DEFAULT '',
+                    channel_id INTEGER NOT NULL REFERENCES relay_channels(id) ON DELETE CASCADE,
+                    subject VARCHAR(128) NOT NULL,
+                    label VARCHAR(120) NOT NULL DEFAULT '',
+                    plan_tier VARCHAR(32) NOT NULL DEFAULT '',
+                    client_id VARCHAR(128) NOT NULL DEFAULT '',
+                    access_token_enc TEXT NOT NULL DEFAULT '',
+                    refresh_token_enc TEXT NOT NULL DEFAULT '',
+                    token_expires_at TIMESTAMP NULL,
+                    project VARCHAR(96) NOT NULL DEFAULT '',
+                    proxy_id INTEGER NULL REFERENCES relay_pool_proxies(id) ON DELETE SET NULL,
+                    egress_ip VARCHAR(64) NOT NULL DEFAULT '',
+                    egress_session VARCHAR(64) NOT NULL DEFAULT '',
+                    status VARCHAR(24) NOT NULL DEFAULT 'ACTIVE',
+                    weight INTEGER NOT NULL DEFAULT 10,
+                    max_concurrency INTEGER NOT NULL DEFAULT 1,
+                    window_kind VARCHAR(16) NOT NULL DEFAULT '5h',
+                    window_started_at TIMESTAMP NULL,
+                    window_used INTEGER NOT NULL DEFAULT 0,
+                    window_limit INTEGER NOT NULL DEFAULT 0,
+                    window_reset_at TIMESTAMP NULL,
+                    week_used INTEGER NOT NULL DEFAULT 0,
+                    week_reset_at TIMESTAMP NULL,
+                    consecutive_failures INTEGER NOT NULL DEFAULT 0,
+                    reauth_failures INTEGER NOT NULL DEFAULT 0,
+                    cooldown_until TIMESTAMP NULL,
+                    ban_reason VARCHAR(256) NOT NULL DEFAULT '',
+                    last_used_at TIMESTAMP NULL,
+                    last_checked_at TIMESTAMP NULL,
+                    last_warm_at TIMESTAMP NULL,
+                    warm_failures INTEGER NOT NULL DEFAULT 0,
+                    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    CONSTRAINT uq_relay_sub_accounts_provider_subject UNIQUE (provider, subject)
+                )
+                """
+            )
+        )
+        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_relay_sub_accounts_ch_status ON relay_subscription_accounts (channel_id, status)"))
+        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_relay_sub_accounts_window ON relay_subscription_accounts (window_reset_at)"))
+
+    _add_col_if_missing(conn, "relay_usage_logs", "subscription_account_id", "INTEGER NULL")
+
+
+def _down_0013(conn) -> None:
+    _drop_col_if_present(conn, "relay_usage_logs", "subscription_account_id")
+    if _has_table(conn, "relay_subscription_accounts"):
+        conn.execute(text("DROP TABLE relay_subscription_accounts"))
+    for col in (
+        "last_checked_at", "last_egress_ip", "cost_usd_month", "max_bandwidth_mbps",
+        "session_ttl_seconds", "used", "region", "mode", "provider",
+    ):
+        _drop_col_if_present(conn, "relay_pool_proxies", col)
+
+
 MIGRATIONS: tuple[tuple[str, Callable, Callable], ...] = (
     ("0001_groups_and_isolation", _up_0001, _down_0001),
     ("0002_channel_ha_patrol", _up_0002, _down_0002),
@@ -445,6 +522,7 @@ MIGRATIONS: tuple[tuple[str, Callable, Callable], ...] = (
     ("0010_wise_checkout", _up_0010, _down_0010),
     ("0011_cache_savings_telemetry", _up_0011, _down_0011),
     ("0012_account_pool_channel", _up_0012, _down_0012),
+    ("0013_subscription_pool", _up_0013, _down_0013),
 )
 
 

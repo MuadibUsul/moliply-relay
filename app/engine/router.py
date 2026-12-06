@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 
 from app.alerts import send_ops_alert
 from app.config import settings
-from app.engine import subscription_accounts
+from app.engine import subscription_accounts, subscription_pool
 from app.engine.credentials import (
     CHATGPT_SUBSCRIPTION_AUTH, CHATGPT_SUBSCRIPTION_LIMIT, channel_credential_identity,
     chatgpt_subscription_group, chatgpt_subscription_limit_active, subscription_limit_active,
@@ -548,6 +548,19 @@ def record_chatgpt_subscription_limit(
     )
 
 
+def _use_pooled_channels(
+    channels: list[RelayChannel], *, group_slug: str,
+) -> list[RelayChannel]:
+    """Collapse a provider's plan channels to the pool when one exists.
+
+    Pooled channels win over legacy single-account channels for the same
+    provider + group: only a pool can absorb a plan 429, and keeping both in the
+    candidate list would double-count the same provider's capacity.
+    """
+    pooled = [ch for ch in channels if ch.auth_type == subscription_pool.SUBSCRIPTION_POOL_AUTH]
+    return pooled or channels
+
+
 def select_channel_with_slot(
     db: Session,
     *,
@@ -582,11 +595,18 @@ def select_channel_with_slot(
     scope_id = user_scope or f"k{api_key_id}"
     rid = req_id or uuid.uuid4().hex[:16]
 
-    auth_filter = (
-        (RelayChannel.auth_type == managed_provider.auth_type) & (RelayChannel.group_slug == eff_group)
-        if managed_provider is not None
-        else RelayChannel.auth_type.notin_(subscription_accounts.SUBSCRIPTION_AUTH_TYPES)
-    )
+    # A managed provider owns its group, but pooled plan channels (`subscription_pool`)
+    # may sit beside single-account channels there: the pool is the scalable form and
+    # `managed` still decides the wire shape for both. Outside a subscription group a
+    # pool channel has no shape to translate to, so it stays out of generic selection.
+    pool_enabled = bool(getattr(settings, "subscription_pool_enabled", False))
+    pool_auth = subscription_pool.SUBSCRIPTION_POOL_AUTH
+    if managed_provider is not None:
+        allowed_auth = [managed_provider.auth_type] + ([pool_auth] if pool_enabled else [])
+        auth_filter = RelayChannel.auth_type.in_(allowed_auth) & (RelayChannel.group_slug == eff_group)
+    else:
+        excluded_auth = set(subscription_accounts.SUBSCRIPTION_AUTH_TYPES) | {pool_auth}
+        auth_filter = RelayChannel.auth_type.notin_(excluded_auth)
     rows = (
         db.query(RelayChannel)
         .filter(
@@ -618,6 +638,8 @@ def select_channel_with_slot(
     ]
     if not model_ok:
         return None
+    if managed_provider is not None:
+        model_ok = _use_pooled_channels(model_ok, group_slug=eff_group)
 
     # Keep the caller's session fingerprint *inside* the managed namespace, so
     # concurrent conversations spread over accounts instead of collapsing onto

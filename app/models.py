@@ -140,6 +140,9 @@ class RelayUsageLog(Base):
     request_id: Mapped[str] = mapped_column(String(64), nullable=False, default="", index=True)
     api_key_id: Mapped[int] = mapped_column(Integer, ForeignKey("relay_api_keys.id"), nullable=False, index=True)
     channel_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("relay_channels.id"), nullable=True, index=True)
+    # Plain integer (no FK): usage logs are append-only and SQLite cannot drop
+    # a column that an inline foreign key still references.
+    subscription_account_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     group_slug: Mapped[str] = mapped_column(String(48), nullable=False, default="default", index=True)
     protocol: Mapped[str] = mapped_column(String(24), nullable=False)
     model: Mapped[str] = mapped_column(String(96), nullable=False, index=True)
@@ -296,6 +299,17 @@ class RelayPoolProxy(Base):
     max_accounts: Mapped[int] = mapped_column(Integer, nullable=False, default=5)
     status: Mapped[str] = mapped_column(String(24), nullable=False, default="ACTIVE", index=True)
     last_error: Mapped[str] = mapped_column(String(256), nullable=False, default="")
+    # Subscription egress tiers: provider the node serves, how it rotates its IP,
+    # its region, how many accounts currently hold it, and what it costs.
+    provider: Mapped[str] = mapped_column(String(24), nullable=False, default="", index=True)
+    mode: Mapped[str] = mapped_column(String(24), nullable=False, default="rotating_gateway")
+    region: Mapped[str] = mapped_column(String(32), nullable=False, default="")
+    used: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    session_ttl_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    max_bandwidth_mbps: Mapped[Decimal] = mapped_column(Numeric(8, 2), nullable=False, default=Decimal("0"))
+    cost_usd_month: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False, default=Decimal("0"))
+    last_egress_ip: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    last_checked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow, onupdate=utcnow)
 
@@ -331,3 +345,60 @@ class RelayPoolAccount(Base):
     last_checked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow, onupdate=utcnow)
+
+
+class RelaySubscriptionAccount(Base):
+    """A pooled plan-usage account (Codex / Claude Code / Antigravity).
+
+    Unlike `RelayPoolAccount` (bare commercial tokens), a plan account carries a
+    vendor OAuth grant, an optional Code Assist project, a pinned residential
+    egress and a usage window. It is leased by `app.engine.subscription_pool`.
+
+    State machine: ACTIVE -> COOLDOWN (window exhausted / transient) / REAUTH
+    (grant rejected) / BANNED (consecutive reauth failures) / DISABLED.
+    """
+
+    __tablename__ = "relay_subscription_accounts"
+    __table_args__ = (
+        Index("ix_relay_sub_accounts_ch_status", "channel_id", "status"),
+        UniqueConstraint("provider", "subject", name="uq_relay_sub_accounts_provider_subject"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    provider: Mapped[str] = mapped_column(String(24), nullable=False, index=True)
+    # cli | antigravity | codex — picks client id, UA and onboarding shape.
+    variant: Mapped[str] = mapped_column(String(32), nullable=False, default="")
+    channel_id: Mapped[int] = mapped_column(Integer, ForeignKey("relay_channels.id", ondelete="CASCADE"), nullable=False, index=True)
+    subject: Mapped[str] = mapped_column(String(128), nullable=False)
+    label: Mapped[str] = mapped_column(String(120), nullable=False, default="")
+    plan_tier: Mapped[str] = mapped_column(String(32), nullable=False, default="")
+    client_id: Mapped[str] = mapped_column(String(128), nullable=False, default="")
+    access_token_enc: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    refresh_token_enc: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    token_expires_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)
+    project: Mapped[str] = mapped_column(String(96), nullable=False, default="")
+    proxy_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("relay_pool_proxies.id", ondelete="SET NULL"), nullable=True, index=True)
+    egress_ip: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    # Session-sticky gateway identity; empty for a dedicated static address.
+    egress_session: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="ACTIVE", index=True)
+    weight: Mapped[int] = mapped_column(Integer, nullable=False, default=10)
+    max_concurrency: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    window_kind: Mapped[str] = mapped_column(String(16), nullable=False, default="5h")
+    window_started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    window_used: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    window_limit: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    window_reset_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)
+    week_used: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    week_reset_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    consecutive_failures: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    reauth_failures: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    cooldown_until: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)
+    ban_reason: Mapped[str] = mapped_column(String(256), nullable=False, default="")
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    last_checked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    last_warm_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    warm_failures: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow, onupdate=utcnow)
+
