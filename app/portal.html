@@ -1380,6 +1380,7 @@
       <button class="ws-item" data-ws="logs" onclick="setWsTab('logs')"><span id="ws-n-logs">调用日志</span></button>
       <button class="ws-item" data-ws="playground" onclick="setWsTab('playground')"><span id="ws-n-playground">在线演练场</span><span class="label-mono">●</span></button>
       <button class="ws-item" data-ws="byok" onclick="setWsTab('byok')"><span id="ws-n-byok">自有密钥 BYOK</span><span class="label-mono" id="ws-byok-count">0</span></button>
+      <button class="ws-item" data-ws="earn" onclick="setWsTab('earn')"><span id="ws-n-earn">共享号池 · 赚收益</span><span class="label-mono" id="ws-earn-mini">$0</span></button>
       <button class="ws-item" data-ws="guardrails" onclick="setWsTab('guardrails')"><span id="ws-n-guardrails">配额与风控</span></button>
       <button class="ws-item" data-ws="routing" onclick="setWsTab('routing')"><span id="ws-n-routing">路由与接入</span></button>
       <button class="ws-item" data-ws="presets" onclick="setWsTab('presets')"><span id="ws-n-presets">预设模板</span></button>
@@ -1683,6 +1684,129 @@
       <div id="ws-pane-settings" class="panel-card hidden">
         <h2 class="card-title" id="ws-set-h1" style="margin-bottom:16px">账户与安全设置</h2>
         <div id="ws-settings-body"></div>
+      </div>
+
+      <!-- SHARED ACCOUNT POOL & PROVIDER EARNINGS -->
+      <div id="ws-pane-earn" class="hidden" style="display:flex;flex-direction:column;gap:16px">
+        <div class="panel-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px">
+            <div>
+              <h2 class="card-title" style="margin:0 0 4px">共享号池 · 闲置订阅赚收益</h2>
+              <p style="font-size:13px;color:var(--ink-2);margin:0">把闲置的 ChatGPT (Codex) / Claude 订阅号托管进共享池，每笔调用 <strong>70% 收益归你</strong>，自带每日 4 小时拟人轮休与 RPM 限频防封。</p>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap">
+              <button type="button" class="btn-main" id="earn-sub-mine" onclick="setEarnSubTab('mine')" style="padding:7px 14px;font-size:13px">我的托管与收益</button>
+              <button type="button" class="btn-line" id="earn-sub-pool" onclick="setEarnSubTab('pool')" style="padding:7px 14px;font-size:13px">全站共享池大盘</button>
+              <button type="button" class="btn-line" id="earn-sub-proxy" onclick="setEarnSubTab('proxy')" style="padding:7px 14px;font-size:13px">出口代理 (测速门禁)</button>
+            </div>
+          </div>
+
+          <!-- SUB 1: MY ACCOUNTS & EARNINGS -->
+          <div id="earn-pane-mine">
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:16px">
+              <div style="padding:14px;border-radius:12px;border:1px solid var(--line)"><div class="label-mono" style="font-size:11px;color:var(--ink-3)">今日收益</div><div id="earn-today" style="font-size:22px;font-weight:700;margin-top:4px">$0.00</div><div id="earn-today-tasks" style="font-size:11.5px;color:var(--ink-3)">0 tasks</div></div>
+              <div style="padding:14px;border-radius:12px;border:1px solid var(--line)"><div class="label-mono" style="font-size:11px;color:var(--ink-3)">近 7 天收益</div><div id="earn-week" style="font-size:22px;font-weight:700;margin-top:4px">$0.00</div><div id="earn-week-tasks" style="font-size:11.5px;color:var(--ink-3)">0 tasks</div></div>
+              <div style="padding:14px;border-radius:12px;border:1px solid var(--line)"><div class="label-mono" style="font-size:11px;color:var(--ink-3)">累计收益</div><div id="earn-total" style="font-size:22px;font-weight:700;margin-top:4px">$0.00</div><div id="earn-total-tasks" style="font-size:11.5px;color:var(--ink-3)">0 tasks</div></div>
+              <div style="padding:14px;border-radius:12px;border:1px solid #38bdf8;background:rgba(56,189,248,0.08)"><div class="label-mono" style="font-size:11px;color:#0284c7">可结算余额 (满 $1)</div><div id="earn-avail" style="font-size:22px;font-weight:700;margin-top:4px;color:#0284c7">$0.00</div><div style="display:flex;gap:6px;margin-top:8px"><button type="button" class="btn-main" style="padding:4px 10px;font-size:11.5px" onclick="transferEarnToCredit()">转本站额度</button><button type="button" class="btn-line" style="padding:4px 10px;font-size:11.5px" onclick="openEarnWithdraw()">申请提现</button></div></div>
+            </div>
+
+            <!-- ONBOARDING: CODEX + CLAUDE -->
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(310px,1fr));gap:14px;margin-bottom:16px">
+              <div style="padding:16px;border-radius:14px;border:1px solid var(--line)">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+                  <strong>OpenAI · Codex (ChatGPT Plus / Pro)</strong>
+                  <span class="label-mono" style="font-size:11px;color:var(--ok-green)">设备码 10 秒授权</span>
+                </div>
+                <p style="font-size:12.5px;color:var(--ink-2);margin:0 0 10px">先在 chatgpt.com → Settings → Security 开启 <code>Device code authorization</code>，再点下方按钮。</p>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+                  <select id="earn-codex-proxy" class="input" style="flex:1;min-width:140px;padding:6px 10px;font-size:12px"><option value="">使用平台默认出口</option></select>
+                  <button type="button" class="btn-main" style="padding:7px 14px;font-size:12.5px" onclick="startCodexDeviceFlow()">+ 设备码授权</button>
+                  <button type="button" class="btn-line" style="padding:7px 12px;font-size:12.5px" onclick="toggleEarnImport('codex')">RefreshToken 导入</button>
+                </div>
+                <div id="codex-device-box" class="hidden" style="padding:12px;border-radius:10px;background:rgba(56,189,248,0.08);border:1px solid rgba(56,189,248,0.35);margin-top:8px">
+                  <div style="font-size:12px;margin-bottom:6px">1. 点按钮打开 OpenAI 登录页，2. 输入下方 8 位验证码并确认：</div>
+                  <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+                    <a id="codex-verify-link" href="https://auth.openai.com/codex/device" target="_blank" rel="noopener" class="btn-main" style="padding:6px 12px;font-size:12px;text-decoration:none">登录 OPENAI →</a>
+                    <code id="codex-user-code" style="font-size:18px;font-weight:700;letter-spacing:2px;padding:4px 10px;border-radius:6px;background:var(--bg-card,#fff);border:1px solid var(--line)">--------</code>
+                    <button type="button" class="btn-line" style="padding:5px 10px;font-size:12px" onclick="copyText(document.getElementById('codex-user-code').textContent)">复制码</button>
+                  </div>
+                  <div id="codex-poll-status" style="font-size:12px;color:var(--ink-2);margin-top:8px">⏳ 正在等待你在 OpenAI 页面点击确认…</div>
+                </div>
+                <div id="earn-import-codex" class="hidden" style="margin-top:8px">
+                  <textarea id="earn-codex-lines" class="input" rows="3" style="width:100%;font-family:var(--mono);font-size:11.5px" placeholder="每行粘贴一条 RefreshToken（或 备注|RefreshToken）"></textarea>
+                  <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px">
+                    <label style="font-size:12px"><input type="checkbox" id="earn-codex-exchange" checked /> 自动向 OpenAI 换取 AccessToken</label>
+                    <button type="button" class="btn-main" style="padding:5px 12px;font-size:12px" onclick="submitEarnImport('codex')">批量入池</button>
+                  </div>
+                </div>
+              </div>
+
+              <div style="padding:16px;border-radius:14px;border:1px solid var(--line)">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+                  <strong>Anthropic · Claude (Pro / Max)</strong>
+                  <span class="label-mono" style="font-size:11px;color:var(--ok-green)">OAuth 授权码接入</span>
+                </div>
+                <p style="font-size:12.5px;color:var(--ink-2);margin:0 0 10px">点击生成 Claude 官方授权链接，浏览器确认后把页面显示的 <code>xxxx#xxxx</code> 授权码粘回即可。</p>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+                  <select id="earn-claude-proxy" class="input" style="flex:1;min-width:140px;padding:6px 10px;font-size:12px"><option value="">使用平台默认出口</option></select>
+                  <button type="button" class="btn-main" style="padding:7px 14px;font-size:12.5px" onclick="startClaudeOAuthFlow()">+ Claude OAuth 授权</button>
+                  <button type="button" class="btn-line" style="padding:7px 12px;font-size:12.5px" onclick="toggleEarnImport('claude')">Token 批量导入</button>
+                </div>
+                <div id="claude-oauth-box" class="hidden" style="padding:12px;border-radius:10px;background:rgba(56,189,248,0.08);border:1px solid rgba(56,189,248,0.35);margin-top:8px">
+                  <div style="display:flex;gap:8px;margin-bottom:8px;flex-wrap:wrap">
+                    <a id="claude-auth-link" href="#" target="_blank" rel="noopener" class="btn-main" style="padding:6px 12px;font-size:12px;text-decoration:none">在 CLAUDE.AI 授权 →</a>
+                    <button type="button" class="btn-line" style="padding:6px 10px;font-size:12px" onclick="copyText(document.getElementById('claude-auth-link').href)">复制链接</button>
+                  </div>
+                  <div style="display:flex;gap:6px">
+                    <input id="claude-auth-code" class="input" style="flex:1;padding:6px 10px;font-size:12px;font-family:var(--mono)" placeholder="粘贴授权码（形如 xxxx#xxxx，不是完整链接）" />
+                    <button type="button" class="btn-main" style="padding:6px 14px;font-size:12px" onclick="completeClaudeOAuthFlow()">提交</button>
+                  </div>
+                </div>
+                <div id="earn-import-claude" class="hidden" style="margin-top:8px">
+                  <textarea id="earn-claude-lines" class="input" rows="3" style="width:100%;font-family:var(--mono);font-size:11.5px" placeholder="每行粘贴一条 Claude OAuth Token / API Key（或 备注|Token）"></textarea>
+                  <div style="display:flex;justify-content:flex-end;margin-top:6px">
+                    <button type="button" class="btn-main" style="padding:5px 12px;font-size:12px" onclick="submitEarnImport('claude')">批量入池</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- HOSTED ACCOUNTS LIST -->
+            <div style="margin-bottom:14px">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+                <strong>我的托管账号</strong>
+                <div id="earn-acct-counts" style="font-size:12px;color:var(--ink-2)"></div>
+              </div>
+              <div id="earn-accounts-list" style="display:flex;flex-direction:column;gap:10px"></div>
+            </div>
+
+            <!-- PAYOUT HISTORY -->
+            <div>
+              <strong style="display:block;margin-bottom:8px">收益结算与提现记录</strong>
+              <div id="earn-payouts-list" style="font-size:12.5px;color:var(--ink-2)">暂无记录</div>
+            </div>
+          </div>
+
+          <!-- SUB 2: PUBLIC SHARED POOL DASHBOARD -->
+          <div id="earn-pane-pool" class="hidden">
+            <div id="shared-pool-dashboard-body" style="font-size:13px;color:var(--ink-2)">正在加载全站共享池实时快照…</div>
+          </div>
+
+          <!-- SUB 3: STATIC EGRESS PROXIES WITH SPEED GATE -->
+          <div id="earn-pane-proxy" class="hidden">
+            <div style="padding:14px;border-radius:12px;border:1px solid var(--line);margin-bottom:14px">
+              <strong>登记你的静态出口代理（入池前自动测速门禁：TCP ≤ 1s，TTFB ≤ 2s）</strong>
+              <p style="font-size:12px;color:var(--ink-2);margin:4px 0 10px">建议使用固定静态 IPv4 的 HTTP / SOCKS5 代理，避免轮换 IP 触发上游风控。</p>
+              <div style="display:grid;grid-template-columns:1fr 1fr 2fr auto;gap:8px">
+                <input id="epx-name" class="input" placeholder="名称如 sg-home-01" />
+                <input id="epx-region" class="input" placeholder="地区如 新加坡 / 东京" />
+                <input id="epx-url" class="input" placeholder="http://user:pass@ip:port 或 socks5://..." />
+                <button type="button" class="btn-main" id="btn-epx-add" onclick="addProviderProxy()" style="padding:7px 14px">测速并添加</button>
+              </div>
+            </div>
+            <div id="earn-proxies-list" style="font-size:13px;color:var(--ink-2)">暂无自定义代理</div>
+          </div>
+        </div>
       </div>
     </div>
   </section>
@@ -2641,7 +2765,7 @@
     function setWsTab(tab) {
       STATE.wsTab = tab;
       document.querySelectorAll('.ws-item[data-ws]').forEach(b => b.classList.toggle('active', b.dataset.ws === tab));
-      ['activity','logs','keys','billing','guardrails','byok','routing','presets','observability','playground','settings'].forEach(p => {
+      ['activity','logs','keys','billing','guardrails','byok','earn','routing','presets','observability','playground','settings'].forEach(p => {
         const el = document.getElementById('ws-pane-' + p);
         if (el) el.classList.toggle('hidden', p !== tab);
       });
@@ -2649,6 +2773,7 @@
       if (tab === 'billing') loadBillingOrders();
       if (tab === 'logs') loadFilteredLogs();
       if (tab === 'byok') loadByokKeys();
+      if (tab === 'earn') loadEarnWorkspace();
       if (tab === 'routing') renderDocsView();
       if (tab === 'presets') renderPresets();
       if (tab === 'settings') renderSettings();
@@ -4552,6 +4677,239 @@
     const savedPgKey = sessionStorage.getItem('moli_pg_key');
     if (savedPgKey && document.getElementById('pg-key')) document.getElementById('pg-key').value = savedPgKey;
     syncPlaygroundKeyWithActiveKeys();
+
+    // ---- Crowdsourced Shared Account Pool & Provider Earnings ----
+    let CODEX_POLL_TIMER = null;
+    let CLAUDE_OAUTH_SID = '';
+
+    function setEarnSubTab(sub) {
+      ['mine', 'pool', 'proxy'].forEach(k => {
+        document.getElementById('earn-pane-' + k)?.classList.toggle('hidden', k !== sub);
+        const btn = document.getElementById('earn-sub-' + k);
+        if (btn) btn.className = k === sub ? 'btn-main' : 'btn-line';
+      });
+      if (sub === 'pool') loadSharedPoolDashboard();
+      if (sub === 'proxy') loadProviderProxies();
+    }
+
+    async function loadEarnWorkspace() {
+      if (!STATE.token) return;
+      try {
+        const [ov, pxRes, payRes] = await Promise.all([
+          api('/api/v1/provider/overview'),
+          api('/api/v1/provider/proxies'),
+          api('/api/v1/provider/payouts'),
+        ]);
+        const e = ov.earnings || {};
+        document.getElementById('earn-today').textContent = '$' + Number(e.today_usd || 0).toFixed(2);
+        document.getElementById('earn-today-tasks').textContent = `${e.today_tasks || 0} 次请求`;
+        document.getElementById('earn-week').textContent = '$' + Number(e.week_usd || 0).toFixed(2);
+        document.getElementById('earn-week-tasks').textContent = `${e.week_tasks || 0} 次请求`;
+        document.getElementById('earn-total').textContent = '$' + Number(e.total_usd || 0).toFixed(2);
+        document.getElementById('earn-total-tasks').textContent = `${e.total_tasks || 0} 次请求`;
+        document.getElementById('earn-avail').textContent = '$' + Number(e.available_usd || 0).toFixed(2);
+        const mini = document.getElementById('ws-earn-mini');
+        if (mini) mini.textContent = '$' + Number(e.available_usd || 0).toFixed(2);
+
+        const c = ov.counts || {};
+        document.getElementById('earn-acct-counts').textContent =
+          `可调度 ${c.schedulable||0} · 冷却中 ${c.cooldown||0} · 轮休中 ${c.resting||0} · 已封禁 ${c.banned||0}`;
+
+        const pxOpts = '<option value="">使用平台默认出口</option>' + (pxRes.proxies || []).map(p =>
+          `<option value="${p.id}">${escHtml(p.name)} (${escHtml(p.region)}${p.last_ttfb_ms ? ` · ${p.last_ttfb_ms}ms` : ''})</option>`
+        ).join('');
+        ['earn-codex-proxy', 'earn-claude-proxy'].forEach(id => { const el = document.getElementById(id); if (el) el.innerHTML = pxOpts; });
+
+        const stLabel = s => ({ ACTIVE: '可调度', COOLDOWN: '冷却中', RESTING: '轮休中', BANNED: '已封禁', DISABLED: '已暂停' }[s] || s);
+        const stColor = s => s === 'ACTIVE' ? '#16a34a' : (s === 'BANNED' ? '#dc2626' : '#d97706');
+        document.getElementById('earn-accounts-list').innerHTML = (ov.accounts || []).map(a => `
+          <div style="padding:14px;border-radius:12px;border:1px solid var(--line)">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+              <div>
+                <strong>${escHtml(a.label)}</strong>
+                <span class="label-mono" style="margin-left:6px;font-size:11px;padding:2px 6px;border-radius:6px;background:rgba(148,163,184,0.15)">${escHtml(a.provider_type.toUpperCase())} · ${escHtml(a.plan_tier)}</span>
+                <span class="label-mono" style="margin-left:4px;font-size:11px;color:${stColor(a.status)}">● ${stLabel(a.status)}</span>
+                <span class="label-mono" style="margin-left:6px;font-size:11px;color:var(--ink-3)">信誉分 ${a.reputation_score}/100</span>
+              </div>
+              <div style="display:flex;gap:6px">
+                ${a.status !== 'BANNED' ? `<button type="button" class="btn-line" style="padding:4px 10px;font-size:11.5px" onclick="toggleProviderAcct(${a.id}, '${a.status === 'DISABLED' ? 'ACTIVE' : 'DISABLED'}')">${a.status === 'DISABLED' ? '恢复' : '暂停'}</button>` : ''}
+                <button type="button" class="btn-line" style="padding:4px 10px;font-size:11.5px;color:#dc2626" onclick="deleteProviderAcct(${a.id})">移除</button>
+              </div>
+            </div>
+            <div style="display:flex;gap:16px;flex-wrap:wrap;font-size:12px;color:var(--ink-2);margin-top:8px">
+              <span>出口：${escHtml(a.proxy_name)}</span>
+              <span>限频：${a.rpm_limit}/分 · ${a.rph_limit}/时</span>
+              <span>每日轮休：${escHtml(a.rest_window || '未开启')}</span>
+              <span>5h 配额：${a.window_5h_pct}%</span>
+              <span>存活：${a.lifespan_days} 天</span>
+              <span>累计产出：<strong>$${Number(a.total_earned_usd||0).toFixed(4)}</strong> (${a.total_requests} 次)</span>
+            </div>
+            ${a.ban_reason ? `<div style="font-size:11.5px;color:#dc2626;margin-top:4px">异常原因：${escHtml(a.ban_reason)}</div>` : ''}
+          </div>
+        `).join('') || '<div style="padding:20px;text-align:center;color:var(--ink-3);border:1px dashed var(--line);border-radius:12px">还没有托管账号，点上方「设备码授权」或「Claude OAuth 授权」10 秒即可上线赚收益</div>';
+
+        document.getElementById('earn-payouts-list').innerHTML = (payRes.payouts || []).map(p =>
+          `<div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--line)">
+            <span>${p.payout_type === 'credit_transfer' ? '转本站消费额度' : `提现 (${escHtml(p.network)})`} · <code>${escHtml(p.wallet_address)}</code></span>
+            <span><strong>$${Number(p.amount_usd).toFixed(2)}</strong> · ${escHtml(p.status)}${p.admin_note ? ` (${escHtml(p.admin_note)})` : ''}</span>
+          </div>`
+        ).join('') || '暂无结算记录';
+      } catch (err) {
+        console.warn('loadEarnWorkspace error:', err);
+      }
+    }
+
+    async function loadSharedPoolDashboard() {
+      try {
+        const d = await api('/api/v1/pool/dashboard');
+        const c = d.providers?.claude || {};
+        const g = d.providers?.codex || {};
+        document.getElementById('shared-pool-dashboard-body').innerHTML = `
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:16px">
+            <div style="padding:14px;border-radius:12px;border:1px solid var(--line)"><div class="label-mono" style="font-size:11px;color:var(--ink-3)">在池账号</div><div style="font-size:24px;font-weight:700">${d.total_accounts}</div><div style="font-size:11.5px;color:var(--ink-3)">Claude ${c.total||0} · GPT/Codex ${g.total||0}</div></div>
+            <div style="padding:14px;border-radius:12px;border:1px solid var(--line)"><div class="label-mono" style="font-size:11px;color:var(--ink-3)">当前可调度</div><div style="font-size:24px;font-weight:700;color:#16a34a">${d.schedulable}</div><div style="font-size:11.5px;color:var(--ink-3)">冷却 ${d.cooldown} · 轮休 ${d.resting}</div></div>
+            <div style="padding:14px;border-radius:12px;border:1px solid var(--line)"><div class="label-mono" style="font-size:11px;color:var(--ink-3)">并发容量</div><div style="font-size:24px;font-weight:700">${d.concurrency_capacity}</div><div style="font-size:11.5px;color:var(--ink-3)">共享池可同时承载</div></div>
+            <div style="padding:14px;border-radius:12px;border:1px solid var(--line)"><div class="label-mono" style="font-size:11px;color:var(--ink-3)">在飞请求</div><div style="font-size:24px;font-weight:700">${d.inflight_requests}</div><div style="font-size:11.5px;color:var(--ink-3)">满载账号 ${d.full_busy}</div></div>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
+            <div style="padding:14px;border-radius:12px;border:1px solid var(--line)"><strong>Claude 配额余量</strong><div style="margin-top:8px">5 小时窗口平均剩余 <b>${c.avg_5h_pct ?? 100}%</b> · 周窗口平均剩余 <b>${c.avg_week_pct ?? 100}%</b></div></div>
+            <div style="padding:14px;border-radius:12px;border:1px solid var(--line)"><strong>GPT / Codex 配额余量</strong><div style="margin-top:8px">5 小时窗口平均剩余 <b>${g.avg_5h_pct ?? 100}%</b> · 周窗口平均剩余 <b>${g.avg_week_pct ?? 100}%</b></div></div>
+          </div>`;
+      } catch (err) {
+        document.getElementById('shared-pool-dashboard-body').textContent = '加载失败：' + err.message;
+      }
+    }
+
+    async function loadProviderProxies() {
+      try {
+        const r = await api('/api/v1/provider/proxies');
+        document.getElementById('earn-proxies-list').innerHTML = (r.proxies || []).map(p => `
+          <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border:1px solid var(--line);border-radius:10px;margin-bottom:8px">
+            <div><strong>${escHtml(p.name)}</strong> <span class="label-mono" style="font-size:11px;color:var(--ink-3)">${escHtml(p.region)} · ${p.is_shared ? '平台共享' : '我的私有'} · TCP ${p.last_tcp_ms}ms / TTFB ${p.last_ttfb_ms}ms</span></div>
+            ${p.is_shared ? '' : `<button type="button" class="btn-line" style="padding:4px 10px;font-size:11.5px;color:#dc2626" onclick="delProviderProxy(${p.id})">删除</button>`}
+          </div>
+        `).join('') || '暂无代理节点';
+      } catch (err) { toast(err.message); }
+    }
+
+    async function addProviderProxy() {
+      const btn = document.getElementById('btn-epx-add');
+      const name = document.getElementById('epx-name').value.trim();
+      const region = document.getElementById('epx-region').value.trim();
+      const proxy_url = document.getElementById('epx-url').value.trim();
+      if (!name || !proxy_url) { toast('请填写代理名称和地址'); return; }
+      btn.disabled = true; btn.textContent = '测速中…';
+      try {
+        const r = await api('/api/v1/provider/proxies', { method: 'POST', body: JSON.stringify({ name, region, proxy_url }) });
+        document.getElementById('epx-name').value = '';
+        document.getElementById('epx-url').value = '';
+        toast(`✓ 测速通过并添加成功（TCP ${r.tcp_ms}ms / TTFB ${r.ttfb_ms}ms）`);
+        loadProviderProxies(); loadEarnWorkspace();
+      } catch (err) { toast(err.message); }
+      finally { btn.disabled = false; btn.textContent = '测速并添加'; }
+    }
+    async function delProviderProxy(id) {
+      try { await api(`/api/v1/provider/proxies/${id}`, { method: 'DELETE' }); loadProviderProxies(); loadEarnWorkspace(); } catch (err) { toast(err.message); }
+    }
+
+    async function startCodexDeviceFlow() {
+      if (CODEX_POLL_TIMER) { clearInterval(CODEX_POLL_TIMER); CODEX_POLL_TIMER = null; }
+      const pid = document.getElementById('earn-codex-proxy').value;
+      try {
+        const r = await api('/api/v1/provider/codex/device/start', { method: 'POST', body: JSON.stringify({ proxy_id: pid ? Number(pid) : null }) });
+        document.getElementById('codex-user-code').textContent = r.user_code;
+        document.getElementById('codex-verify-link').href = r.verification_url;
+        document.getElementById('codex-poll-status').textContent = '⏳ 正在等待你在 OpenAI 页面输入验证码并确认…';
+        document.getElementById('codex-device-box').classList.remove('hidden');
+        CODEX_POLL_TIMER = setInterval(async () => {
+          try {
+            const p = await api('/api/v1/provider/codex/device/poll', { method: 'POST', body: JSON.stringify({ session_id: r.session_id }) });
+            if (p.status === 'approved') {
+              clearInterval(CODEX_POLL_TIMER); CODEX_POLL_TIMER = null;
+              document.getElementById('codex-device-box').classList.add('hidden');
+              toast(`✓ Codex 账号 ${p.label} 已自动授权入池并开启每日 4h 轮休保护！`);
+              loadEarnWorkspace();
+            } else if (p.status === 'expired' || p.status === 'error') {
+              clearInterval(CODEX_POLL_TIMER); CODEX_POLL_TIMER = null;
+              document.getElementById('codex-poll-status').textContent = '✗ ' + (p.detail || '授权超时');
+            }
+          } catch (_) {}
+        }, Math.max(4, r.interval || 5) * 1000);
+      } catch (err) { toast(err.message); }
+    }
+
+    async function startClaudeOAuthFlow() {
+      const pid = document.getElementById('earn-claude-proxy').value;
+      try {
+        const r = await api('/api/v1/provider/claude/oauth/start', { method: 'POST', body: JSON.stringify({ proxy_id: pid ? Number(pid) : null }) });
+        CLAUDE_OAUTH_SID = r.session_id;
+        document.getElementById('claude-auth-link').href = r.authorize_url;
+        document.getElementById('claude-auth-code').value = '';
+        document.getElementById('claude-oauth-box').classList.remove('hidden');
+      } catch (err) { toast(err.message); }
+    }
+
+    async function completeClaudeOAuthFlow() {
+      const code = document.getElementById('claude-auth-code').value.trim();
+      if (!CLAUDE_OAUTH_SID || !code) { toast('请先点击授权并粘贴 xxxx#xxxx 授权码'); return; }
+      try {
+        const r = await api('/api/v1/provider/claude/oauth/complete', { method: 'POST', body: JSON.stringify({ session_id: CLAUDE_OAUTH_SID, code }) });
+        document.getElementById('claude-oauth-box').classList.add('hidden');
+        toast(`✓ Claude 账号 ${r.label} 已入池并开启每日 4h 轮休保护！`);
+        loadEarnWorkspace();
+      } catch (err) { toast(err.message); }
+    }
+
+    function toggleEarnImport(kind) {
+      document.getElementById('earn-import-' + kind)?.classList.toggle('hidden');
+    }
+
+    async function submitEarnImport(kind) {
+      const ta = document.getElementById(`earn-${kind}-lines`);
+      const lines = (ta.value || '').split('\n').map(s => s.trim()).filter(s => s && !s.startsWith('#'));
+      if (!lines.length) { toast('请至少粘贴一条 Token'); return; }
+      const pid = document.getElementById(`earn-${kind}-proxy`).value;
+      const exchange = kind === 'codex' && !!document.getElementById('earn-codex-exchange')?.checked;
+      try {
+        const r = await api('/api/v1/provider/accounts/import', {
+          method: 'POST',
+          body: JSON.stringify({ provider_type: kind, lines, proxy_id: pid ? Number(pid) : null, exchange_refresh_token: exchange }),
+        });
+        ta.value = '';
+        toast(`✓ 成功导入 ${r.added} 个账号${r.errors?.length ? `（${r.errors.length} 条失败）` : ''}`);
+        loadEarnWorkspace();
+      } catch (err) { toast(err.message); }
+    }
+
+    async function toggleProviderAcct(id, status) {
+      try { await api(`/api/v1/provider/accounts/${id}`, { method: 'PATCH', body: JSON.stringify({ status }) }); loadEarnWorkspace(); } catch (err) { toast(err.message); }
+    }
+    async function deleteProviderAcct(id) {
+      if (!confirm('确认移除该托管账号？')) return;
+      try { await api(`/api/v1/provider/accounts/${id}`, { method: 'DELETE' }); loadEarnWorkspace(); } catch (err) { toast(err.message); }
+    }
+
+    async function transferEarnToCredit() {
+      const raw = prompt('输入要转入本站 API 消费额度的金额（USD，最低 $1.00）：', '1.00');
+      if (!raw) return;
+      try {
+        const r = await api('/api/v1/provider/payouts/transfer-credit', { method: 'POST', body: JSON.stringify({ amount_usd: Number(raw) }) });
+        toast(`✓ 已将 $${r.transferred_usd.toFixed(2)} 瞬时充入密钥 ${r.key_prefix}！`);
+        loadEarnWorkspace(); loadWorkspace();
+      } catch (err) { toast(err.message); }
+    }
+
+    async function openEarnWithdraw() {
+      const amt = prompt('输入提现金额（USD，最低 $1.00）：', '1.00');
+      if (!amt) return;
+      const wallet = prompt('输入接收钱包地址（默认 Solana USDC 地址）：', '');
+      if (!wallet) return;
+      try {
+        await api('/api/v1/provider/payouts/withdraw', { method: 'POST', body: JSON.stringify({ amount_usd: Number(amt), wallet_address: wallet.trim(), network: 'Solana-USDC' }) });
+        toast('✓ 提现申请已提交，管理员审核后将打款至你的钱包！');
+        loadEarnWorkspace();
+      } catch (err) { toast(err.message); }
+    }
 
     applyTheme(STATE.theme);
     applyLang(STATE.lang);

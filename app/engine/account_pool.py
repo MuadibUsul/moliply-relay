@@ -14,10 +14,13 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
+from decimal import Decimal
 import logging
 import random
+import socket
 import time
+from urllib.parse import urlsplit
 import uuid
 from typing import Any
 
@@ -30,7 +33,7 @@ from app.crypto import decrypt_text, encrypt_text
 from app.engine import adapters
 from app.engine.credentials import ResolvedCredential
 from app.engine.state_store import state_store
-from app.models import RelayChannel, RelayPoolAccount, RelayPoolProxy, utcnow
+from app.models import RelayChannel, RelayPoolAccount, RelayPoolProxy, RelayProviderLedger, utcnow
 
 logger = logging.getLogger(__name__)
 
@@ -40,6 +43,113 @@ _DEFAULT_COOLDOWN_MIN_SEC = 30 * 60
 _DEFAULT_COOLDOWN_MAX_SEC = 180 * 60
 _PROACTIVE_REFRESH_WINDOW = timedelta(minutes=15)
 _LOW_WATERMARK_RATIO = 0.20
+PROVIDER_SHARE_RATIO = Decimal("0.70")  # 70% to account owner, 30% platform fee
+
+
+def is_account_resting(acct: RelayPoolAccount, now: datetime | None = None) -> bool:
+    """True when the account is inside its daily human-like UTC rest window (轮休中)."""
+    start_h = int(getattr(acct, "rest_start_hour_utc", -1) if getattr(acct, "rest_start_hour_utc", None) is not None else -1)
+    dur_h = int(getattr(acct, "rest_duration_hours", 4) or 4)
+    if start_h < 0 or start_h > 23 or dur_h <= 0 or dur_h >= 24:
+        return False
+    cur_h = (now or utcnow()).hour
+    end_h = (start_h + dur_h) % 24
+    if start_h < end_h:
+        return start_h <= cur_h < end_h
+    return cur_h >= start_h or cur_h < end_h
+
+
+def _check_account_rate_limits(acct: RelayPoolAccount) -> bool:
+    """Enforce per-account RPM & RPH soft throttling to mimic human usage."""
+    rpm = int(getattr(acct, "rpm_limit", 0) or 0)
+    if rpm > 0:
+        ok, _ = state_store.check_rpm("pool_acct_rpm", acct.id, rpm)
+        if not ok:
+            return False
+    rph = int(getattr(acct, "rph_limit", 0) or 0)
+    if rph > 0:
+        # Approximate hourly cap via token-bucket RPM at rph/60 with burst=rph
+        ok_h, _ = state_store.check_rpm("pool_acct_rph", acct.id, max(1, rph // 60), burst_ratio=1.0)
+        if not ok_h:
+            return False
+    return True
+
+
+async def verify_proxy_quality(
+    proxy_url: str,
+    *,
+    max_tcp_ms: int = 1000,
+    max_ttfb_ms: int = 2000,
+    probe_url: str = "https://api.openai.com/v1/models",
+) -> dict[str, Any]:
+    """Speed-gate check for static egress proxies: TCP connect <= 1s & HTTPS TTFB <= 2s."""
+    parsed = urlsplit(proxy_url.strip())
+    host = parsed.hostname
+    port = parsed.port or (1080 if parsed.scheme.startswith("socks") else 8080)
+    if not host:
+        return {"ok": False, "tcp_ms": 0, "ttfb_ms": 0, "detail": "代理地址缺少主机名"}
+
+    t_tcp0 = time.monotonic()
+    try:
+        loop = asyncio.get_running_loop()
+        fut = loop.run_in_executor(None, lambda: socket.create_connection((host, port), timeout=max_tcp_ms / 1000.0))
+        sock = await asyncio.wait_for(fut, timeout=(max_tcp_ms / 1000.0) + 0.5)
+        sock.close()
+        tcp_ms = int((time.monotonic() - t_tcp0) * 1000)
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "tcp_ms": int((time.monotonic() - t_tcp0) * 1000), "ttfb_ms": 0, "detail": f"TCP 连接失败或超时 ({type(exc).__name__})"}
+
+    if tcp_ms > max_tcp_ms:
+        return {"ok": False, "tcp_ms": tcp_ms, "ttfb_ms": 0, "detail": f"TCP 延迟 {tcp_ms}ms 超过门槛 {max_tcp_ms}ms"}
+
+    t_http0 = time.monotonic()
+    try:
+        async with httpx.AsyncClient(proxy=proxy_url.strip(), timeout=max(3.0, max_ttfb_ms / 1000.0 + 1.0), follow_redirects=False) as client:
+            resp = await client.get(probe_url)
+            _ = resp.status_code
+        ttfb_ms = int((time.monotonic() - t_http0) * 1000)
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "tcp_ms": tcp_ms, "ttfb_ms": int((time.monotonic() - t_http0) * 1000), "detail": f"HTTPS 代理握手失败 ({type(exc).__name__})"}
+
+    if ttfb_ms > max_ttfb_ms:
+        return {"ok": False, "tcp_ms": tcp_ms, "ttfb_ms": ttfb_ms, "detail": f"首字节延迟 {ttfb_ms}ms 超过门槛 {max_ttfb_ms}ms"}
+
+    return {"ok": True, "tcp_ms": tcp_ms, "ttfb_ms": ttfb_ms, "detail": "ok"}
+
+
+def settle_provider_earning(
+    db: Session,
+    account_id: int,
+    *,
+    request_id: str,
+    model: str,
+    retail_usd: Decimal,
+) -> Decimal:
+    """Credit the owner of a user-hosted shared pool account (70% provider / 30% platform)."""
+    acct = db.get(RelayPoolAccount, account_id)
+    if acct is None:
+        return Decimal("0")
+    acct.total_requests = int(acct.total_requests or 0) + 1
+    acct.reputation_score = min(100, int(acct.reputation_score or 50) + 1)
+    owner = (acct.owner_email or "").strip().lower()
+    share = Decimal("0")
+    if owner and retail_usd > 0:
+        share = (Decimal(retail_usd) * PROVIDER_SHARE_RATIO).quantize(Decimal("0.000001"))
+        fee = (Decimal(retail_usd) - share).quantize(Decimal("0.000001"))
+        acct.total_earned_usd = (Decimal(acct.total_earned_usd or 0) + share).quantize(Decimal("0.000001"))
+        db.add(
+            RelayProviderLedger(
+                owner_email=owner,
+                account_id=acct.id,
+                request_id=request_id,
+                model=model[:96],
+                retail_usd=Decimal(retail_usd).quantize(Decimal("0.000001")),
+                provider_share_usd=share,
+                platform_fee_usd=fee,
+            )
+        )
+    db.commit()
+    return share
 
 
 @dataclass
@@ -121,7 +231,9 @@ def _weighted_pick(cands: list[RelayPoolAccount], inflight: dict[int, int]) -> R
     weights: list[float] = []
     for a in cands:
         load = inflight.get(a.id, 0)
-        w = (max(1, int(a.weight or 10)) * max(1, int(a.remaining_quota or 100))) / (load + 1.0)
+        rep_factor = max(0.2, int(getattr(a, "reputation_score", 50) or 50) / 50.0)
+        w5h_factor = max(0.1, int(getattr(a, "window_5h_remaining_pct", 100) or 100) / 100.0)
+        w = (max(1, int(a.weight or 10)) * max(1, int(a.remaining_quota or 100)) * rep_factor * w5h_factor) / (load + 1.0)
         weights.append(max(0.01, w))
     return random.choices(cands, weights=weights, k=1)[0]
 
@@ -157,6 +269,8 @@ def acquire_pool_account(
             a.cooldown_until = None
             a.consecutive_failures = 0
             db.flush()
+        if is_account_resting(a, now):
+            continue
         active.append(a)
 
     if not active:
@@ -175,7 +289,7 @@ def acquire_pool_account(
     if sticky_id is not None:
         for a in active:
             if a.id == sticky_id:
-                if state_store.acquire_slot(
+                if _check_account_rate_limits(a) and state_store.acquire_slot(
                     f"pool_acct:{a.id}", slot_id, max(1, int(a.max_concurrency or 4)), lease_seconds=300
                 ):
                     try:
@@ -202,6 +316,8 @@ def acquire_pool_account(
     while remaining:
         chosen = _weighted_pick(remaining, inflight)
         remaining.remove(chosen)
+        if not _check_account_rate_limits(chosen):
+            continue
         if not state_store.acquire_slot(
             f"pool_acct:{chosen.id}", slot_id, max(1, int(chosen.max_concurrency or 4)), lease_seconds=300
         ):
@@ -268,6 +384,10 @@ def transition_account_banned(
     acct.status = "BANNED"
     acct.cooldown_until = None
     acct.ban_reason = (reason or "")[:240]
+    acct.ban_count = int(getattr(acct, "ban_count", 0) or 0) + 1
+    if getattr(acct, "first_banned_at", None) is None:
+        acct.first_banned_at = utcnow()
+    acct.reputation_score = max(0, int(getattr(acct, "reputation_score", 50) or 50) - 25)
     db.commit()
     send_ops_alert(
         "号池账号已永久摘除 (BANNED)",

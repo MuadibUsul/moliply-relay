@@ -269,9 +269,9 @@ def test_wise_migration_backfills_existing_orders_and_installs_unique_index(tmp_
             db.add(RelayTopupOrder(order_no="legacy-order", user_email="billing@example.invalid",
                                    amount_usd=Decimal("10"), payment_method="stripe_card"))
             db.commit()
-        assert downgrade(engine, target="0009_operator_analytics") == ["0013_subscription_pool", "0012_account_pool_channel", "0011_cache_savings_telemetry", "0010_wise_checkout"]
+        assert downgrade(engine, target="0009_operator_analytics") == ["0014_crowdsourced_pool_earn", "0013_subscription_pool", "0012_account_pool_channel", "0011_cache_savings_telemetry", "0010_wise_checkout"]
         assert "payment_reference" not in {column["name"] for column in inspect(engine).get_columns("relay_topup_orders")}
-        assert upgrade(engine) == ["0010_wise_checkout", "0011_cache_savings_telemetry", "0012_account_pool_channel", "0013_subscription_pool"]
+        assert upgrade(engine) == ["0010_wise_checkout", "0011_cache_savings_telemetry", "0012_account_pool_channel", "0013_subscription_pool", "0014_crowdsourced_pool_earn"]
         assert upgrade(engine) == []
         indexes = {index["name"]: index for index in inspect(engine).get_indexes("relay_topup_orders")}
         assert indexes["uq_relay_topup_orders_wise_provider_ref"]["unique"] == 1

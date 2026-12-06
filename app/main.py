@@ -27,6 +27,7 @@ from sqlalchemy.orm import Session
 from app.admin_routes import admin_router, bridge_router
 from app.auth_routes import _validate_public_https_url, require_user, router as auth_router
 from app.billing_routes import billing_router
+from app.provider_routes import provider_admin_router, provider_router
 from app.config import settings
 from app.crypto import decrypt_text
 from app.database import SessionLocal, get_db, init_db
@@ -197,6 +198,8 @@ app.include_router(admin_router)
 app.include_router(bridge_router)
 app.include_router(subscription_admin_router)
 app.include_router(subscription_callback_router)
+app.include_router(provider_router)
+app.include_router(provider_admin_router)
 
 
 @app.middleware("http")
@@ -1317,6 +1320,8 @@ async def _proxy(
                                 risk.evaluate_spend_anomaly(sdb, key_id=kid, user_email=owner_email, cost_usd=retail, model=model)
                             if not error_code and r.status_code < 400:
                                 ch_router.record_channel_success(sdb, ch_id, was_probe=probe_flag, ttft_ms=monitor.ttft_ms)
+                                if _pool_lease is not None:
+                                    account_pool.settle_provider_earning(sdb, _pool_lease.account_id, request_id=rid, model=model, retail_usd=retail)
                                 if _sub_lease is not None:
                                     subscription_pool.note_usage(sdb, _sub_lease.account_id)
                             elif provider is not None and error_code in provider.limit_error_codes:
@@ -1429,6 +1434,8 @@ async def _proxy(
                     total_ms=ms,
                 )
                 if accounting.settle_credit(db, api_key.id, actual_cost_usd=retail, req_id=req_id, usage_log=usage_log):
+                    if pool_lease is not None and sc < 400:
+                        account_pool.settle_provider_earning(db, pool_lease.account_id, request_id=req_id, model=model, retail_usd=retail)
                     risk.reconcile_tpm_post_usage(
                         key_id=api_key.id,
                         user_email=owner_email,

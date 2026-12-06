@@ -915,6 +915,16 @@
           </table>
         </div>
       </details>
+
+      <details class="card ops-details" open style="margin-top:16px">
+        <summary style="font-size:15px;font-weight:600;color:var(--ink)">号主收益提现审核队列（共享号池跑付结算）</summary>
+        <div style="overflow-x:auto">
+          <table>
+            <thead><tr><th>ID / 号主</th><th>类型 / 网络</th><th>钱包地址</th><th>金额 ($)</th><th>状态</th><th>操作</th></tr></thead>
+            <tbody id="provider-payouts-tbody"><tr><td colspan="6" style="text-align:center;color:var(--ink-3);padding:16px">暂无号主提现记录</td></tr></tbody>
+          </table>
+        </div>
+      </details>
     </section>
 
     <!-- TAB 4: USERS & GROUPS -->
@@ -3488,7 +3498,33 @@
       }
     }
 
-    if (TOKEN) loadAll(); else showAuth();
+    async function loadProviderPayoutsAdmin() {
+      try {
+        const res = await api('/api/v1/admin/relay/provider-payouts');
+        const tbody = document.getElementById('provider-payouts-tbody');
+        if (!tbody) return;
+        tbody.innerHTML = (res.payouts || []).map(p => `
+          <tr>
+            <td><b>#${p.id}</b> ${esc(p.owner_email)}</td>
+            <td style="font-family:var(--mono);font-size:11.5px">${p.payout_type === 'credit_transfer' ? '站内转额度' : esc(p.network)}</td>
+            <td style="font-family:var(--mono);font-size:11.5px">${esc(p.wallet_address)}</td>
+            <td style="font-family:var(--mono);font-weight:600">$${Number(p.amount_usd).toFixed(2)}</td>
+            <td><span class="badge ${p.status === 'PAID' ? 'b-good' : (p.status === 'PENDING' ? 'b-warn' : 'b-bad')}">${esc(p.status)}</span>${p.admin_note ? `<div style="font-size:10.5px;color:var(--ink-3)">${esc(p.admin_note)}</div>` : ''}</td>
+            <td>${p.status === 'PENDING' ? `<div style="display:flex;gap:5px"><button class="btn btn-primary" onclick="processProviderPayout(${p.id},'PAID')">已打款</button><button class="btn btn-danger" onclick="processProviderPayout(${p.id},'REJECTED')">驳回</button></div>` : '—'}</td>
+          </tr>`).join('') || '<tr><td colspan="6" style="text-align:center;color:var(--ink-3);padding:16px">暂无号主提现记录</td></tr>';
+      } catch (_) {}
+    }
+
+    async function processProviderPayout(id, status) {
+      const note = prompt(status === 'PAID' ? '可选填写打款 TxHash / 备注：' : '填写驳回原因：', '') ?? '';
+      try {
+        await api(`/api/v1/admin/relay/provider-payouts/${id}/process`, { method: 'POST', body: JSON.stringify({ status, admin_note: note }) });
+        toast(status === 'PAID' ? '✓ 已标记打款完成' : '已驳回并退回可用余额');
+        loadProviderPayoutsAdmin();
+      } catch (err) { toast(err.message); }
+    }
+
+    if (TOKEN) { loadAll(); loadProviderPayoutsAdmin(); } else showAuth();
   </script>
 
   <div id="pool-mgr-modal" style="display:none;position:fixed;inset:0;background:rgba(4,10,20,0.72);z-index:999;align-items:center;justify-content:center;padding:20px">

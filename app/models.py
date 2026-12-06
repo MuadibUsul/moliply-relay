@@ -295,8 +295,11 @@ class RelayPoolProxy(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     name: Mapped[str] = mapped_column(String(96), nullable=False, unique=True)
+    owner_email: Mapped[str] = mapped_column(String(160), nullable=False, default="", index=True)
     proxy_url_enc: Mapped[str] = mapped_column(Text, nullable=False)
     max_accounts: Mapped[int] = mapped_column(Integer, nullable=False, default=5)
+    last_tcp_ms: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    last_ttfb_ms: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     status: Mapped[str] = mapped_column(String(24), nullable=False, default="ACTIVE", index=True)
     last_error: Mapped[str] = mapped_column(String(256), nullable=False, default="")
     # Subscription egress tiers: provider the node serves, how it rotates its IP,
@@ -325,6 +328,9 @@ class RelayPoolAccount(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     channel_id: Mapped[int] = mapped_column(Integer, ForeignKey("relay_channels.id", ondelete="CASCADE"), nullable=False, index=True)
+    owner_email: Mapped[str] = mapped_column(String(160), nullable=False, default="", index=True)
+    provider_type: Mapped[str] = mapped_column(String(32), nullable=False, default="openai", index=True)
+    plan_tier: Mapped[str] = mapped_column(String(32), nullable=False, default="Plus")
     label: Mapped[str] = mapped_column(String(120), nullable=False, default="")
     auth_scheme: Mapped[str] = mapped_column(String(24), nullable=False, default="bearer")
     access_token_enc: Mapped[str] = mapped_column(Text, nullable=False, default="")
@@ -338,6 +344,17 @@ class RelayPoolAccount(Base):
     weight: Mapped[int] = mapped_column(Integer, nullable=False, default=10)
     remaining_quota: Mapped[int] = mapped_column(Integer, nullable=False, default=100)
     max_concurrency: Mapped[int] = mapped_column(Integer, nullable=False, default=4)
+    reputation_score: Mapped[int] = mapped_column(Integer, nullable=False, default=50)
+    rpm_limit: Mapped[int] = mapped_column(Integer, nullable=False, default=20)
+    rph_limit: Mapped[int] = mapped_column(Integer, nullable=False, default=185)
+    rest_start_hour_utc: Mapped[int] = mapped_column(Integer, nullable=False, default=-1)
+    rest_duration_hours: Mapped[int] = mapped_column(Integer, nullable=False, default=4)
+    window_5h_remaining_pct: Mapped[int] = mapped_column(Integer, nullable=False, default=100)
+    window_week_remaining_pct: Mapped[int] = mapped_column(Integer, nullable=False, default=100)
+    total_requests: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    total_earned_usd: Mapped[Decimal] = mapped_column(Numeric(14, 6), nullable=False, default=Decimal("0"))
+    ban_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    first_banned_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     consecutive_failures: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     cooldown_until: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)
     ban_reason: Mapped[str] = mapped_column(String(256), nullable=False, default="")
@@ -345,6 +362,41 @@ class RelayPoolAccount(Base):
     last_checked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow, onupdate=utcnow)
+
+
+class RelayProviderLedger(Base):
+    """Immutable per-request revenue split ledger for user-hosted shared pool accounts."""
+
+    __tablename__ = "relay_provider_ledgers"
+    __table_args__ = (Index("ix_relay_provider_ledgers_owner_created", "owner_email", "created_at"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    owner_email: Mapped[str] = mapped_column(String(160), nullable=False, index=True)
+    account_id: Mapped[int] = mapped_column(Integer, ForeignKey("relay_pool_accounts.id", ondelete="CASCADE"), nullable=False, index=True)
+    request_id: Mapped[str] = mapped_column(String(64), nullable=False, default="", index=True)
+    model: Mapped[str] = mapped_column(String(96), nullable=False, default="")
+    retail_usd: Mapped[Decimal] = mapped_column(Numeric(14, 6), nullable=False, default=Decimal("0"))
+    provider_share_usd: Mapped[Decimal] = mapped_column(Numeric(14, 6), nullable=False, default=Decimal("0"))
+    platform_fee_usd: Mapped[Decimal] = mapped_column(Numeric(14, 6), nullable=False, default=Decimal("0"))
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow, index=True)
+
+
+class RelayProviderPayout(Base):
+    """Provider earnings credit-transfer or external withdrawal request."""
+
+    __tablename__ = "relay_provider_payouts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    owner_email: Mapped[str] = mapped_column(String(160), nullable=False, index=True)
+    payout_type: Mapped[str] = mapped_column(String(24), nullable=False, default="withdraw")
+    amount_usd: Mapped[Decimal] = mapped_column(Numeric(14, 6), nullable=False)
+    wallet_address: Mapped[str] = mapped_column(String(160), nullable=False, default="")
+    network: Mapped[str] = mapped_column(String(32), nullable=False, default="Solana-USDC")
+    target_key_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("relay_api_keys.id", ondelete="SET NULL"), nullable=True)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="PENDING", index=True)
+    admin_note: Mapped[str] = mapped_column(String(240), nullable=False, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow, index=True)
+    processed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
 class RelaySubscriptionAccount(Base):

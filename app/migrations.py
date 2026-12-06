@@ -509,6 +509,77 @@ def _down_0013(conn) -> None:
         _drop_col_if_present(conn, "relay_pool_proxies", col)
 
 
+def _up_0014(conn) -> None:
+    """Crowdsourced shared account pool earnings, anti-ban rest windows, proxy speed gate & payouts."""
+    auto_pk = "SERIAL PRIMARY KEY" if conn.dialect.name == "postgresql" else "INTEGER PRIMARY KEY AUTOINCREMENT"
+    _add_col_if_missing(conn, "relay_pool_proxies", "owner_email", "VARCHAR(160) NOT NULL DEFAULT ''")
+    _add_col_if_missing(conn, "relay_pool_proxies", "last_tcp_ms", "INTEGER NOT NULL DEFAULT 0")
+    _add_col_if_missing(conn, "relay_pool_proxies", "last_ttfb_ms", "INTEGER NOT NULL DEFAULT 0")
+
+    _add_col_if_missing(conn, "relay_pool_accounts", "owner_email", "VARCHAR(160) NOT NULL DEFAULT ''")
+    _add_col_if_missing(conn, "relay_pool_accounts", "provider_type", "VARCHAR(32) NOT NULL DEFAULT 'openai'")
+    _add_col_if_missing(conn, "relay_pool_accounts", "plan_tier", "VARCHAR(32) NOT NULL DEFAULT 'Plus'")
+    _add_col_if_missing(conn, "relay_pool_accounts", "reputation_score", "INTEGER NOT NULL DEFAULT 50")
+    _add_col_if_missing(conn, "relay_pool_accounts", "rpm_limit", "INTEGER NOT NULL DEFAULT 20")
+    _add_col_if_missing(conn, "relay_pool_accounts", "rph_limit", "INTEGER NOT NULL DEFAULT 185")
+    _add_col_if_missing(conn, "relay_pool_accounts", "rest_start_hour_utc", "INTEGER NOT NULL DEFAULT -1")
+    _add_col_if_missing(conn, "relay_pool_accounts", "rest_duration_hours", "INTEGER NOT NULL DEFAULT 4")
+    _add_col_if_missing(conn, "relay_pool_accounts", "window_5h_remaining_pct", "INTEGER NOT NULL DEFAULT 100")
+    _add_col_if_missing(conn, "relay_pool_accounts", "window_week_remaining_pct", "INTEGER NOT NULL DEFAULT 100")
+    _add_col_if_missing(conn, "relay_pool_accounts", "total_requests", "INTEGER NOT NULL DEFAULT 0")
+    _add_col_if_missing(conn, "relay_pool_accounts", "total_earned_usd", "NUMERIC(14, 6) NOT NULL DEFAULT 0")
+    _add_col_if_missing(conn, "relay_pool_accounts", "ban_count", "INTEGER NOT NULL DEFAULT 0")
+    _add_col_if_missing(conn, "relay_pool_accounts", "first_banned_at", "TIMESTAMP NULL")
+
+    if not _has_table(conn, "relay_provider_ledgers"):
+        conn.execute(
+            text(
+                f"""
+                CREATE TABLE relay_provider_ledgers (
+                    id {auto_pk},
+                    owner_email VARCHAR(160) NOT NULL,
+                    account_id INTEGER NOT NULL REFERENCES relay_pool_accounts(id) ON DELETE CASCADE,
+                    request_id VARCHAR(64) NOT NULL DEFAULT '',
+                    model VARCHAR(96) NOT NULL DEFAULT '',
+                    retail_usd NUMERIC(14, 6) NOT NULL DEFAULT 0,
+                    provider_share_usd NUMERIC(14, 6) NOT NULL DEFAULT 0,
+                    platform_fee_usd NUMERIC(14, 6) NOT NULL DEFAULT 0,
+                    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )
+                """
+            )
+        )
+        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_relay_provider_ledgers_owner_created ON relay_provider_ledgers (owner_email, created_at)"))
+
+    if not _has_table(conn, "relay_provider_payouts"):
+        conn.execute(
+            text(
+                f"""
+                CREATE TABLE relay_provider_payouts (
+                    id {auto_pk},
+                    owner_email VARCHAR(160) NOT NULL,
+                    payout_type VARCHAR(24) NOT NULL DEFAULT 'withdraw',
+                    amount_usd NUMERIC(14, 6) NOT NULL,
+                    wallet_address VARCHAR(160) NOT NULL DEFAULT '',
+                    network VARCHAR(32) NOT NULL DEFAULT 'Solana-USDC',
+                    target_key_id INTEGER NULL REFERENCES relay_api_keys(id) ON DELETE SET NULL,
+                    status VARCHAR(24) NOT NULL DEFAULT 'PENDING',
+                    admin_note VARCHAR(240) NOT NULL DEFAULT '',
+                    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    processed_at TIMESTAMP NULL
+                )
+                """
+            )
+        )
+
+
+def _down_0014(conn) -> None:
+    if _has_table(conn, "relay_provider_payouts"):
+        conn.execute(text("DROP TABLE relay_provider_payouts"))
+    if _has_table(conn, "relay_provider_ledgers"):
+        conn.execute(text("DROP TABLE relay_provider_ledgers"))
+
+
 MIGRATIONS: tuple[tuple[str, Callable, Callable], ...] = (
     ("0001_groups_and_isolation", _up_0001, _down_0001),
     ("0002_channel_ha_patrol", _up_0002, _down_0002),
@@ -523,6 +594,7 @@ MIGRATIONS: tuple[tuple[str, Callable, Callable], ...] = (
     ("0011_cache_savings_telemetry", _up_0011, _down_0011),
     ("0012_account_pool_channel", _up_0012, _down_0012),
     ("0013_subscription_pool", _up_0013, _down_0013),
+    ("0014_crowdsourced_pool_earn", _up_0014, _down_0014),
 )
 
 
