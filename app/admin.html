@@ -392,36 +392,39 @@
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button class="btn" type="button" onclick="runPatrolNow()">⚡ 全池主动巡检</button>
-          <button class="btn btn-primary" type="button" onclick="openPoolWizard()">+ 新建号池渠道</button>
-          <button class="btn" type="button" id="btn-toggle-intake" onclick="toggleChannelIntake()">+ 接入商业 API / 订阅</button>
+          <button class="btn btn-primary" type="button" id="btn-toggle-intake" onclick="openPoolWizard()">+ 接入 Key / 号池</button>
+          <button class="btn" type="button" onclick="openSubscriptionWizard()">+ 接入官方订阅号 (OAuth)</button>
         </div>
       </div>
 
       <div id="channel-intake-drawer" class="card hidden" style="margin-bottom:16px">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px;padding-bottom:12px;border-bottom:1px solid var(--line)">
           <div class="seg-bar" role="tablist" aria-label="渠道接入方式">
-            <button type="button" class="seg-btn active" id="seg-intake-pool" onclick="setChannelIntakeTab('pool')">1. 号池渠道（多账号轮询）</button>
-            <button type="button" class="seg-btn" id="seg-intake-official" onclick="setChannelIntakeTab('official')">2. 商业 API Key</button>
-            <button type="button" class="seg-btn" id="seg-intake-subscription" onclick="setChannelIntakeTab('subscription')">3. 官方订阅授权 (OAuth)</button>
-            <button type="button" class="seg-btn" id="seg-intake-custom" onclick="setChannelIntakeTab('custom')">4. 高级自定义渠道</button>
+            <button type="button" class="seg-btn active" id="seg-intake-pool" onclick="setChannelIntakeTab('pool')">1. 接入 API Key / 号池（1 条或多条）</button>
+            <button type="button" class="seg-btn" id="seg-intake-subscription" onclick="setChannelIntakeTab('subscription')">2. 接入官方订阅号 (OAuth 授权)</button>
           </div>
-          <button type="button" class="btn" onclick="toggleChannelIntake(false)">收起面板 ×</button>
+          <div style="display:flex;gap:6px;align-items:center">
+            <button type="button" class="btn" id="seg-intake-custom" onclick="setChannelIntakeTab('custom')" style="font-size:11.5px;opacity:.75">高级/GCP</button>
+            <button type="button" class="btn" onclick="toggleChannelIntake(false)">收起 ×</button>
+          </div>
         </div>
 
         <section id="intake-pane-pool">
           <form onsubmit="createPoolChannelWizard(event)" autocomplete="off">
             <div style="margin-bottom:12px">
-              <h2 style="font-size:16px;margin:0 0 4px">一步创建「号池渠道」（把多个账号 / Token 打包成一条高可用渠道）</h2>
-              <p class="ops-muted" style="margin:0">用户照常调用中转站，网关自动在号池里轮询分配；遇到 429 自动冷却、401/403 自动摘除并无缝切到下一个健康账号，用户完全无感。</p>
+              <h2 id="ch-official-title" tabindex="-1" style="font-size:16px;margin:0 0 4px">接入 API Key / 号池（支持官方与第三方中转，1 条或多条统一入口）</h2>
+              <p class="ops-muted" style="margin:0">粘 1 条就是单账号，粘多条自动组成高可用号池轮询；遇 429 自动冷却、401/403 自动摘除并无缝切到下一个健康账号。</p>
             </div>
 
             <div style="margin-bottom:12px">
-              <label class="lbl" style="font-weight:600">第 1 步：点选你要建哪种号池（自动填好地址和协议）</label>
+              <label class="lbl" style="font-weight:600">第 1 步：选厂商（自动填好地址和协议）</label>
               <div class="tpl-pills" style="margin-top:6px">
                 <button type="button" class="tpl-pill" onclick="applyPoolWizTpl('OpenAI-号池','openai','https://api.openai.com/v1')">OpenAI / GPT</button>
                 <button type="button" class="tpl-pill" onclick="applyPoolWizTpl('Claude-号池','anthropic','https://api.anthropic.com')">Anthropic / Claude</button>
                 <button type="button" class="tpl-pill" onclick="applyPoolWizTpl('Gemini-号池','gemini','https://generativelanguage.googleapis.com')">Google / Gemini</button>
                 <button type="button" class="tpl-pill" onclick="applyPoolWizTpl('DeepSeek-号池','openai','https://api.deepseek.com')">DeepSeek</button>
+                <button type="button" class="tpl-pill" onclick="applyPoolWizTpl('OpenRouter-号池','openai','https://openrouter.ai/api/v1')">OpenRouter</button>
+                <button type="button" class="tpl-pill" onclick="applyPoolWizTpl('阿里百炼-号池','openai','https://dashscope.aliyuncs.com/compatible-mode/v1')">阿里百炼</button>
                 <button type="button" class="tpl-pill" onclick="applyPoolWizTpl('中转站-号池','openai','')">其他 OpenAI 兼容中转</button>
               </div>
             </div>
@@ -470,10 +473,10 @@
           </form>
         </section>
 
-        <section id="intake-pane-official" class="official-pool hidden" style="margin-bottom:0" aria-labelledby="ch-official-title">
+        <section id="intake-pane-official" class="official-pool hidden" style="margin-bottom:0">
           <div class="ops-section-head">
             <div>
-              <h2 id="ch-official-title" tabindex="-1">官方 API 号池（自动探活模型列表）</h2>
+              <h2 tabindex="-1">官方 API 号池（自动探活模型列表）</h2>
               <p class="ops-muted">一次粘贴 1~25 条官方商业 Key，自动验证有效性、拉取可用模型并加密归入指定分组。</p>
             </div>
           </div>
@@ -1181,13 +1184,18 @@
       const btn = document.getElementById('btn-toggle-intake');
       const open = typeof forceOpen === 'boolean' ? forceOpen : drawer.classList.contains('hidden');
       drawer.classList.toggle('hidden', !open);
-      btn.textContent = open ? '收起接入面板 ▲' : '+ 接入商业 API / 订阅';
+      btn.textContent = open ? '收起接入面板 ▲' : '+ 接入 Key / 号池';
     }
 
     function openPoolWizard() {
       toggleChannelIntake(true);
       setChannelIntakeTab('pool');
       document.getElementById('pw-lines')?.focus();
+    }
+
+    function openSubscriptionWizard() {
+      toggleChannelIntake(true);
+      setChannelIntakeTab('subscription');
     }
 
     function applyPoolWizTpl(name, proto, base) {
@@ -1257,10 +1265,12 @@
     }
 
     function setChannelIntakeTab(kind) {
-      ['pool', 'official', 'custom', 'subscription'].forEach(k => {
-        document.getElementById('seg-intake-' + k).classList.toggle('active', k === kind);
-        document.getElementById('intake-pane-' + k).classList.toggle('hidden', k !== kind);
+      const eff = kind === 'official' ? 'pool' : kind;
+      ['pool', 'custom', 'subscription'].forEach(k => {
+        document.getElementById('seg-intake-' + k)?.classList.toggle('active', k === eff);
+        document.getElementById('intake-pane-' + k)?.classList.toggle('hidden', k !== eff);
       });
+      document.getElementById('intake-pane-official')?.classList.add('hidden');
     }
 
     function setChCreateMode(mode) {
