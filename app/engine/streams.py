@@ -4,7 +4,8 @@ import asyncio
 import codecs
 import json
 import time
-from collections.abc import AsyncGenerator, Awaitable, Callable
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
+from dataclasses import dataclass
 
 import httpx
 from anyio import CancelScope
@@ -12,6 +13,150 @@ from starlette.responses import StreamingResponse
 from starlette.types import Send
 
 from app.engine import adapters
+
+
+_STREAM_END = object()
+_SSE_KEEPALIVE_BYTES = b": keep-alive\n\n"
+
+
+@dataclass(slots=True)
+class _StreamError:
+    exc: BaseException
+
+
+class UpstreamStreamPump:
+    """Decouples upstream chunk reading from downstream keep-alive waits.
+
+    Uses a background Producer task pushing into a bounded `asyncio.Queue(maxsize=64)`
+    so downstream `asyncio.wait_for(queue.get(), timeout=keepalive_interval)` NEVER
+    cancels the underlying `httpx` async iterator.
+    """
+
+    def __init__(self, source: AsyncIterator[bytes], *, queue_size: int = 64) -> None:
+        self._source = source
+        self._queue: asyncio.Queue[object] = asyncio.Queue(maxsize=max(1, int(queue_size)))
+        self._task: asyncio.Task[None] | None = None
+        self._closed = False
+
+    def start(self) -> None:
+        if self._task is None:
+            self._task = asyncio.create_task(self._produce())
+
+    async def _produce(self) -> None:
+        try:
+            async for chunk in self._source:
+                if chunk:
+                    await self._queue.put(chunk)
+            await self._queue.put(_STREAM_END)
+        except asyncio.CancelledError:
+            raise
+        except BaseException as exc:  # noqa: BLE001
+            await self._queue.put(_StreamError(exc))
+
+    async def preflight_first_chunk(self, timeout: float) -> tuple[str, bytes | None]:
+        """Inspect the first upstream chunk before committing downstream.
+
+        Returns:
+          - ``("chunk", data)`` when the first chunk arrives
+          - ``("eof", None)`` when the upstream closes cleanly with empty body
+          - ``("timeout", None)`` when the upstream is still silent after ``timeout``
+        Raises the upstream exception if reading fails before any byte is received.
+        """
+        self.start()
+        try:
+            item = await asyncio.wait_for(self._queue.get(), timeout=max(0.01, float(timeout)))
+        except asyncio.TimeoutError:
+            return "timeout", None
+        if item is _STREAM_END:
+            return "eof", None
+        if isinstance(item, _StreamError):
+            raise item.exc
+        return "chunk", item  # type: ignore[return-value]
+
+    async def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        task = self._task
+        if task is not None and not task.done():
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+            except BaseException:  # noqa: BLE001
+                pass
+        aclose = getattr(self._source, "aclose", None)
+        if callable(aclose):
+            try:
+                await aclose()
+            except BaseException:  # noqa: BLE001
+                pass
+
+    async def iter_chunks(
+        self,
+        *,
+        keepalive_interval: float = 15.0,
+        is_sse: bool = True,
+        initial_visible: bytes | None = None,
+        initial_keepalive: bool = False,
+        transform: Callable[[bytes], bytes] | None = None,
+        on_visible: Callable[[bytes], None] | None = None,
+        on_flush: Callable[[], bytes] | None = None,
+        on_tick: Callable[[], Awaitable[None]] | None = None,
+    ) -> AsyncGenerator[bytes, None]:
+        """Yield downstream bytes with frame-boundary-safe SSE keep-alive comments."""
+        self.start()
+        interval = max(0.05, float(keepalive_interval or 15.0))
+        at_frame_boundary = True
+        tail_buf = b""
+
+        def _update_boundary(data: bytes) -> None:
+            nonlocal tail_buf, at_frame_boundary
+            tail_buf = (tail_buf + data)[-4:]
+            at_frame_boundary = tail_buf.endswith(b"\n\n") or tail_buf.endswith(b"\r\n\r\n")
+
+        try:
+            if initial_keepalive and is_sse:
+                yield _SSE_KEEPALIVE_BYTES
+            if initial_visible:
+                _update_boundary(initial_visible)
+                yield initial_visible
+
+            while True:
+                try:
+                    item = await asyncio.wait_for(self._queue.get(), timeout=interval)
+                except asyncio.TimeoutError:
+                    if on_tick is not None:
+                        await on_tick()
+                    if is_sse and at_frame_boundary:
+                        yield _SSE_KEEPALIVE_BYTES
+                    continue
+
+                if item is _STREAM_END:
+                    break
+                if isinstance(item, _StreamError):
+                    raise item.exc
+
+                raw_chunk: bytes = item  # type: ignore[assignment]
+                visible = transform(raw_chunk) if transform is not None else raw_chunk
+                if visible:
+                    if on_visible is not None:
+                        on_visible(visible)
+                    _update_boundary(visible)
+                    yield visible
+                if on_tick is not None:
+                    await on_tick()
+
+            if on_flush is not None:
+                tail = on_flush()
+                if tail:
+                    if on_visible is not None:
+                        on_visible(tail)
+                    _update_boundary(tail)
+                    yield tail
+        finally:
+            await self.close()
 
 
 class RelayStreamingResponse(StreamingResponse):
@@ -55,6 +200,10 @@ class StreamMonitor:
         self._completed = False
         self._upstream_error = False
         self.upstream_error_code = ""
+
+    @property
+    def is_upstream_error(self) -> bool:
+        return self._upstream_error
 
     def add(self, chunk: bytes) -> None:
         if not self.ttft_ms:

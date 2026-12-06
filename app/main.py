@@ -32,7 +32,7 @@ from app.crypto import decrypt_text
 from app.database import SessionLocal, get_db, init_db
 from app.engine import accounting, adapters, credentials, patrol, pricing, readiness, risk, router as ch_router, session_fp, status_api, subscription_accounts
 from app.engine.state_store import state_store
-from app.engine.streams import RelayStreamingResponse, StreamMonitor
+from app.engine.streams import RelayStreamingResponse, StreamMonitor, UpstreamStreamPump
 from app.models import RelayApiKey, RelayChannel, RelayUsageLog, RelayUserByokKey, utcnow
 from app.subscription_routes import subscription_admin_router, subscription_callback_router
 
@@ -43,7 +43,7 @@ PORTAL_HTML = Path(__file__).with_name("portal.html")
 ADMIN_HTML = Path(__file__).with_name("admin.html")
 STATIC_DIR = BASE_DIR / "static"
 
-_RETRYABLE = frozenset({429, 500, 502, 503, 504, 529})
+_RETRYABLE = frozenset({408, 429, 500, 502, 503, 504, 529})
 _AUTH_QUERY_PARAMS = frozenset({"key", "api_key", "api-key", "x-api-key", "x-goog-api-key", "access_token", "authorization"})
 _DROP_STREAM_HEADERS = frozenset({"content-length", "content-encoding", "transfer-encoding", "connection", "set-cookie"})
 _CHATGPT_SUBSCRIPTION_ERRORS = {
@@ -380,7 +380,7 @@ async def _try_dispatch_user_byok(
                 url,
                 headers=headers,
                 content=send_body,
-                timeout=httpx.Timeout(connect=10.0, read=settings.stream_read_timeout_sec, write=60.0, pool=10.0),
+                timeout=adapters.build_upstream_timeout(),
             )
             resp = await asyncio.wait_for(client.send(req_obj, stream=True), timeout=settings.default_first_byte_timeout_sec)
         else:
@@ -411,16 +411,23 @@ async def _try_dispatch_user_byok(
 
     if is_stream:
         out_h = {k: v for k, v in resp.headers.items() if k.lower() not in _DROP_STREAM_HEADERS}
+        out_h["Cache-Control"] = "no-cache, no-transform"
+        out_h["X-Accel-Buffering"] = "no"
         out_h["x-moliply-byok"] = byok_row.provider
         out_h["x-moliply-group"] = eff_group
         out_h["x-moliply-session-fp"] = sess_fp
 
         monitor = StreamMonitor(protocol, path, t0, resp.headers.get("content-type", ""))
+        byok_is_sse = "text/event-stream" in resp.headers.get("content-type", "text/event-stream").lower()
+        byok_pump = UpstreamStreamPump(resp.aiter_bytes())
 
         async def _byok_gen():
-            async for chunk in resp.aiter_bytes():
-                monitor.add(chunk)
-                yield chunk
+            async for out_chunk in byok_pump.iter_chunks(
+                keepalive_interval=settings.sse_keepalive_interval,
+                is_sse=byok_is_sse,
+                on_visible=monitor.add,
+            ):
+                yield out_chunk
 
         async def _finish_byok(interruption: str) -> None:
             state_store.release_slot(f"grp:{eff_group}", req_id)
@@ -499,7 +506,9 @@ async def _proxy(request: Request, db: Session, *, protocol: str, path: str, mod
     model = (model_hint if protocol == "gemini" else det_model) or "unknown"
     is_stream = det_stream or stream_hint
     est_in_tok = adapters.estimate_input_tokens(raw_body)
-    sess_fp, sticky_ttl_hint = session_fp.extract_session_fingerprint(request.headers, raw_body)
+    sess_fp, sticky_ttl_hint = session_fp.extract_session_fingerprint(
+        request.headers, raw_body, api_key_id=api_key.id, model=model,
+    )
     eff_group, owner_user, grp_row = accounting.resolve_effective_group(db, api_key)
     managed = subscription_accounts.provider_for_request(protocol, path, eff_group)
     # A chat-completions caller is served by a provider that only speaks
@@ -628,8 +637,12 @@ async def _proxy(request: Request, db: Session, *, protocol: str, path: str, mod
     last_err, last_code = f"No healthy upstream channel available for group '{eff_group}'", 503
     last_error_code = "upstream_error"
     last_headers: dict[str, str] = {}
+    downstream_committed = False
+    max_attempts = 1 + max(0, int(getattr(settings, "pre_ttfb_max_retries", 2)))
+    if managed is None:
+        max_attempts = max(1, min(6, max_attempts))
 
-    for _ in range(4):
+    for _ in range(max_attempts):
         picked = ch_router.select_channel_with_slot(
             db,
             protocol=protocol,
@@ -668,8 +681,16 @@ async def _proxy(request: Request, db: Session, *, protocol: str, path: str, mod
         else:
             send_body, eff_model, _ = adapters.maybe_remap_model(metered_body, ch.model_map_json, protocol=protocol, path=path)
             eff_model = eff_model or model
+        preferred_cred_id = ""
+        cur_binding = ch_router.get_sticky_binding(
+            eff_group, user_scope, model, sess_fp, ttl_seconds=sticky_ttl_hint, managed_provider=managed,
+        )
+        if cur_binding is not None and int(cur_binding.get("channel_id", -1)) == cid:
+            preferred_cred_id = str(cur_binding.get("credential_id") or "")
         try:
-            cred = await credentials.resolve_channel_credential(db, ch)
+            cred = await credentials.resolve_channel_credential(
+                db, ch, preferred_credential_id=preferred_cred_id,
+            )
         except credentials.CredentialError as exc:
             ch_router.release_channel_slot(cid, slot_id)
             if is_probe:
@@ -683,6 +704,21 @@ async def _proxy(request: Request, db: Session, *, protocol: str, path: str, mod
                     ch_router.evict_dead_pool_channel(db, cid, status="AUTH_EXPIRED", reason="upstream_credential_error", expected_credentials_enc=ch.credentials_enc)
                 break
             continue
+        if managed is None and (ch.sticky_ttl_seconds is None or int(ch.sticky_ttl_seconds) > 0):
+            eff_pin_ttl = sticky_ttl_hint if sticky_ttl_hint is not None else (
+                int(settings.sticky_session_ttl_seconds or 600) if int(ch.sticky_ttl_seconds or 0) in (0, 300) else int(ch.sticky_ttl_seconds)
+            )
+            ch_router.repin_session_sticky(
+                eff_group,
+                user_scope,
+                model,
+                sess_fp,
+                cid,
+                ttl_seconds=eff_pin_ttl,
+                credential_id=cred.credential_id,
+                account_id=cred.account_id,
+                expected_old_channel_id=tried[-2] if len(tried) >= 2 else None,
+            )
 
         if managed is not None:
             if managed.key == "openai":
@@ -719,7 +755,9 @@ async def _proxy(request: Request, db: Session, *, protocol: str, path: str, mod
                         url,
                         headers=headers,
                         content=send_body,
-                        timeout=httpx.Timeout(connect=min(10.0, fb_timeout), read=settings.stream_read_timeout_sec, write=60.0, pool=10.0),
+                        timeout=adapters.build_upstream_timeout(
+                            connect_override=min(float(settings.upstream_connect_timeout or 10.0), fb_timeout),
+                        ),
                     )
                     resp = await asyncio.wait_for(client.send(req_obj, stream=True), timeout=fb_timeout)
                 else:
@@ -777,11 +815,11 @@ async def _proxy(request: Request, db: Session, *, protocol: str, path: str, mod
                     ch_router.evict_dead_pool_channel(db, cid, status="AUTH_EXPIRED", reason=last_error_code, expected_credentials_enc=attempt_credential)
                 break
 
-            if resp.status_code in {401, 403}:
+            if resp.status_code in {401, 402, 403}:
                 sc = resp.status_code
                 await resp.aclose()
                 ch_router.release_channel_slot(cid, slot_id)
-                if ch.auth_type in {"oauth_token", "cce_pool"}:
+                if ch.auth_type in {"oauth_token", "cce_pool"} and sc in {401, 403}:
                     ch_router.evict_dead_pool_channel(
                         db,
                         cid,
@@ -790,7 +828,7 @@ async def _proxy(request: Request, db: Session, *, protocol: str, path: str, mod
                     )
                 else:
                     ch_router.record_channel_failure(db, cid, reason=f"upstream_auth_{sc}", was_probe=is_probe)
-                last_err, last_code = f"Upstream channel credential error ({sc})", 502
+                last_err, last_code = f"Upstream channel credential/quota error ({sc})", 502
                 break
 
             if resp.status_code in _RETRYABLE:
@@ -808,43 +846,105 @@ async def _proxy(request: Request, db: Session, *, protocol: str, path: str, mod
                 out_h = _managed_response_headers(managed.key, resp, cred.secret, True) if managed is not None else {
                     k: v for k, v in resp.headers.items() if k.lower() not in _DROP_STREAM_HEADERS
                 }
+                out_h["Cache-Control"] = "no-cache, no-transform"
+                out_h["X-Accel-Buffering"] = "no"
                 out_h["x-moliply-channel"] = str(cid)
                 out_h["x-moliply-group"] = eff_group
                 out_h["x-moliply-session-fp"] = sess_fp
 
-                monitor = StreamMonitor(protocol, path, t0, resp.headers.get("content-type", ""))
+                content_type = resp.headers.get("content-type", "text/event-stream")
+                is_sse_stream = "text/event-stream" in content_type.lower() or (
+                    protocol != "gemini" and "application/json" not in content_type.lower()
+                )
+                monitor = StreamMonitor(protocol, path, t0, content_type)
                 unwrapper = (
                     adapters.EnvelopeStreamUnwrapper(sse=True) if managed is not None and managed.key == "gemini" else None
                 )
                 chat_bridge = adapters.ResponsesToChatStream(model) if bridged else None
 
-                async def _gen():
+                def _transform_chunk(raw_chunk: bytes, _unw=unwrapper, _br=chat_bridge) -> bytes:
+                    if _unw is not None:
+                        return _unw.feed(raw_chunk)
+                    if _br is not None:
+                        return _br.feed(raw_chunk)
+                    return raw_chunk
+
+                def _flush_tail(_unw=unwrapper, _br=chat_bridge) -> bytes:
+                    if _unw is not None:
+                        return _unw.flush()
+                    if _br is not None:
+                        return _br.end()
+                    return b""
+
+                pump = UpstreamStreamPump(resp.aiter_bytes())
+                first_visible: bytes | None = None
+                initial_keepalive = False
+                preflight_eof = False
+
+                # Strict Pre-TTFB inspection while downstream_committed is still False:
+                # retry next healthy channel on early stream disconnect or first-frame upstream error.
+                if not downstream_committed and resp.status_code < 400:
+                    preflight_wait = min(
+                        fb_timeout,
+                        max(0.05, float(getattr(settings, "sse_keepalive_interval", 15.0) or 15.0)),
+                    )
+                    try:
+                        kind, first_raw = await pump.preflight_first_chunk(preflight_wait)
+                    except (httpx.HTTPError, OSError) as exc:
+                        await pump.close()
+                        await _close_stream(resp)
+                        ch_router.release_channel_slot(cid, slot_id)
+                        ch_router.record_channel_failure(db, cid, reason=f"pre_ttfb:{type(exc).__name__}", was_probe=is_probe)
+                        last_err, last_code = f"Upstream pre-TTFB stream error: {type(exc).__name__}", 502
+                        break
+                    if kind == "eof":
+                        preflight_eof = True
+                    elif kind == "timeout":
+                        # Healthy 200 OK in long thinking silence -> commit downstream with keep-alive, never retry!
+                        initial_keepalive = is_sse_stream
+                    elif first_raw is not None:
+                        first_visible = _transform_chunk(first_raw)
+                        if first_visible:
+                            monitor.add(first_visible)
+                        if managed is None and monitor.is_upstream_error:
+                            err_tag = monitor.upstream_error_code or "stream_error_frame"
+                            await pump.close()
+                            await _close_stream(resp)
+                            ch_router.release_channel_slot(cid, slot_id)
+                            ch_router.record_channel_failure(db, cid, reason=f"pre_ttfb:{err_tag}", was_probe=is_probe)
+                            last_err, last_code = f"Upstream error frame before TTFB: {err_tag}", 502
+                            break
+
+                downstream_committed = True
+
+                async def _gen(_pump=pump, _first=first_visible, _init_ka=initial_keepalive, _eof=preflight_eof, _is_sse=is_sse_stream, _tr=_transform_chunk, _fl=_flush_tail):
+                    if _eof:
+                        tail = _fl()
+                        if tail:
+                            monitor.add(tail)
+                            yield tail
+                        await _pump.close()
+                        return
                     next_renewal = time.monotonic() + 60
-                    async for chunk in resp.aiter_bytes():
-                        # The monitor must see the caller-facing event shape.
-                        if unwrapper is not None:
-                            visible = unwrapper.feed(chunk)
-                        elif chat_bridge is not None:
-                            visible = chat_bridge.feed(chunk)
-                        else:
-                            visible = chunk
-                        if visible:
-                            monitor.add(visible)
+
+                    async def _renew_if_due() -> None:
+                        nonlocal next_renewal
                         if time.monotonic() >= next_renewal:
                             with SessionLocal() as sdb:
                                 accounting.renew_credit_reservation(sdb, req_id)
                             next_renewal = time.monotonic() + 60
-                        if visible:
-                            yield visible
-                    if unwrapper is not None:
-                        tail = unwrapper.flush()
-                        if tail:
-                            monitor.add(tail)
-                            yield tail
-                    if chat_bridge is not None:
-                        tail = chat_bridge.end()
-                        monitor.add(tail)
-                        yield tail
+
+                    async for out_chunk in _pump.iter_chunks(
+                        keepalive_interval=settings.sse_keepalive_interval,
+                        is_sse=_is_sse,
+                        initial_visible=_first,
+                        initial_keepalive=_init_ka,
+                        transform=_tr,
+                        on_visible=monitor.add,
+                        on_flush=_fl,
+                        on_tick=_renew_if_due,
+                    ):
+                        yield out_chunk
 
                 async def _finish_stream(interruption: str, r=resp, ch_id=cid, s_id=slot_id, probe_flag=is_probe, upstream_model=eff_model, mult=cm, g_mult=grp_mult, g_slug=eff_group, kid=api_key.id, rid=req_id, est_in=est_in_tok, provider=managed, expected_cred=attempt_credential) -> None:
                     try:
@@ -878,6 +978,13 @@ async def _proxy(request: Request, db: Session, *, protocol: str, path: str, mod
                                 upstream_model=upstream_model,
                                 db=sdb,
                             )
+                            saved_usd = pricing.calculate_cache_savings_usd(
+                                model=model,
+                                cache_read_tokens=usage.cache_read_tokens,
+                                protocol=protocol,
+                                group_multiplier=g_mult,
+                                db=sdb,
+                            )
                             usage_log = RelayUsageLog(
                                 request_id=rid,
                                 api_key_id=kid,
@@ -894,6 +1001,7 @@ async def _proxy(request: Request, db: Session, *, protocol: str, path: str, mod
                                 cache_read_tokens=usage.cache_read_tokens,
                                 cost_usd=retail,
                                 upstream_cost_usd=up,
+                                saved_amount_usd=saved_usd,
                                 group_multiplier=g_mult,
                                 billing_source=billing_src,
                                 ttft_ms=monitor.ttft_ms,
@@ -968,6 +1076,13 @@ async def _proxy(request: Request, db: Session, *, protocol: str, path: str, mod
                     upstream_model=eff_model,
                     db=db,
                 )
+                saved_usd = pricing.calculate_cache_savings_usd(
+                    model=model,
+                    cache_read_tokens=usage.cache_read_tokens,
+                    protocol=protocol,
+                    group_multiplier=grp_mult,
+                    db=db,
+                )
                 ms = int((time.monotonic() - t0) * 1000)
                 usage_log = RelayUsageLog(
                     request_id=req_id,
@@ -984,6 +1099,7 @@ async def _proxy(request: Request, db: Session, *, protocol: str, path: str, mod
                     cache_read_tokens=usage.cache_read_tokens,
                     cost_usd=retail,
                     upstream_cost_usd=up,
+                    saved_amount_usd=saved_usd,
                     group_multiplier=grp_mult,
                     billing_source="upstream_exact",
                     ttft_ms=ms,

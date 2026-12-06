@@ -23,6 +23,7 @@ from typing import Any
 
 import httpx
 
+from app.config import settings
 from app.engine.credentials import ResolvedCredential
 
 _STRIPPED_UPSTREAM_HEADERS = frozenset(
@@ -389,6 +390,15 @@ def prepare_chatgpt_subscription_request(
     return json.dumps(body, separators=(",", ":"), allow_nan=False).encode("utf-8"), 128_000
 
 
+def build_upstream_timeout(*, connect_override: float | None = None) -> httpx.Timeout:
+    """Build fine-grained upstream HTTP timeout (connect vs read-idle vs write vs pool)."""
+    connect_t = float(connect_override) if connect_override is not None else float(settings.upstream_connect_timeout or 10.0)
+    read_t = max(1.0, float(settings.upstream_read_idle_timeout or 240.0))
+    write_t = max(1.0, float(settings.upstream_write_timeout or 30.0))
+    pool_t = max(1.0, float(settings.upstream_pool_timeout or 10.0))
+    return httpx.Timeout(connect=max(0.05, connect_t), read=read_t, write=write_t, pool=pool_t)
+
+
 def get_upstream_client(
     channel_id: int, proxy_url: str | None, *, trust_env: bool = True,
 ) -> httpx.AsyncClient:
@@ -405,7 +415,7 @@ def get_upstream_client(
     client = httpx.AsyncClient(
         proxy=proxy_url or None,
         cookies=CookieJar(policy=DefaultCookiePolicy(allowed_domains=())),
-        timeout=httpx.Timeout(connect=15.0, read=300.0, write=60.0, pool=15.0),
+        timeout=build_upstream_timeout(),
         limits=httpx.Limits(max_connections=150, max_keepalive_connections=40),
         follow_redirects=False,
         trust_env=trust_env,
@@ -612,9 +622,16 @@ def update_usage_from_sse_line(protocol: str, line: str, usage: UsageSummary) ->
                 usage.record_stream_text(str(delta.get("text") or delta.get("thinking") or delta.get("partial_json") or ""))
         elif ev_type == "message_delta":
             u = obj.get("usage") or {}
-            if isinstance(u, dict) and u.get("output_tokens") is not None:
-                usage.output_tokens = max(usage.output_tokens, int(u.get("output_tokens") or 0))
-                usage.saw_authoritative_usage = True
+            if isinstance(u, dict):
+                parsed = _parse_anthropic_or_bedrock_usage(u)
+                # Non-zero merge: never let message_delta overwrite cache metrics from message_start with 0.
+                usage.input_tokens = max(usage.input_tokens, parsed.input_tokens)
+                usage.cache_creation_tokens = max(usage.cache_creation_tokens, parsed.cache_creation_tokens)
+                usage.cache_creation_1h_tokens = max(usage.cache_creation_1h_tokens, parsed.cache_creation_1h_tokens)
+                usage.cache_read_tokens = max(usage.cache_read_tokens, parsed.cache_read_tokens)
+                if u.get("output_tokens") is not None:
+                    usage.output_tokens = max(usage.output_tokens, int(u.get("output_tokens") or 0))
+                    usage.saw_authoritative_usage = True
         elif "amazon-bedrock-invocationMetrics" in obj:
             parsed = _parse_anthropic_or_bedrock_usage(obj["amazon-bedrock-invocationMetrics"])
             usage.input_tokens = max(usage.input_tokens, parsed.input_tokens)

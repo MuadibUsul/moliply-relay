@@ -15,6 +15,7 @@ Supports four upstream authentication modes under one clean interface:
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import os
@@ -80,6 +81,62 @@ class ResolvedCredential:
     proxy_url: str | None = None
     refreshable: bool = False
     managed_provider: str = ""
+    credential_id: str = ""
+    account_id: str = ""
+
+
+def _cred_digest(raw: str, prefix: str = "cred") -> str:
+    if not raw:
+        return ""
+    return f"{prefix}:{hashlib.sha256(raw.encode('utf-8', errors='ignore')).hexdigest()[:12]}"
+
+
+def _extract_sub_keys(creds_meta: dict[str, Any]) -> list[tuple[str, str, str]]:
+    """Extract optional sub-key pool entries as `(credential_id, secret, account_id)`."""
+    raw_list = creds_meta.get("sub_keys") or creds_meta.get("api_keys")
+    if not isinstance(raw_list, list):
+        return []
+    out: list[tuple[str, str, str]] = []
+    for idx, entry in enumerate(raw_list):
+        if isinstance(entry, str):
+            sec = entry.strip()
+            if sec:
+                out.append((_cred_digest(sec, "sub"), sec, f"sub-{idx}"))
+        elif isinstance(entry, dict):
+            if entry.get("enabled") is False or str(entry.get("status") or "").upper() in {"DISABLED", "EXHAUSTED", "COOLDOWN"}:
+                continue
+            sec = str(entry.get("api_key") or entry.get("secret") or entry.get("key") or "").strip()
+            if not sec:
+                continue
+            cid = str(entry.get("id") or entry.get("credential_id") or "").strip() or _cred_digest(sec, "sub")
+            aid = str(entry.get("account_id") or entry.get("label") or cid).strip()
+            out.append((cid, sec, aid))
+    return out
+
+
+def channel_credential_identity(channel: RelayChannel) -> tuple[str, str]:
+    """Best-effort `(credential_id, account_id)` fingerprint for sticky binding."""
+    auth_type = (channel.auth_type or "api_key").strip().lower()
+    if channel.credentials_enc:
+        try:
+            creds = _decrypt_json(channel.credentials_enc)
+        except Exception:  # noqa: BLE001
+            creds = {}
+        acct = str(
+            creds.get("subscription_subject")
+            or creds.get("account_id")
+            or creds.get("email")
+            or ""
+        ).strip()
+        if auth_type == "api_key":
+            sub_keys = _extract_sub_keys(creds)
+            if sub_keys:
+                return sub_keys[0][0], sub_keys[0][2]
+        if acct:
+            return _cred_digest(f"{channel.id}:{acct}", "acct"), acct
+    if channel.api_key_enc:
+        return _cred_digest(f"{channel.id}:{channel.api_key_enc}", "key"), f"ch:{channel.id}"
+    return f"ch:{channel.id}", f"ch:{channel.id}"
 
 
 class CredentialError(RuntimeError):
@@ -255,9 +312,12 @@ async def resolve_channel_credential(
     *,
     force_refresh: bool = False,
     rejected_token: str | None = None,
+    preferred_credential_id: str = "",
+    exclude_credential_ids: set[str] | frozenset[str] | None = None,
 ) -> ResolvedCredential:
     """Resolve active upstream auth material & sticky egress proxy for a channel."""
     auth_type = (channel.auth_type or "api_key").strip().lower()
+    excluded_creds = set(exclude_credential_ids or ())
     provider = subscription_accounts.provider_for_auth(auth_type)
     if provider is not None:
         creds = _managed_record(channel, provider)
@@ -270,6 +330,7 @@ async def resolve_channel_credential(
             rejected = (access_token if rejected_token is None else rejected_token) if force_refresh else None
             access_token = await _refresh_token_locked(db, channel, auth_type, rejected_token=rejected)
             creds = _managed_record(channel, provider)
+        sub_acct = str(creds.get("subscription_subject") or f"ch:{channel.id}")
         return ResolvedCredential(
             secret=access_token,
             auth_scheme="bearer",
@@ -279,25 +340,48 @@ async def resolve_channel_credential(
             proxy_url=_decrypt_proxy(channel),
             refreshable=True,
             managed_provider=provider.key,
+            credential_id=_cred_digest(f"{channel.id}:{sub_acct}", "sub"),
+            account_id=sub_acct,
         )
 
     proxy_url = _decrypt_proxy(channel)
 
     if auth_type == "api_key":
-        secret = decrypt_text(channel.api_key_enc).strip() if channel.api_key_enc else ""
-        if not secret:
-            raise CredentialError(f"channel {channel.name} missing api_key")
         creds_meta = _decrypt_json(channel.credentials_enc)
         extra_headers = creds_meta.get("extra_headers") if isinstance(creds_meta.get("extra_headers"), dict) else {}
         scheme = _default_scheme(channel.protocol, auth_type)
         if channel.protocol == "anthropic" and channel.base_url.startswith("https://openrouter.ai/"):
             scheme = "bearer"
+        sub_keys = _extract_sub_keys(creds_meta)
+        if sub_keys:
+            chosen_sub = None
+            if preferred_credential_id and preferred_credential_id not in excluded_creds:
+                chosen_sub = next((item for item in sub_keys if item[0] == preferred_credential_id), None)
+            if chosen_sub is None:
+                chosen_sub = next((item for item in sub_keys if item[0] not in excluded_creds), None)
+            if chosen_sub is not None:
+                cid, sec, aid = chosen_sub
+                return ResolvedCredential(
+                    secret=sec,
+                    auth_scheme=scheme,
+                    extra_headers={str(k): str(v) for k, v in extra_headers.items()},
+                    proxy_url=proxy_url,
+                    refreshable=False,
+                    credential_id=cid,
+                    account_id=aid,
+                )
+        secret = decrypt_text(channel.api_key_enc).strip() if channel.api_key_enc else ""
+        if not secret:
+            raise CredentialError(f"channel {channel.name} missing api_key")
+        cred_id = _cred_digest(f"{channel.id}:{secret}", "key")
         return ResolvedCredential(
             secret=secret,
             auth_scheme=scheme,
             extra_headers={str(k): str(v) for k, v in extra_headers.items()},
             proxy_url=proxy_url,
             refreshable=False,
+            credential_id=cred_id,
+            account_id=f"ch:{channel.id}",
         )
 
     if auth_type == "oauth_token":
@@ -323,12 +407,15 @@ async def resolve_channel_credential(
 
         extra_headers = creds.get("extra_headers") if isinstance(creds.get("extra_headers"), dict) else {}
         scheme = str(creds.get("auth_scheme") or _default_scheme(channel.protocol, auth_type))
+        acct_id = str(creds.get("account_id") or creds.get("email") or f"ch:{channel.id}")
         return ResolvedCredential(
             secret=access_token,
             auth_scheme=scheme,
             extra_headers={str(k): str(v) for k, v in extra_headers.items()},
             proxy_url=proxy_url,
             refreshable=bool(refresh_token and token_url),
+            credential_id=_cred_digest(f"{channel.id}:{acct_id}", "oauth"),
+            account_id=acct_id,
         )
 
     if auth_type == "gcp_service_account":
@@ -344,12 +431,15 @@ async def resolve_channel_credential(
             creds = _decrypt_json(channel.credentials_enc)
             proxy_url = _decrypt_proxy(channel)
         extra_headers = creds.get("extra_headers") if isinstance(creds.get("extra_headers"), dict) else {}
+        acct_id = str(creds.get("client_email") or creds.get("project_id") or f"ch:{channel.id}")
         return ResolvedCredential(
             secret=access_token,
             auth_scheme="bearer",
             extra_headers={str(k): str(v) for k, v in extra_headers.items()},
             proxy_url=proxy_url,
             refreshable=True,
+            credential_id=_cred_digest(f"{channel.id}:{acct_id}", "gcp"),
+            account_id=acct_id,
         )
 
     if auth_type == "cce_pool":
@@ -365,12 +455,15 @@ async def resolve_channel_credential(
         if not access_token:
             raise CredentialError(f"cce_pool channel {channel.name} missing access_token")
         extra_headers = creds.get("extra_headers") if isinstance(creds.get("extra_headers"), dict) else {}
+        acct_id = str(creds.get("account_id") or creds.get("profile_id") or f"ch:{channel.id}")
         return ResolvedCredential(
             secret=access_token,
             auth_scheme="bearer",
             extra_headers={str(k): str(v) for k, v in extra_headers.items()},
             proxy_url=proxy_url,
             refreshable=False,
+            credential_id=_cred_digest(f"{channel.id}:{acct_id}", "cce"),
+            account_id=acct_id,
         )
 
     raise CredentialError(f"unsupported auth_type={auth_type}")

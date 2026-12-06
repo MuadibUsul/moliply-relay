@@ -195,3 +195,33 @@ def calculate_costs(
     retail = (base_cost * spec.retail_multiplier * Decimal(group_multiplier)).quantize(Decimal("0.000001"))
     upstream = (upstream_base * Decimal(upstream_cost_multiplier)).quantize(Decimal("0.000001"))
     return retail, upstream
+
+
+def calculate_cache_savings_usd(
+    *,
+    model: str,
+    cache_read_tokens: int,
+    protocol: str | None = None,
+    group_multiplier: Decimal = Decimal("1.0"),
+    db: Session | None = None,
+) -> Decimal:
+    """Compute retail USD saved by prompt cache hits without affecting billed cost.
+
+    Formula: `cache_read_tokens * max(0, input_per_1m - cache_read_per_1m) / 1_000_000 * retail_multiplier * group_multiplier`.
+    """
+    cr = max(0, int(cache_read_tokens or 0))
+    if cr <= 0:
+        return Decimal("0.000000")
+    spec = resolve_price(model, db=db)
+    std_in = Decimal(spec.input_per_1m)
+    eff_protocol = (protocol or spec.protocol or "openai").strip().lower()
+    if spec.cache_read_per_1m is not None and Decimal(spec.cache_read_per_1m) > 0:
+        cache_rate = Decimal(spec.cache_read_per_1m)
+    else:
+        default_discount = Decimal("0.1") if eff_protocol == "anthropic" else Decimal("0.5")
+        cache_rate = std_in * default_discount
+    diff = max(Decimal("0"), std_in - cache_rate)
+    if diff <= 0:
+        return Decimal("0.000000")
+    saved = (Decimal(cr) * diff / _MILLION) * spec.retail_multiplier * Decimal(group_multiplier)
+    return saved.quantize(Decimal("0.000001"))

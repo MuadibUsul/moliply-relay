@@ -26,7 +26,7 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import case, or_, select, update
+from sqlalchemy import case, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -44,6 +44,7 @@ from app.models import (
     RelayRedeemLog,
     RelaySetting,
     RelayTopupOrder,
+    RelayUsageLog,
     RelayUser,
     utcnow,
 )
@@ -953,6 +954,69 @@ def admin_create_redeem_codes(
 
     db.commit()
     return {"created_count": len(created_codes), "amount_usd": float(amt), "codes": created_codes}
+
+
+@billing_router.get("/billing/cache-savings")
+def get_cache_savings(
+    days: str = Query(default="30", max_length=16),
+    user: RelayUser = Depends(require_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Aggregate prompt cache hit rate and estimated USD savings for the signed-in user."""
+    raw_days = (days or "30").strip().lower()
+    period_days: int | str
+    since = None
+    if raw_days == "all":
+        period_days = "all"
+    elif raw_days in {"7", "30"} or (raw_days.isdigit() and 1 <= int(raw_days) <= 3650):
+        num_days = int(raw_days)
+        period_days = num_days
+        since = utcnow() - timedelta(days=num_days)
+    else:
+        raise HTTPException(status_code=422, detail="days must be 7, 30, or all")
+
+    key_ids = [
+        int(row[0])
+        for row in db.query(RelayApiKey.id).filter(RelayApiKey.owner_email == user.email).all()
+    ]
+    if not key_ids:
+        return {
+            "cache_hit_rate": 0.0,
+            "total_cache_read_tokens": 0,
+            "total_cache_creation_tokens": 0,
+            "total_input_tokens": 0,
+            "saved_amount_usd": 0.0,
+            "period_days": period_days,
+        }
+
+    q = db.query(
+        func.coalesce(func.sum(RelayUsageLog.input_tokens), 0),
+        func.coalesce(func.sum(RelayUsageLog.cache_read_tokens), 0),
+        func.coalesce(func.sum(RelayUsageLog.cache_creation_tokens), 0),
+        func.coalesce(func.sum(RelayUsageLog.saved_amount_usd), 0),
+    ).filter(RelayUsageLog.api_key_id.in_(key_ids))
+    if since is not None:
+        q = q.filter(RelayUsageLog.created_at >= since)
+    row = q.first()
+
+    uncached_in = max(0, int(row[0] or 0)) if row else 0
+    cache_read = max(0, int(row[1] or 0)) if row else 0
+    cache_create = max(0, int(row[2] or 0)) if row else 0
+    saved_usd = Decimal(str(row[3] or 0)).quantize(Decimal("0.000001")) if row else Decimal("0.000000")
+
+    # RelayUsageLog.input_tokens stores disjoint uncached input tokens across all protocols
+    # (OpenAI/Gemini cached tokens are subtracted on ingest; Anthropic input_tokens is already uncached).
+    total_input = uncached_in + cache_read + cache_create
+    hit_rate = round(min(100.0, max(0.0, (cache_read / total_input) * 100.0)), 2) if total_input > 0 else 0.0
+
+    return {
+        "cache_hit_rate": hit_rate,
+        "total_cache_read_tokens": cache_read,
+        "total_cache_creation_tokens": cache_create,
+        "total_input_tokens": total_input,
+        "saved_amount_usd": float(saved_usd),
+        "period_days": period_days,
+    }
 
 
 @billing_router.post("/admin/billing/redeem-codes/{code_id}/disable")

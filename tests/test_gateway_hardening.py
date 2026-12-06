@@ -153,7 +153,7 @@ def test_upgrade_encrypts_pending_order_delivery_and_removes_old_redeem_copy(tmp
         redeemed = conn.execute(select(table.c.issued_key_plaintext_once).where(table.c.order_no == "redeem_code")).scalar_one()
     assert encrypted.startswith("enc:") and decrypt_text(encrypted[4:]) == key
     assert redeemed == ""
-    assert upgrade(engine) == ["0008_channel_pool_budgets", "0009_operator_analytics", "0010_wise_checkout"]
+    assert upgrade(engine) == ["0008_channel_pool_budgets", "0009_operator_analytics", "0010_wise_checkout", "0011_cache_savings_telemetry"]
     assert upgrade(engine) == []
     engine.dispose()
 
@@ -242,3 +242,123 @@ def test_inflight_stream_health_cannot_reactivate_disabled_channel():
             assert not channel_router.record_channel_failure(db, row.id, reason="stream_incomplete", was_probe=True)
             db.refresh(row)
             assert row.status == "DISABLED" and row.consecutive_failures == 2
+
+
+def test_upstream_timeout_split_and_frame_boundary_safe_keepalive(monkeypatch):
+    import json as _json
+    from app.engine import adapters
+    from app.engine.streams import UpstreamStreamPump
+
+    monkeypatch.setattr(settings, "upstream_connect_timeout", 8.0)
+    monkeypatch.setattr(settings, "upstream_read_idle_timeout", 240.0)
+    monkeypatch.setattr(settings, "upstream_write_timeout", 30.0)
+    monkeypatch.setattr(settings, "upstream_pool_timeout", 10.0)
+    t = adapters.build_upstream_timeout()
+    assert t.connect == 8.0 and t.read == 240.0 and t.write == 30.0 and t.pool == 10.0
+
+    # Frame-boundary safety: silence BEFORE a complete frame emits keep-alive;
+    # silence MID-FRAME (partial JSON line without \n\n) MUST NOT inject keep-alive!
+    async def run_pump():
+        async def upstream_gen():
+            # Long thinking pause at frame boundary (initial) -> should trigger keep-alive
+            await asyncio.sleep(0.12)
+            yield b'data: {"delta":"part1'
+            # Silence mid-frame -> MUST NOT inject keep-alive into broken JSON
+            await asyncio.sleep(0.12)
+            yield b'_part2"}\n\n'
+            # Silence after complete frame -> should trigger keep-alive
+            await asyncio.sleep(0.12)
+            yield b'data: [DONE]\n\n'
+
+        pump = UpstreamStreamPump(upstream_gen())
+        chunks = []
+        async for c in pump.iter_chunks(keepalive_interval=0.05, is_sse=True):
+            chunks.append(c)
+        return chunks
+
+    emitted = asyncio.run(run_pump())
+    assert b": keep-alive\n\n" in emitted
+    merged = b"".join(emitted).decode("utf-8")
+    # Every `data:` line must be valid JSON or `[DONE]` (never corrupted by `: keep-alive`)
+    data_lines = [line[5:].strip() for line in merged.splitlines() if line.startswith("data:")]
+    assert data_lines[0] == '{"delta":"part1_part2"}'
+    assert _json.loads(data_lines[0])["delta"] == "part1_part2"
+    assert data_lines[-1] == "[DONE]"
+
+
+def test_pre_ttfb_retry_single_settlement_and_post_ttfb_no_retry(monkeypatch):
+    with TestClient(app) as client:
+        channel_router.reset_router_state()
+        with SessionLocal() as db:
+            db.query(RelayChannel).delete()
+            key, token = accounting.issue_relay_key(db, credit_limit_usd=Decimal("10"), group_slug="pre-ttfb-test")
+            key_id = key.id
+            ch1 = RelayChannel(
+                name="pre-ttfb-primary", protocol="anthropic", group_slug="pre-ttfb-test",
+                base_url="https://pre-ttfb-1.invalid", api_key_enc=encrypt_text("sk-1"),
+                priority=1, weight=100, health_check_enabled=False,
+            )
+            ch2 = RelayChannel(
+                name="pre-ttfb-backup", protocol="anthropic", group_slug="pre-ttfb-test",
+                base_url="https://pre-ttfb-2.invalid", api_key_enc=encrypt_text("sk-2"),
+                priority=10, weight=100, health_check_enabled=False,
+            )
+            db.add_all([ch1, ch2])
+            db.commit()
+            ch1_id, ch2_id = ch1.id, ch2.id
+
+        # Scenario 1: ch1 emits an `event: error` overloaded frame before any normal content -> retries ch2!
+        calls = []
+
+        async def pre_ttfb_upstream(self, request, *, stream):
+            calls.append(str(request.url))
+            if "pre-ttfb-1" in str(request.url):
+                err_frame = b'event: error\ndata: {"type":"error","error":{"type":"overloaded_error","message":"overloaded"}}\n\n'
+                return httpx.Response(200, headers={"content-type": "text/event-stream"}, content=err_frame, request=request)
+            ok_body = (
+                b'data: {"type":"message_start","message":{"usage":{"input_tokens":50,"cache_read_input_tokens":20}}}\n\n'
+                b'data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":12}}\n\n'
+                b'data: {"type":"message_stop"}\n\n'
+            )
+            return httpx.Response(200, headers={"content-type": "text/event-stream"}, content=ok_body, request=request)
+
+        monkeypatch.setattr(httpx.AsyncClient, "send", pre_ttfb_upstream)
+        r = client.post(
+            "/v1/messages",
+            headers={"x-api-key": token, "X-Session-ID": "pre-ttfb-sess"},
+            json={"model": "claude-sonnet-5-5", "max_tokens": 32, "stream": True, "messages": [{"role": "user", "content": "hi"}]},
+        )
+        assert r.status_code == 200
+        assert r.headers["x-moliply-channel"] == str(ch2_id)
+        assert r.headers["cache-control"] == "no-cache, no-transform"
+        assert r.headers["x-accel-buffering"] == "no"
+        assert len(calls) == 2
+
+        with SessionLocal() as db:
+            logs = db.query(RelayUsageLog).filter_by(api_key_id=key_id).all()
+            assert len(logs) == 1  # Settled ONCE despite internal pre-TTFB retry!
+            assert logs[0].channel_id == ch2_id
+            refreshed_key = db.get(RelayApiKey, key_id)
+            assert refreshed_key.reserved_usd == 0
+            assert refreshed_key.used_usd == logs[0].cost_usd
+
+        # Scenario 2: Post-TTFB error (after first normal chunk already committed) MUST NOT retry!
+        post_calls = []
+
+        class FailingAfterFirstChunk(httpx.AsyncByteStream):
+            async def __aiter__(self):
+                yield b'data: {"type":"message_start","message":{"usage":{"input_tokens":30}}}\n\n'
+                raise httpx.RemoteProtocolError("mid-stream drop")
+
+        async def post_ttfb_upstream(self, request, *, stream):
+            post_calls.append(str(request.url))
+            return httpx.Response(200, headers={"content-type": "text/event-stream"}, stream=FailingAfterFirstChunk(), request=request)
+
+        monkeypatch.setattr(httpx.AsyncClient, "send", post_ttfb_upstream)
+        with pytest.raises(httpx.RemoteProtocolError):
+            client.post(
+                "/v1/messages",
+                headers={"x-api-key": token, "X-Session-ID": "pre-ttfb-sess"},
+                json={"model": "claude-sonnet-5-5", "max_tokens": 32, "stream": True, "messages": [{"role": "user", "content": "hi2"}]},
+            )
+        assert len(post_calls) == 1  # Strictly NO retry after downstream_committed!

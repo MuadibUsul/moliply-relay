@@ -38,7 +38,9 @@ def test_reversible_migrations_upgrade_and_downgrade(tmp_path) -> None:
         conn.execute(text("CREATE TABLE relay_usage_logs (id INTEGER PRIMARY KEY, api_key_id INTEGER)"))
 
     applied = upgrade(eng)
-    assert len(applied) == 10
+    assert len(applied) == 11
+    cols_usage = {c["name"] for c in inspect(eng).get_columns("relay_usage_logs")}
+    assert {"cache_read_tokens", "cache_creation_tokens", "saved_amount_usd"}.issubset(cols_usage)
     cols_ch = {c["name"] for c in inspect(eng).get_columns("relay_channels")}
     assert {
         "group_slug",
@@ -232,3 +234,165 @@ def test_millisecond_failover_on_429_timeout_and_patrol_eviction() -> None:
         with SessionLocal() as db:
             pool_ch = db.get(RelayChannel, pool_id)
             assert pool_ch.status == "DISABLED_BANNED"
+
+
+def test_session_fingerprint_priority_sanitization_and_protocols() -> None:
+    # 1. Explicit header priority: X-Session-ID beats X-Conversation-ID & metadata.user_id
+    body_meta = b'{"model":"claude-sonnet-5-5","metadata":{"user_id":"claude-session-abc"},"messages":[{"role":"user","content":"hi"}]}'
+    fp_hdr_1, _ = session_fp.extract_session_fingerprint(
+        {"X-Session-ID": "  sess-123\r\n\t ", "X-Conversation-ID": "conv-999"}, body_meta, api_key_id=7, model="claude-sonnet-5-5"
+    )
+    fp_hdr_1_clean, _ = session_fp.extract_session_fingerprint(
+        {"x-session-id": "sess-123"}, body_meta, api_key_id=7, model="claude-sonnet-5-5"
+    )
+    assert fp_hdr_1 == fp_hdr_1_clean
+
+    # 128-char cap on maliciously long session header
+    long_base = "a" * 128
+    fp_long_a, _ = session_fp.extract_session_fingerprint({"X-Session-ID": long_base + "EXTRA1"}, b"{}", api_key_id=7, model="claude-sonnet-5-5")
+    fp_long_b, _ = session_fp.extract_session_fingerprint({"X-Session-ID": long_base + "EXTRA2"}, b"{}", api_key_id=7, model="claude-sonnet-5-5")
+    assert fp_long_a == fp_long_b
+
+    # Different API key or model gets distinct fingerprint
+    fp_other_key, _ = session_fp.extract_session_fingerprint({"X-Session-ID": "sess-123"}, body_meta, api_key_id=8, model="claude-sonnet-5-5")
+    assert fp_other_key != fp_hdr_1
+
+    # 2. Anthropic metadata.user_id survives Claude Code `/compact` (different messages, same metadata.user_id)
+    body_compact = b'{"model":"claude-sonnet-5-5","metadata":{"user_id":"claude-session-abc"},"messages":[{"role":"user","content":"compacted summary"}]}'
+    fp_m1, _ = session_fp.extract_session_fingerprint({}, body_meta, api_key_id=7, model="claude-sonnet-5-5")
+    fp_m2, _ = session_fp.extract_session_fingerprint({}, body_compact, api_key_id=7, model="claude-sonnet-5-5")
+    assert fp_m1 == fp_m2
+
+    # 3. Anthropic chunked system ignores dynamic cache_control & stabilizes across turns
+    anth_t1 = b'{"model":"claude-sonnet-5-5","system":[{"type":"text","text":"You are a coding agent.","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":"Fix   login bug"}]}'
+    anth_t50 = b'{"model":"claude-sonnet-5-5","system":[{"type":"text","text":"You are a coding agent."}],"messages":[{"role":"user","content":"Fix login bug"},{"role":"assistant","content":"Done"},{"role":"user","content":"Now write tests"}]}'
+    fp_a1, _ = session_fp.extract_session_fingerprint({}, anth_t1, api_key_id=7, model="claude-sonnet-5-5")
+    fp_a50, _ = session_fp.extract_session_fingerprint({}, anth_t50, api_key_id=7, model="claude-sonnet-5-5")
+    assert fp_a1 == fp_a50
+
+    # 4. OpenAI /v1/responses (Codex CLI) instructions + first input stability (first 512 chars)
+    resp_t1 = b'{"model":"gpt-6.2-sol","instructions":"Codex workspace rules","input":[{"role":"user","content":[{"type":"input_text","text":"Audit router.py"}]}]}'
+    resp_t20 = b'{"model":"gpt-6.2-sol","instructions":"Codex   workspace   rules","input":[{"role":"user","content":[{"type":"input_text","text":"Audit router.py"}]},{"role":"assistant","content":"ok"},{"role":"user","content":"next step"}]}'
+    fp_r1, _ = session_fp.extract_session_fingerprint({}, resp_t1, api_key_id=7, model="gpt-6.2-sol")
+    fp_r20, _ = session_fp.extract_session_fingerprint({}, resp_t20, api_key_id=7, model="gpt-6.2-sol")
+    assert fp_r1 == fp_r20
+
+
+def test_sticky_double_layer_pinning_lru_eviction_and_cas_anti_herd(monkeypatch) -> None:
+    import json as _json
+    from app.config import settings
+    from app.engine import credentials
+    from app.engine.state_store import state_store
+
+    state_store.reset_all()
+    monkeypatch.setattr(settings, "sticky_memory_max_entries", 3)
+
+    # Double-layer binding stores channel_id + credential_id + account_id
+    state_store.set_sticky("s1", 10, 600, credential_id="sub-a", account_id="acct-1")
+    state_store.set_sticky("s2", 11, 600, credential_id="sub-b", account_id="acct-2")
+    state_store.set_sticky("s3", 12, 600, credential_id="sub-c", account_id="acct-3")
+    # Touch s1 so s2 becomes the LRU entry
+    hit = state_store.get_and_touch_sticky_binding("s1", 600)
+    assert hit == {"channel_id": 10, "credential_id": "sub-a", "account_id": "acct-1"}
+    # Insert s4 -> evicts s2 (LRU), keeping s1, s3, s4
+    state_store.set_sticky("s4", 13, 600, credential_id="sub-d", account_id="acct-4")
+    assert state_store.get_and_touch_sticky_binding("s2", 600) is None
+    assert state_store.get_and_touch_sticky("s1", 600) == 10
+
+    # CAS anti-herd: sibling 1 fails over 10 -> 20; sibling 2 trying 10 -> 30 must NOT overwrite 20
+    assert state_store.set_sticky("s1", 20, 600, credential_id="sub-new", expected_old_channel_id=10) is True
+    assert state_store.set_sticky("s1", 30, 600, credential_id="sub-other", expected_old_channel_id=10) is False
+    assert state_store.get_and_touch_sticky_binding("s1", 600)["channel_id"] == 20
+
+    # Sub-key credential pinning & fallback when preferred sub-key is excluded
+    ch = RelayChannel(
+        id=99,
+        name="multi-subkey-ch",
+        protocol="anthropic",
+        auth_type="api_key",
+        base_url="https://api.anthropic.com",
+        api_key_enc=encrypt_text("sk-primary"),
+        credentials_enc=encrypt_text(_json.dumps({
+            "sub_keys": [
+                {"id": "k1", "api_key": "sk-sub-1", "account_id": "org-1"},
+                {"id": "k2", "api_key": "sk-sub-2", "account_id": "org-2"},
+            ]
+        })),
+        status="ACTIVE",
+    )
+    c_pin = asyncio.run(credentials.resolve_channel_credential(None, ch, preferred_credential_id="k2"))
+    assert c_pin.secret == "sk-sub-2" and c_pin.credential_id == "k2" and c_pin.account_id == "org-2"
+    c_fb = asyncio.run(credentials.resolve_channel_credential(None, ch, preferred_credential_id="k2", exclude_credential_ids={"k2"}))
+    assert c_fb.secret == "sk-sub-1" and c_fb.credential_id == "k1"
+
+
+def test_400_client_error_does_not_unbind_sticky_and_529_rebinds() -> None:
+    with TestClient(app) as client:
+        ch_router.reset_router_state()
+        with SessionLocal() as db:
+            db.query(RelayChannel).delete()
+            ch1 = RelayChannel(
+                name="sticky-ch-1",
+                protocol="anthropic",
+                auth_type="api_key",
+                base_url="https://anth-1.example.com",
+                api_key_enc=encrypt_text("sk-anth-1"),
+                priority=1,
+                weight=100,
+                sticky_ttl_seconds=600,
+                status="ACTIVE",
+            )
+            ch2 = RelayChannel(
+                name="sticky-ch-2",
+                protocol="anthropic",
+                auth_type="api_key",
+                base_url="https://anth-2.example.com",
+                api_key_enc=encrypt_text("sk-anth-2"),
+                priority=10,
+                weight=100,
+                sticky_ttl_seconds=600,
+                status="ACTIVE",
+            )
+            db.add_all([ch1, ch2])
+            _, plain_key = accounting.issue_relay_key(db, credit_limit_usd=Decimal("10.0"), owner_email="pin@test.com")
+            db.commit()
+            ch1_id, ch2_id = ch1.id, ch2.id
+
+        mode = {"ch1": 200}
+
+        async def mock_request(self, method, url, **kwargs):
+            if "anth-1" in url:
+                if mode["ch1"] == 400:
+                    return httpx.Response(400, json={"type": "error", "error": {"type": "invalid_request_error", "message": "bad param"}})
+                if mode["ch1"] == 529:
+                    return httpx.Response(529, json={"type": "error", "error": {"type": "overloaded_error", "message": "overloaded"}})
+                return httpx.Response(200, json={"id": "msg_1", "content": [{"type": "text", "text": "ok1"}], "usage": {"input_tokens": 10, "output_tokens": 5}})
+            return httpx.Response(200, json={"id": "msg_2", "content": [{"type": "text", "text": "ok2"}], "usage": {"input_tokens": 10, "output_tokens": 5}})
+
+        hdrs = {"x-api-key": plain_key, "X-Session-ID": "claude-code-400-test"}
+        body = {"model": "claude-sonnet-5-5", "max_tokens": 64, "messages": [{"role": "user", "content": "hello"}]}
+
+        with patch.object(httpx.AsyncClient, "request", new=mock_request):
+            # Turn 1 pins to ch1
+            r1 = client.post("/v1/messages", headers=hdrs, json=body)
+            assert r1.status_code == 200 and r1.headers["x-moliply-channel"] == str(ch1_id)
+
+            # Turn 2 returns 400 -> must NOT unbind ch1!
+            mode["ch1"] = 400
+            r2 = client.post("/v1/messages", headers=hdrs, json=body)
+            assert r2.status_code == 400 and r2.headers["x-moliply-channel"] == str(ch1_id)
+
+            # Turn 3 returns 200 -> still pinned to ch1!
+            mode["ch1"] = 200
+            r3 = client.post("/v1/messages", headers=hdrs, json=body)
+            assert r3.status_code == 200 and r3.headers["x-moliply-channel"] == str(ch1_id)
+
+            # Turn 4 ch1 returns 529 Overloaded -> automatically fails over & re-pins to ch2!
+            mode["ch1"] = 529
+            r4 = client.post("/v1/messages", headers=hdrs, json=body)
+            assert r4.status_code == 200 and r4.headers["x-moliply-channel"] == str(ch2_id)
+
+            # Turn 5 -> stays pinned on ch2 even if ch1 recovers!
+            mode["ch1"] = 200
+            r5 = client.post("/v1/messages", headers=hdrs, json=body)
+            assert r5.status_code == 200 and r5.headers["x-moliply-channel"] == str(ch2_id)

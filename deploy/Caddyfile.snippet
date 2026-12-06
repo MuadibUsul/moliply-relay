@@ -10,8 +10,10 @@ moliply.com, api.moliply.com {
     reverse_proxy 172.19.0.1:18090 {
         flush_interval -1
         transport http {
+            dial_timeout 10s
             read_timeout 300s
             write_timeout 300s
+            response_header_timeout 300s
         }
     }
 }

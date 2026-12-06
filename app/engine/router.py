@@ -20,8 +20,8 @@ from app.alerts import send_ops_alert
 from app.config import settings
 from app.engine import subscription_accounts
 from app.engine.credentials import (
-    CHATGPT_SUBSCRIPTION_AUTH, CHATGPT_SUBSCRIPTION_LIMIT, chatgpt_subscription_group,
-    chatgpt_subscription_limit_active, subscription_limit_active,
+    CHATGPT_SUBSCRIPTION_AUTH, CHATGPT_SUBSCRIPTION_LIMIT, channel_credential_identity,
+    chatgpt_subscription_group, chatgpt_subscription_limit_active, subscription_limit_active,
 )
 from app.engine.state_store import state_store
 from app.models import RelayChannel, RelayGroup, utcnow
@@ -330,6 +330,74 @@ def _bounded_candidates(
     return [ch for ch in candidates if ch in head]
 
 
+def _effective_sticky_ttl(ch: RelayChannel, sticky_ttl_override: int | None) -> int:
+    if sticky_ttl_override is not None:
+        return max(0, int(sticky_ttl_override))
+    if ch.sticky_ttl_seconds is not None and int(ch.sticky_ttl_seconds) <= 0:
+        return 0
+    default_ttl = max(30, int(getattr(settings, "sticky_session_ttl_seconds", 600) or 600))
+    ch_ttl = int(ch.sticky_ttl_seconds or 0)
+    if ch_ttl == 300 or ch_ttl <= 0:
+        return default_ttl
+    return max(30, ch_ttl)
+
+
+def _session_sticky_key(
+    group_slug: str,
+    user_scope: str,
+    model: str,
+    session_fp: str,
+    *,
+    managed_provider: subscription_accounts.SubscriptionProvider | None = None,
+) -> str:
+    eff_group = (group_slug or "default").strip().lower()
+    session_tag = f"{managed_provider.key}-plan:{session_fp}" if managed_provider is not None else session_fp
+    return state_store.sticky_key(eff_group, user_scope, model, session_tag)
+
+
+def get_sticky_binding(
+    group_slug: str,
+    user_scope: str,
+    model: str,
+    session_fp: str,
+    *,
+    ttl_seconds: int | None = None,
+    managed_provider: subscription_accounts.SubscriptionProvider | None = None,
+) -> dict[str, Any] | None:
+    skey = _session_sticky_key(group_slug, user_scope, model, session_fp, managed_provider=managed_provider)
+    ttl = max(1, int(ttl_seconds or getattr(settings, "sticky_session_ttl_seconds", 600) or 600))
+    return state_store.get_and_touch_sticky_binding(skey, ttl)
+
+
+def repin_session_sticky(
+    group_slug: str,
+    user_scope: str,
+    model: str,
+    session_fp: str,
+    channel_id: int,
+    *,
+    ttl_seconds: int | None = None,
+    credential_id: str = "",
+    account_id: str = "",
+    expected_old_channel_id: int | None = None,
+    expected_old_credential_id: str | None = None,
+    managed_provider: subscription_accounts.SubscriptionProvider | None = None,
+) -> bool:
+    skey = _session_sticky_key(group_slug, user_scope, model, session_fp, managed_provider=managed_provider)
+    ttl = int(ttl_seconds if ttl_seconds is not None else (getattr(settings, "sticky_session_ttl_seconds", 600) or 600))
+    if ttl <= 0:
+        return False
+    return state_store.set_sticky(
+        skey,
+        channel_id,
+        ttl,
+        credential_id=credential_id,
+        account_id=account_id,
+        expected_old_channel_id=expected_old_channel_id,
+        expected_old_credential_id=expected_old_credential_id,
+    )
+
+
 def _pick_from_candidates(
     candidates: list[RelayChannel],
     *,
@@ -338,6 +406,8 @@ def _pick_from_candidates(
     req_id: str,
     sticky_ttl_override: int | None,
     pinned: int | None = None,
+    pinned_binding: dict[str, Any] | None = None,
+    expected_old_channel_id: int | None = None,
 ) -> tuple[RelayChannel, str, bool] | None:
     """Try sticky hit first, then priority tiers (ascending) + weighted random.
 
@@ -371,10 +441,15 @@ def _pick_from_candidates(
                 for peer in active_by_id.values()
             )
             if not has_healthier_peer:
-                eff_ttl = sticky_ttl_override or max(30, int(ch.sticky_ttl_seconds or 300))
+                eff_ttl = _effective_sticky_ttl(ch, sticky_ttl_override)
                 slot_id = acquire_channel_slot(ch, req_id=req_id)
                 if slot_id is not None:
-                    state_store.set_sticky(skey, ch.id, eff_ttl)
+                    if eff_ttl > 0:
+                        cred_id = str((pinned_binding or {}).get("credential_id") or "")
+                        acct_id = str((pinned_binding or {}).get("account_id") or "")
+                        if not cred_id:
+                            cred_id, acct_id = channel_credential_identity(ch)
+                        state_store.set_sticky(skey, ch.id, eff_ttl, credential_id=cred_id, account_id=acct_id)
                     return ch, slot_id, False
 
     # 2. Priority tiers among ACTIVE channels first, then HALF_OPEN single-flight probes.
@@ -401,9 +476,17 @@ def _pick_from_candidates(
             chosen = random.choices(eligible, weights=weights, k=1)[0]
             slot_id = acquire_channel_slot(chosen, req_id=req_id)
             if slot_id is not None:
-                ttl = sticky_ttl_override if sticky_ttl_override is not None else int(chosen.sticky_ttl_seconds or 0)
+                ttl = _effective_sticky_ttl(chosen, sticky_ttl_override)
                 if ttl > 0:
-                    state_store.set_sticky(skey, chosen.id, ttl)
+                    cred_id, acct_id = channel_credential_identity(chosen)
+                    state_store.set_sticky(
+                        skey,
+                        chosen.id,
+                        ttl,
+                        credential_id=cred_id,
+                        account_id=acct_id,
+                        expected_old_channel_id=expected_old_channel_id,
+                    )
                 return chosen, slot_id, False
             active_pool.remove(chosen)
 
@@ -537,14 +620,18 @@ def select_channel_with_slot(
     # Keep the caller's session fingerprint *inside* the managed namespace, so
     # concurrent conversations spread over accounts instead of collapsing onto
     # one, while plan sticks stay distinguishable from API-key sticks.
-    session_tag = f"{managed_provider.key}-plan:{session_fp}" if managed_provider is not None else session_fp
-    skey = state_store.sticky_key(eff_group, scope_id, model, session_tag)
+    skey = _session_sticky_key(eff_group, scope_id, model, session_fp, managed_provider=managed_provider)
     primary_candidates = [ch for ch in model_ok if _channel_allows_group(ch, eff_group)]
-    pinned = state_store.get_and_touch_sticky(skey, sticky_ttl_override or 300)
+    default_sticky_ttl = max(1, int(sticky_ttl_override or getattr(settings, "sticky_session_ttl_seconds", 600) or 600))
+    pinned_binding = state_store.get_and_touch_sticky_binding(skey, default_sticky_ttl)
+    pinned = int(pinned_binding["channel_id"]) if pinned_binding is not None else None
     if managed_provider is not None and pinned is not None:
         for ch in primary_candidates:
             if ch.id == pinned and subscription_limit_active(ch):
                 return ch, "", False
+    # Anti-herd CAS: if we are failing over from an excluded channel, only overwrite
+    # the sticky slot if it still points to that failed channel.
+    expected_old_cid = next(iter(excluded)) if len(excluded) == 1 else (pinned if pinned in excluded else None)
     window = _bounded_candidates(primary_candidates, pinned, int(settings.selection_candidate_limit or 0))
     picked = _pick_from_candidates(
         window,
@@ -553,6 +640,8 @@ def select_channel_with_slot(
         req_id=rid,
         sticky_ttl_override=sticky_ttl_override,
         pinned=pinned,
+        pinned_binding=pinned_binding,
+        expected_old_channel_id=expected_old_cid,
     )
     if picked is not None or managed_provider is not None:
         return picked
@@ -568,6 +657,7 @@ def select_channel_with_slot(
             skey=skey,
             req_id=rid,
             sticky_ttl_override=sticky_ttl_override,
+            expected_old_channel_id=expected_old_cid,
         )
 
     return None

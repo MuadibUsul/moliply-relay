@@ -151,6 +151,7 @@ class RelayUsageLog(Base):
     cache_read_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     cost_usd: Mapped[Decimal] = mapped_column(Numeric(14, 6), nullable=False, default=Decimal("0"))
     upstream_cost_usd: Mapped[Decimal] = mapped_column(Numeric(14, 6), nullable=False, default=Decimal("0"))
+    saved_amount_usd: Mapped[Decimal] = mapped_column(Numeric(14, 6), nullable=False, default=Decimal("0"))
     group_multiplier: Mapped[Decimal] = mapped_column(Numeric(8, 4), nullable=False, default=Decimal("1.0000"))
     billing_source: Mapped[str] = mapped_column(String(24), nullable=False, default="upstream_exact")
     ttft_ms: Mapped[int] = mapped_column(Integer, nullable=False, default=0)

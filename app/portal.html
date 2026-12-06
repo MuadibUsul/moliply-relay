@@ -730,6 +730,111 @@
     .ws-content { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
     .ws-kpi-5 { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
     @media (max-width: 1020px) { .ws-kpi-5 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    .cache-savings-card {
+      background: #F4F9FF;
+      border: 1px solid #DBEAFE;
+      border-radius: 18px;
+      padding: 20px 22px;
+      margin-bottom: 16px;
+    }
+    :root[data-theme="dark"] .cache-savings-card {
+      background: rgba(14, 165, 233, 0.08);
+      border-color: rgba(56, 189, 248, 0.22);
+    }
+    .cache-savings-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+    .cache-savings-title {
+      font-size: 15px;
+      font-weight: 600;
+      color: #0F172A;
+      letter-spacing: -0.01em;
+    }
+    :root[data-theme="dark"] .cache-savings-title { color: #F0F9FF; }
+    .cache-savings-sub {
+      font-size: 12.5px;
+      color: #475569;
+      margin-top: 2px;
+    }
+    :root[data-theme="dark"] .cache-savings-sub { color: #94A3B8; }
+    .cache-savings-tabs {
+      display: inline-flex;
+      gap: 4px;
+      background: #E8F2FF;
+      border: 1px solid #DBEAFE;
+      border-radius: 999px;
+      padding: 3px;
+    }
+    :root[data-theme="dark"] .cache-savings-tabs {
+      background: rgba(15, 23, 42, 0.5);
+      border-color: rgba(56, 189, 248, 0.2);
+    }
+    .cs-tab {
+      border: none;
+      background: transparent;
+      color: #475569;
+      font-size: 12px;
+      font-weight: 500;
+      padding: 4px 12px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+    :root[data-theme="dark"] .cs-tab { color: #94A3B8; }
+    .cs-tab.active {
+      background: #FFFFFF;
+      color: #0284C7;
+      border: 1px solid #BFDBFE;
+    }
+    :root[data-theme="dark"] .cs-tab.active {
+      background: rgba(2, 132, 199, 0.22);
+      color: #38BDF8;
+      border-color: rgba(56, 189, 248, 0.35);
+    }
+    .cache-savings-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px;
+    }
+    @media (max-width: 720px) { .cache-savings-grid { grid-template-columns: 1fr; } }
+    .cs-metric {
+      background: #FFFFFF;
+      border: 1px solid #DBEAFE;
+      border-radius: 14px;
+      padding: 15px 16px;
+    }
+    :root[data-theme="dark"] .cs-metric {
+      background: rgba(15, 23, 42, 0.55);
+      border-color: rgba(56, 189, 248, 0.18);
+    }
+    .cs-metric-label {
+      font-size: 12px;
+      color: #64748B;
+      margin-bottom: 6px;
+    }
+    :root[data-theme="dark"] .cs-metric-label { color: #94A3B8; }
+    .cs-metric-val {
+      font-size: 26px;
+      font-weight: 700;
+      line-height: 1.15;
+      color: #0F172A;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -0.02em;
+    }
+    :root[data-theme="dark"] .cs-metric-val { color: #F8FAFC; }
+    .cs-metric-val.accent { color: #0284C7; }
+    :root[data-theme="dark"] .cs-metric-val.accent { color: #38BDF8; }
+    .cs-metric-note {
+      font-size: 11.5px;
+      color: #64748B;
+      margin-top: 6px;
+      font-variant-numeric: tabular-nums;
+    }
+    :root[data-theme="dark"] .cs-metric-note { color: #94A3B8; }
     .ws-kpi { background: var(--panel); border: 1px solid var(--line); border-radius: 22px; padding: 18px; min-width: 0; }
     .ws-kpi b { display: block; font-family: var(--font-display); font-size: 28px; font-weight: 400; margin: 4px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .ws-2col { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
@@ -1213,6 +1318,38 @@
           <div class="ws-kpi"><span class="label-mono" id="kl-cache">CACHE HIT</span><b id="kpi-cache">—</b><span class="label-mono" id="ks-cache">0.1× 缓存立省 $0.00</span></div>
           <div class="ws-kpi"><span class="label-mono" id="kl-blend">BLENDED $/1M</span><b id="kpi-blended">—</b><span class="label-mono" id="ks-blend">平均首字 —</span></div>
         </div>
+
+        <!-- Prompt Cache Savings Telemetry Card -->
+        <section class="cache-savings-card" id="ws-cache-savings-card" aria-label="Prompt Cache Savings">
+          <div class="cache-savings-head">
+            <div>
+              <div class="cache-savings-title" id="cs-title">Prompt 缓存省钱看板</div>
+              <div class="cache-savings-sub" id="cs-sub">会话级粘性路由自动提升多轮 Coding Agent 缓存命中率</div>
+            </div>
+            <div class="cache-savings-tabs" role="tablist" aria-label="Cache Savings Period">
+              <button type="button" class="cs-tab" data-cs-days="7" onclick="loadCacheSavings('7')">7天</button>
+              <button type="button" class="cs-tab active" data-cs-days="30" onclick="loadCacheSavings('30')">30天</button>
+              <button type="button" class="cs-tab" data-cs-days="all" onclick="loadCacheSavings('all')">全部</button>
+            </div>
+          </div>
+          <div class="cache-savings-grid">
+            <div class="cs-metric">
+              <div class="cs-metric-label" id="cs-lbl-rate">缓存命中率</div>
+              <div class="cs-metric-val accent" id="cs-hit-rate" title="0.00%">0.00%</div>
+              <div class="cs-metric-note" id="cs-note-rate">总输入 0 tokens</div>
+            </div>
+            <div class="cs-metric">
+              <div class="cs-metric-label" id="cs-lbl-tokens">累计命中缓存 Token</div>
+              <div class="cs-metric-val" id="cs-cache-read" title="0">0</div>
+              <div class="cs-metric-note" id="cs-note-create">缓存写入 0 tokens</div>
+            </div>
+            <div class="cs-metric">
+              <div class="cs-metric-label" id="cs-lbl-saved">网关已为你节省</div>
+              <div class="cs-metric-val accent" id="cs-saved-usd" title="$0.000000">$0.00</div>
+              <div class="cs-metric-note" id="cs-note-saved">按模型标准输入与缓存价差实算</div>
+            </div>
+          </div>
+        </section>
 
         <div class="panel-card" style="margin-bottom:16px">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
@@ -2594,6 +2731,7 @@
         const emptySign = `<div style="padding:26px;text-align:center;color:var(--ink-3);font-size:13.5px">${zh ? '请先登录账户以查看您的数据' : 'Sign in to view your workspace data'}</div>`;
         ['ws-top-keys','ws-top-protocols','ws-usage-models','ws-keys-list','ws-byok-list','ws-guardrails-body'].forEach(id => { const e = document.getElementById(id); if (e) e.innerHTML = emptySign; });
         document.getElementById('ws-logs-body').innerHTML = `<tr><td colspan="7" style="text-align:center;padding:28px;color:var(--ink-3)">${zh ? '请先登录以查看调用日志' : 'Sign in to inspect logs'}</td></tr>`;
+        renderCacheSavingsEmpty();
         renderSettings();
         renderDocsView();
         return;
@@ -2602,6 +2740,7 @@
       const headers = { Authorization: 'Bearer ' + STATE.token };
       try {
         const rangeVal = document.getElementById('ws-range').value || '30d';
+        loadCacheSavings(STATE.cacheSavingsDays || '30');
         const [actRes, keysRes] = await Promise.all([
           fetch('/api/v1/workspace/activity?range=' + encodeURIComponent(rangeVal), { headers }),
           fetch('/api/v1/auth/my-relay-keys?log_limit=100', { headers }),
@@ -2679,6 +2818,80 @@
         renderRoutingTier(act);
         renderSettings();
         renderDocsView();
+      } catch (e) { console.error(e); }
+    }
+
+    function formatCompactNum(n) {
+      const v = Number(n || 0);
+      if (v >= 1e9) return (v / 1e9).toFixed(2) + 'B';
+      if (v >= 1e6) return (v / 1e6).toFixed(2) + 'M';
+      if (v >= 1e3) return (v / 1e3).toFixed(1) + 'K';
+      return String(Math.round(v));
+    }
+
+    function renderCacheSavingsEmpty() {
+      const zh = STATE.lang === 'zh';
+      const set = (id, text, title) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.textContent = text;
+        if (title !== undefined) el.title = title;
+      };
+      set('cs-title', zh ? 'Prompt 缓存省钱看板' : 'Prompt Cache Savings');
+      set('cs-sub', zh ? '会话级粘性路由自动提升多轮 Coding Agent 缓存命中率' : 'Session-sticky routing maximizes multi-turn Coding Agent prompt cache hits');
+      set('cs-lbl-rate', zh ? '缓存命中率' : 'Cache Hit Rate');
+      set('cs-lbl-tokens', zh ? '累计命中缓存 Token' : 'Cached Input Tokens');
+      set('cs-lbl-saved', zh ? '网关已为你节省' : 'Total Saved by Gateway');
+      set('cs-hit-rate', '0.00%', '0.00%');
+      set('cs-note-rate', zh ? '总输入 0 tokens' : 'Total input 0 tokens');
+      set('cs-cache-read', '0', '0');
+      set('cs-note-create', zh ? '缓存写入 0 tokens' : 'Cache writes 0 tokens');
+      set('cs-saved-usd', '$0.00', '$0.000000');
+      set('cs-note-saved', zh ? '按模型标准输入与缓存价差实算' : 'Computed from input vs cache-read price delta');
+    }
+
+    async function loadCacheSavings(days) {
+      const chosen = String(days || '30');
+      STATE.cacheSavingsDays = chosen;
+      document.querySelectorAll('[data-cs-days]').forEach(btn => {
+        btn.classList.toggle('active', btn.getAttribute('data-cs-days') === chosen);
+      });
+      if (!STATE.token) {
+        renderCacheSavingsEmpty();
+        return;
+      }
+      try {
+        const res = await fetch('/api/v1/billing/cache-savings?days=' + encodeURIComponent(chosen), {
+          headers: { Authorization: 'Bearer ' + STATE.token },
+        });
+        if (!res.ok) return;
+        const d = await res.json();
+        const zh = STATE.lang === 'zh';
+        const hitRate = Number(d.cache_hit_rate || 0);
+        const readTok = Number(d.total_cache_read_tokens || 0);
+        const createTok = Number(d.total_cache_creation_tokens || 0);
+        const totalIn = Number(d.total_input_tokens || 0);
+        const saved = Number(d.saved_amount_usd || 0);
+
+        const set = (id, text, title) => {
+          const el = document.getElementById(id);
+          if (!el) return;
+          el.textContent = text;
+          if (title !== undefined) el.title = title;
+        };
+        set('cs-title', zh ? 'Prompt 缓存省钱看板' : 'Prompt Cache Savings');
+        set('cs-sub', zh ? '会话级粘性路由自动提升多轮 Coding Agent 缓存命中率' : 'Session-sticky routing maximizes multi-turn Coding Agent prompt cache hits');
+        set('cs-lbl-rate', zh ? '缓存命中率' : 'Cache Hit Rate');
+        set('cs-lbl-tokens', zh ? '累计命中缓存 Token' : 'Cached Input Tokens');
+        set('cs-lbl-saved', zh ? '网关已为你节省' : 'Total Saved by Gateway');
+
+        set('cs-hit-rate', hitRate.toFixed(2) + '%', hitRate.toFixed(2) + '%');
+        set('cs-note-rate', (zh ? '总输入 ' : 'Total input ') + formatCompactNum(totalIn) + ' tokens', totalIn.toLocaleString() + ' tokens');
+        set('cs-cache-read', formatCompactNum(readTok), readTok.toLocaleString() + ' tokens');
+        set('cs-note-create', (zh ? '缓存写入 ' : 'Cache writes ') + formatCompactNum(createTok) + ' tokens', createTok.toLocaleString() + ' tokens');
+        const savedDisplay = saved > 0 && saved < 0.01 ? ('$' + saved.toFixed(4)) : ('$' + saved.toFixed(2));
+        set('cs-saved-usd', savedDisplay, '$' + saved.toFixed(6));
+        set('cs-note-saved', zh ? '按模型标准输入与缓存价差实算' : 'Computed from input vs cache-read price delta');
       } catch (e) { console.error(e); }
     }
 

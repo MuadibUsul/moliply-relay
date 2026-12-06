@@ -71,6 +71,14 @@ class Settings(BaseSettings):
     # Module 1: HA Routing, Circuit Breaker & Active Patrol
     circuit_failure_threshold: int = 3
     circuit_cooldown_seconds: int = 60
+    sticky_session_ttl_seconds: int = 600
+    sticky_memory_max_entries: int = 10000
+    upstream_connect_timeout: float = 10.0
+    upstream_read_idle_timeout: float = 240.0
+    upstream_write_timeout: float = 30.0
+    upstream_pool_timeout: float = 10.0
+    sse_keepalive_interval: float = 15.0
+    pre_ttfb_max_retries: int = 2
     default_first_byte_timeout_sec: float = 15.0
     stream_read_timeout_sec: float = 300.0
     patrol_enabled: bool = True

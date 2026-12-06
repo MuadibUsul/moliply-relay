@@ -11,10 +11,13 @@ multi-worker production (`REDIS_URL="redis://..."`):
 
 from __future__ import annotations
 
+import json
 import logging
 import threading
 import time
+from collections import OrderedDict
 from decimal import Decimal
+from typing import Any
 
 from app.config import settings
 
@@ -89,6 +92,38 @@ end
 return 0
 """
 
+_LUA_CAS_STICKY = """
+local key = KEYS[1]
+local idx_key = KEYS[2]
+local new_val = ARGV[1]
+local ttl = tonumber(ARGV[2])
+local idx_ttl = tonumber(ARGV[3])
+local exp_cid = ARGV[4]
+local exp_cred = ARGV[5]
+local cur = redis.call('GET', key)
+if cur then
+    local ok, obj = pcall(cjson.decode, cur)
+    local cur_cid = nil
+    local cur_cred = ''
+    if ok and type(obj) == 'table' then
+        cur_cid = tostring(obj['channel_id'] or '')
+        cur_cred = tostring(obj['credential_id'] or '')
+    else
+        cur_cid = tostring(cur)
+    end
+    if cur_cid ~= exp_cid then
+        return 0
+    end
+    if exp_cred ~= '' and cur_cred ~= '' and cur_cred ~= exp_cred then
+        return 0
+    end
+end
+redis.call('SET', key, new_val, 'EX', ttl)
+redis.call('SADD', idx_key, key)
+redis.call('EXPIRE', idx_key, idx_ttl)
+return 1
+"""
+
 
 class LockStoreUnavailable(RuntimeError):
     """Redis is configured but exclusive lock ownership cannot be established."""
@@ -99,7 +134,7 @@ class StateStore:
         self._lock = threading.Lock()
         self._redis = None
         self._redis_checked_at = 0.0
-        self._mem_sticky: dict[str, tuple[int, float]] = {}
+        self._mem_sticky: OrderedDict[str, tuple[dict[str, Any], float]] = OrderedDict()
         self._mem_probes: dict[int, float] = {}
         self._mem_locks: dict[str, tuple[str, float]] = {}
         self._mem_watermarks: dict[int, tuple[float, dict, float]] = {}
@@ -152,14 +187,51 @@ class StateStore:
             except Exception:  # noqa: BLE001
                 pass
 
-    # --- 1. Session Stickiness -------------------------------------------------
+    # --- 1. Session Stickiness (Double-Layer Channel + Credential Pinning) ----
+
+    @staticmethod
+    def _decode_sticky_payload(raw: Any) -> dict[str, Any] | None:
+        if raw is None:
+            return None
+        if isinstance(raw, dict):
+            cid = raw.get("channel_id")
+            if cid is None:
+                return None
+            return {
+                "channel_id": int(cid),
+                "credential_id": str(raw.get("credential_id") or ""),
+                "account_id": str(raw.get("account_id") or ""),
+            }
+        text = str(raw).strip()
+        if not text:
+            return None
+        if text.startswith("{"):
+            try:
+                parsed = json.loads(text)
+                if isinstance(parsed, dict) and parsed.get("channel_id") is not None:
+                    return {
+                        "channel_id": int(parsed["channel_id"]),
+                        "credential_id": str(parsed.get("credential_id") or ""),
+                        "account_id": str(parsed.get("account_id") or ""),
+                    }
+            except (ValueError, TypeError):
+                return None
+        try:
+            return {"channel_id": int(text), "credential_id": "", "account_id": ""}
+        except ValueError:
+            return None
+
+    def _evict_mem_sticky_lru(self, now: float) -> None:
+        max_entries = max(1, int(getattr(settings, "sticky_memory_max_entries", 10000) or 10000))
+        while len(self._mem_sticky) > max_entries:
+            self._mem_sticky.popitem(last=False)
 
     def sticky_key(self, group_slug: str, scope_id: str, model: str, session_fp: str) -> str:
         m = (model or "unknown").strip().lower()
         g = (group_slug or "default").strip().lower()
         return self._pfx(f"sticky:{g}:{scope_id}:{m}:{session_fp}")
 
-    def get_and_touch_sticky(self, skey: str, ttl_seconds: int) -> int | None:
+    def get_and_touch_sticky_binding(self, skey: str, ttl_seconds: int) -> dict[str, Any] | None:
         ttl = max(1, int(ttl_seconds))
         r = self._client()
         if r is not None:
@@ -168,7 +240,7 @@ class StateStore:
                 pipe.get(skey)
                 pipe.expire(skey, ttl)
                 val, _ = pipe.execute()
-                return int(val) if val is not None else None
+                return self._decode_sticky_payload(val)
             except Exception:  # noqa: BLE001
                 pass
         now = time.monotonic()
@@ -176,31 +248,83 @@ class StateStore:
             hit = self._mem_sticky.get(skey)
             if hit is None:
                 return None
-            cid, exp = hit
+            binding, exp = hit
             if exp <= now:
                 self._mem_sticky.pop(skey, None)
                 return None
-            self._mem_sticky[skey] = (cid, now + ttl)
-            return cid
+            self._mem_sticky[skey] = (binding, now + ttl)
+            self._mem_sticky.move_to_end(skey)
+            return dict(binding)
 
-    def set_sticky(self, skey: str, channel_id: int, ttl_seconds: int) -> None:
+    def get_and_touch_sticky(self, skey: str, ttl_seconds: int) -> int | None:
+        binding = self.get_and_touch_sticky_binding(skey, ttl_seconds)
+        return int(binding["channel_id"]) if binding is not None else None
+
+    def set_sticky(
+        self,
+        skey: str,
+        channel_id: int,
+        ttl_seconds: int,
+        *,
+        credential_id: str = "",
+        account_id: str = "",
+        expected_old_channel_id: int | None = None,
+        expected_old_credential_id: str | None = None,
+    ) -> bool:
         if ttl_seconds <= 0:
-            return
+            return False
         ttl = max(5, int(ttl_seconds))
+        payload = {
+            "channel_id": int(channel_id),
+            "credential_id": str(credential_id or ""),
+            "account_id": str(account_id or ""),
+        }
+        payload_json = json.dumps(payload, separators=(",", ":"))
         r = self._client()
         if r is not None:
             try:
                 idx_key = self._pfx(f"sticky_idx:ch:{channel_id}")
+                idx_ttl = max(3600, ttl)
+                if expected_old_channel_id is not None:
+                    res = r.eval(
+                        _LUA_CAS_STICKY,
+                        2,
+                        skey,
+                        idx_key,
+                        payload_json,
+                        ttl,
+                        idx_ttl,
+                        str(int(expected_old_channel_id)),
+                        str(expected_old_credential_id or ""),
+                    )
+                    return int(res) == 1
                 pipe = r.pipeline()
-                pipe.set(skey, str(channel_id), ex=ttl)
+                pipe.set(skey, payload_json, ex=ttl)
                 pipe.sadd(idx_key, skey)
-                pipe.expire(idx_key, max(3600, ttl))
+                pipe.expire(idx_key, idx_ttl)
                 pipe.execute()
-                return
+                return True
             except Exception:  # noqa: BLE001
                 pass
+        now = time.monotonic()
         with self._lock:
-            self._mem_sticky[skey] = (int(channel_id), time.monotonic() + ttl)
+            if expected_old_channel_id is not None:
+                existing = self._mem_sticky.get(skey)
+                if existing is not None:
+                    cur_binding, cur_exp = existing
+                    if cur_exp > now:
+                        if int(cur_binding["channel_id"]) != int(expected_old_channel_id):
+                            return False
+                        if (
+                            expected_old_credential_id
+                            and cur_binding.get("credential_id")
+                            and cur_binding["credential_id"] != expected_old_credential_id
+                        ):
+                            return False
+            self._mem_sticky[skey] = (payload, now + ttl)
+            self._mem_sticky.move_to_end(skey)
+            self._evict_mem_sticky_lru(now)
+            return True
 
     def invalidate_channel_stickies(self, channel_id: int) -> int:
         removed = 0
@@ -215,7 +339,10 @@ class StateStore:
             except Exception:  # noqa: BLE001
                 pass
         with self._lock:
-            stale = [k for k, (cid, _) in self._mem_sticky.items() if cid == channel_id]
+            stale = [
+                k for k, (binding, _) in self._mem_sticky.items()
+                if int(binding.get("channel_id", -1)) == int(channel_id)
+            ]
             for k in stale:
                 self._mem_sticky.pop(k, None)
             removed += len(stale)
