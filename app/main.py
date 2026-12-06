@@ -1419,11 +1419,71 @@ def public_pricing(response: Response, db: Session = Depends(get_db)) -> dict[st
     }
 
 
+def _default_max_output_tokens(model_id: str, protocol: str) -> int:
+    m = (model_id or "").strip().lower()
+    if "embedding" in m:
+        return 0
+    if protocol == "anthropic":
+        return 8192 if m.startswith("claude-3-5") else 64000
+    if protocol == "gemini":
+        return 65536
+    if m.startswith(("gpt-6", "o3", "o4")):
+        return 65536
+    if m.startswith("gpt-4.1"):
+        return 32768
+    if m.startswith("gpt-4o"):
+        return 16384
+    if m in {"deepseek-chat", "deepseek-flash"}:
+        return 8192
+    if m.startswith(("deepseek-", "grok-", "qwen", "kimi-", "glm-")):
+        return 32768
+    return 16384
+
+
+def _serialize_model_entry(spec: pricing.PriceSpec) -> dict[str, Any]:
+    meta = _MODEL_META.get(spec.model_pattern, {})
+    prov = str(meta.get("provider") or "moliply").lower()
+    ctx = int(meta.get("context") or 128000)
+    max_out = int(meta.get("max_output_tokens") or _default_max_output_tokens(spec.model_pattern, spec.protocol))
+    tags_lower = {str(t).lower() for t in meta.get("tags") or ()}
+    is_embedding = "embedding" in spec.model_pattern.lower() or "embeddings" in tags_lower
+    is_reasoning = any(k in spec.model_pattern.lower() for k in ("o3", "o4", "r1", "reasoner", "opus", "sonnet", "gemini-4", "gemini-2.5-pro", "v4-pro", "grok-4.7")) or "reasoning" in tags_lower
+    is_vision = (not is_embedding) and (
+        spec.protocol in {"anthropic", "gemini"}
+        or any(k in spec.model_pattern.lower() for k in ("gpt-4o", "gpt-4.1", "gpt-6", "vl", "kimi-k3"))
+        or "multimodal" in tags_lower
+        or "vision" in tags_lower
+    )
+    return {
+        "id": spec.model_pattern,
+        "object": "model",
+        "type": "model",
+        "display_name": spec.model_pattern,
+        "created": 1735689600,
+        "created_at": "2025-01-01T00:00:00Z",
+        "owned_by": prov,
+        "protocol": spec.protocol,
+        "context_length": ctx,
+        "context_window": ctx,
+        "max_input_tokens": ctx,
+        "max_tokens": max_out,
+        "max_output_tokens": max_out,
+        "max_completion_tokens": max_out,
+        "capabilities": {
+            "tools": not is_embedding,
+            "vision": is_vision,
+            "reasoning": is_reasoning,
+            "prompt_caching": not is_embedding,
+        },
+    }
+
+
 @app.get("/v1/models")
 def list_models(request: Request, db: Session = Depends(get_db)) -> Response:
     k = accounting.authenticate_key(db, _extract_key(request))
     if k is None:
-        return JSONResponse(adapters.protocol_error_response("openai", 401, "Invalid API key", "authentication_error"), status_code=401)
+        proto = "anthropic" if request.headers.get("anthropic-version") else "openai"
+        return JSONResponse(adapters.protocol_error_response(proto, 401, "Invalid API key", "authentication_error"), status_code=401)
     allowed_protos = {str(p).lower() for p in (k.allowed_protocols or ["anthropic", "openai", "gemini"])}
     specs = pricing._load_prices(db)
     data = []
@@ -1432,16 +1492,33 @@ def list_models(request: Request, db: Session = Depends(get_db)) -> Response:
             continue
         if not risk._model_matches_acl(k.allowed_models, p.model_pattern):
             continue
-        prov = _MODEL_META.get(p.model_pattern, {}).get("provider", "moliply").lower()
-        data.append(
-            {
-                "id": p.model_pattern,
-                "object": "model",
-                "created": 1735689600,
-                "owned_by": prov,
-            }
-        )
-    return JSONResponse({"object": "list", "data": data})
+        data.append(_serialize_model_entry(p))
+    return JSONResponse({
+        "object": "list",
+        "data": data,
+        "has_more": False,
+        "first_id": data[0]["id"] if data else None,
+        "last_id": data[-1]["id"] if data else None,
+    })
+
+
+@app.get("/v1/models/{model_id:path}")
+def get_model_detail(model_id: str, request: Request, db: Session = Depends(get_db)) -> Response:
+    k = accounting.authenticate_key(db, _extract_key(request))
+    if k is None:
+        proto = "anthropic" if request.headers.get("anthropic-version") else "openai"
+        return JSONResponse(adapters.protocol_error_response(proto, 401, "Invalid API key", "authentication_error"), status_code=401)
+    target = (model_id or "").strip().lower()
+    allowed_protos = {str(p).lower() for p in (k.allowed_protocols or ["anthropic", "openai", "gemini"])}
+    for spec in pricing._load_prices(db):
+        if spec.model_pattern.lower() == target:
+            if "*" not in allowed_protos and spec.protocol.lower() not in allowed_protos:
+                break
+            if not risk._model_matches_acl(k.allowed_models, spec.model_pattern):
+                break
+            return JSONResponse(_serialize_model_entry(spec))
+    proto = "anthropic" if request.headers.get("anthropic-version") else "openai"
+    return JSONResponse(adapters.protocol_error_response(proto, 404, f"Model '{model_id}' not found", "not_found_error"), status_code=404)
 
 
 @app.get("/v1beta/models")

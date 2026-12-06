@@ -362,3 +362,29 @@ def test_pre_ttfb_retry_single_settlement_and_post_ttfb_no_retry(monkeypatch):
                 json={"model": "claude-sonnet-5-5", "max_tokens": 32, "stream": True, "messages": [{"role": "user", "content": "hi2"}]},
             )
         assert len(post_calls) == 1  # Strictly NO retry after downstream_committed!
+
+
+def test_models_list_and_detail_expose_smart_config_metadata():
+    with TestClient(app) as client:
+        with SessionLocal() as db:
+            _, token = accounting.issue_relay_key(db, credit_limit_usd=Decimal("10"))
+            db.commit()
+
+        r_list = client.get("/v1/models", headers={"x-api-key": token, "anthropic-version": "2023-06-01"})
+        assert r_list.status_code == 200
+        body = r_list.json()
+        assert body["object"] == "list" and body["has_more"] is False and body["first_id"]
+        sonnet = next(m for m in body["data"] if m["id"] == "claude-sonnet-5-5")
+        assert sonnet["type"] == "model"
+        assert sonnet["context_window"] == 1000000
+        assert sonnet["max_input_tokens"] == 1000000
+        assert sonnet["max_output_tokens"] == 64000
+        assert sonnet["capabilities"]["prompt_caching"] is True
+
+        r_detail = client.get("/v1/models/claude-sonnet-5-5", headers={"x-api-key": token, "anthropic-version": "2023-06-01"})
+        assert r_detail.status_code == 200
+        d = r_detail.json()
+        assert d["id"] == "claude-sonnet-5-5" and d["max_tokens"] == 64000 and d["context_length"] == 1000000
+
+        r_missing = client.get("/v1/models/no-such-model", headers={"x-api-key": token, "anthropic-version": "2023-06-01"})
+        assert r_missing.status_code == 404
