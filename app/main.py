@@ -670,9 +670,26 @@ async def _proxy(
         )
         if picked is None and managed is None and protocol == "anthropic":
             if path == "/v1/messages/count_tokens" and not tried:
-                accounting.settle_credit(db, api_key.id, actual_cost_usd=Decimal("0"), req_id=req_id)
-                state_store.release_slot(f"grp:{eff_group}", req_id)
-                return JSONResponse({"input_tokens": est_in_tok}, status_code=200)
+                bridge_probe = ch_router.select_channel_with_slot(
+                    db,
+                    protocol="openai",
+                    model=model,
+                    api_key_id=api_key.id,
+                    path="/v1/chat/completions",
+                    user_scope=user_scope,
+                    group_slug=eff_group,
+                    session_fp=sess_fp,
+                    req_id=req_id,
+                    sticky_ttl_override=sticky_ttl_hint,
+                    exclude_ids=tried,
+                )
+                if bridge_probe is not None:
+                    ch_router.release_channel_slot(bridge_probe[0].id, bridge_probe[1])
+                    if bridge_probe[2]:
+                        state_store.release_probe(bridge_probe[0].id)
+                    accounting.settle_credit(db, api_key.id, actual_cost_usd=Decimal("0"), req_id=req_id)
+                    state_store.release_slot(f"grp:{eff_group}", req_id)
+                    return JSONResponse({"input_tokens": est_in_tok}, status_code=200)
             if path == "/v1/messages":
                 picked = ch_router.select_channel_with_slot(
                     db,
@@ -867,6 +884,8 @@ async def _proxy(
                 sc = resp.status_code
                 await resp.aclose()
                 ch_router.release_channel_slot(cid, slot_id)
+                if cred.credential_id.startswith("sub:"):
+                    state_store.set_subkey_cooldown(cid, cred.credential_id, ttl_seconds=300)
                 if ch.auth_type in {"oauth_token", "cce_pool"} and sc in {401, 403}:
                     ch_router.evict_dead_pool_channel(
                         db,
@@ -884,6 +903,8 @@ async def _proxy(
                 ra = ch_router.parse_retry_after_seconds(resp.headers)
                 await resp.aclose()
                 ch_router.release_channel_slot(cid, slot_id)
+                if sc == 429 and cred.credential_id.startswith("sub:"):
+                    state_store.set_subkey_cooldown(cid, cred.credential_id, ttl_seconds=ra or 60)
                 ch_router.record_channel_failure(db, cid, reason=f"http_{sc}", retry_after_seconds=ra, was_probe=is_probe)
                 last_err, last_code = f"Upstream HTTP {sc}", sc
                 break
@@ -1071,7 +1092,7 @@ async def _proxy(
                                 )
                                 risk.evaluate_spend_anomaly(sdb, key_id=kid, user_email=owner_email, cost_usd=retail, model=model)
                             if not error_code and r.status_code < 400:
-                                ch_router.record_channel_success(sdb, ch_id, was_probe=probe_flag)
+                                ch_router.record_channel_success(sdb, ch_id, was_probe=probe_flag, ttft_ms=monitor.ttft_ms)
                             elif provider is not None and error_code in provider.limit_error_codes:
                                 if ch_router.record_subscription_limit(sdb, ch_id, expected_cred, None, error_code):
                                     ch_router.retain_subscription_affinity(g_slug, user_scope, model, ch_id, None, provider.key, sess_fp)
@@ -1119,7 +1140,7 @@ async def _proxy(
                 if sc < 400:
                     if managed is None:
                         ch_router.record_upstream_ratelimit_headers(cid, resp.headers)
-                    ch_router.record_channel_success(db, cid, was_probe=is_probe)
+                    ch_router.record_channel_success(db, cid, was_probe=is_probe, ttft_ms=int((time.monotonic() - t0) * 1000))
                     try:
                         usage = adapters.extract_usage_from_json(protocol, json.loads(content))
                     except ValueError:

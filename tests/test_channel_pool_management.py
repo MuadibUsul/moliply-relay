@@ -603,3 +603,115 @@ def test_wise_reference_triggers_ops_alert_and_admin_console_renders(monkeypatch
                 headers=admin_hdrs,
                 json={"link": "", "fixed_amount_usd": ""},
             )
+
+
+def test_pool_ewma_latency_routing_subkey_cooldown_exp_backoff_and_pool_alerts(monkeypatch) -> None:
+    import asyncio
+    import json as _json
+    from app.engine import adapters, credentials, patrol, router as ch_router
+    from app.engine.state_store import state_store
+    from app.models import RelayChannel, utcnow
+
+    state_store.reset_all()
+
+    with SessionLocal() as db:
+        ch_fast = RelayChannel(
+            name="pool-ewma-fast",
+            protocol="openai",
+            auth_type="api_key",
+            base_url="https://fast.invalid/v1",
+            api_key_enc=encrypt_text("sk-fast"),
+            group_slug="ewma-grp",
+            priority=10,
+            weight=10,
+            max_concurrency=20,
+            sticky_ttl_seconds=0,
+            status="ACTIVE",
+        )
+        ch_slow = RelayChannel(
+            name="pool-ewma-slow",
+            protocol="openai",
+            auth_type="api_key",
+            base_url="https://slow.invalid/v1",
+            api_key_enc=encrypt_text("sk-slow"),
+            group_slug="ewma-grp",
+            priority=10,
+            weight=10,
+            max_concurrency=20,
+            sticky_ttl_seconds=0,
+            status="ACTIVE",
+            credentials_enc=encrypt_text(_json.dumps({
+                "sub_keys": [
+                    {"id": "sub:k1", "api_key": "sk-sub-1", "account_id": "acct-1"},
+                    {"id": "sub:k2", "api_key": "sk-sub-2", "account_id": "acct-2"},
+                ]
+            })),
+        )
+        db.add_all([ch_fast, ch_slow])
+        db.commit()
+        db.refresh(ch_fast)
+        db.refresh(ch_slow)
+        fast_id, slow_id = ch_fast.id, ch_slow.id
+
+        try:
+            # 1. EWMA telemetry: slow/error-prone channel gets low score and sheds traffic to fast peer
+            for _ in range(8):
+                state_store.record_channel_telemetry(fast_id, ttft_ms=250.0, ok=True)
+                state_store.record_channel_telemetry(slow_id, ttft_ms=12000.0, ok=False)
+            scores = state_store.get_channel_health_scores_batch([fast_id, slow_id])
+            assert scores[fast_id] == 1.0
+            assert scores[slow_id] <= 0.25
+
+            fast_picks = 0
+            for i in range(40):
+                p = ch_router.select_channel_with_slot(
+                    db, protocol="openai", model="gpt-4o", api_key_id=1,
+                    group_slug="ewma-grp", session_fp=f"ewma-{i}", req_id=f"ewma-r-{i}",
+                )
+                assert p is not None
+                if p[0].id == fast_id:
+                    fast_picks += 1
+                ch_router.release_channel_slot(p[0].id, p[1])
+            assert fast_picks >= 26
+
+            # 2. Per-subkey cooldown automatically quarantines failing sub-key and rotates to healthy sibling
+            state_store.set_subkey_cooldown(slow_id, "sub:k1", ttl_seconds=60)
+            resolved = asyncio.run(credentials.resolve_channel_credential(db, ch_slow, preferred_credential_id="sub:k1"))
+            assert resolved.credential_id == "sub:k2" and resolved.secret == "sk-sub-2"
+
+            # 3. Capped exponential backoff on repeated failures
+            ch_slow.consecutive_failures = 5
+            db.add(ch_slow)
+            db.commit()
+            ch_router.record_channel_failure(db, slow_id, reason="http_503")
+            db.refresh(ch_slow)
+            assert ch_slow.status == "CIRCUIT_OPEN"
+            assert ch_slow.cooldown_until is not None
+            cd_secs = (ch_slow.cooldown_until - utcnow()).total_seconds()
+            assert cd_secs >= 200  # Exponential backoff >> base 60s!
+
+            # 4. Pool low-capacity / depletion early warning
+            alerts = []
+            monkeypatch.setattr(patrol, "send_ops_alert", lambda title, msg, **kw: alerts.append((title, msg, kw)))
+            ch_fast.status = "CIRCUIT_OPEN"
+            db.add(ch_fast)
+            db.commit()
+            low = patrol.evaluate_pool_health(db, notify=True)
+            assert any(x["group_slug"] == "ewma-grp" and x["healthy"] == 0 for x in low)
+            assert any("耗尽" in a[0] for a in alerts)
+
+            # 5. Graceful async HTTP client close on eviction + lock cleanup
+            async def _check_close():
+                cli = adapters.get_upstream_client(fast_id, None)
+                assert not cli.is_closed
+                adapters.evict_upstream_client(fast_id)
+                await asyncio.sleep(0.05)
+                assert cli.is_closed
+
+            asyncio.run(_check_close())
+            _ = credentials._lock_for_channel(fast_id)
+            credentials.cleanup_channel_lock(fast_id)
+            assert fast_id not in credentials._REFRESH_LOCKS
+        finally:
+            db.query(RelayChannel).filter(RelayChannel.id.in_([fast_id, slow_id])).delete(synchronize_session=False)
+            db.commit()

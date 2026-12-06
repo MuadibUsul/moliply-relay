@@ -68,9 +68,19 @@ GEMINI_SUBSCRIPTION_REAUTHORIZATION_REQUIRED = "subscription_reauthorization_req
 def _lock_for_channel(channel_id: int) -> asyncio.Lock:
     lock = _REFRESH_LOCKS.get(channel_id)
     if lock is None:
+        if len(_REFRESH_LOCKS) >= 1024:
+            idle_ids = [cid for cid, lk in _REFRESH_LOCKS.items() if not lk.locked()]
+            for cid in idle_ids[:256]:
+                _REFRESH_LOCKS.pop(cid, None)
         lock = asyncio.Lock()
         _REFRESH_LOCKS[channel_id] = lock
     return lock
+
+
+def cleanup_channel_lock(channel_id: int) -> None:
+    lk = _REFRESH_LOCKS.get(channel_id)
+    if lk is not None and not lk.locked():
+        _REFRESH_LOCKS.pop(channel_id, None)
 
 
 @dataclass
@@ -318,6 +328,8 @@ async def resolve_channel_credential(
     """Resolve active upstream auth material & sticky egress proxy for a channel."""
     auth_type = (channel.auth_type or "api_key").strip().lower()
     excluded_creds = set(exclude_credential_ids or ())
+    if channel.id is not None:
+        excluded_creds |= state_store.get_cooled_subkeys(channel.id)
     provider = subscription_accounts.provider_for_auth(auth_type)
     if provider is not None:
         creds = _managed_record(channel, provider)

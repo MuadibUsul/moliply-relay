@@ -138,6 +138,8 @@ class StateStore:
         self._mem_probes: dict[int, float] = {}
         self._mem_locks: dict[str, tuple[str, float]] = {}
         self._mem_watermarks: dict[int, tuple[float, dict, float]] = {}
+        self._mem_telemetry: dict[int, tuple[float, float, float]] = {}  # cid -> (ewma_ttft_ms, ewma_err, exp)
+        self._mem_subkey_cd: dict[int, dict[str, float]] = {}  # cid -> {cred_id: exp}
         self._mem_conc: dict[str, dict[str, float]] = {}
         self._mem_rpm: dict[str, tuple[float, float]] = {}
         self._mem_tpm: dict[str, tuple[int, float]] = {}
@@ -174,6 +176,8 @@ class StateStore:
             self._mem_probes.clear()
             self._mem_locks.clear()
             self._mem_watermarks.clear()
+            self._mem_telemetry.clear()
+            self._mem_subkey_cd.clear()
             self._mem_conc.clear()
             self._mem_rpm.clear()
             self._mem_tpm.clear()
@@ -705,6 +709,153 @@ class StateStore:
                 else:
                     out_mem[cid] = (hit[0], dict(hit[1]))
         return out_mem
+
+    # --- 7. Channel EWMA Latency/Error Telemetry & Sub-Key Cooldowns ----------
+
+    @staticmethod
+    def _compute_health_score(ewma_ttft_ms: float, ewma_err: float) -> float:
+        """Convert EWMA TTFT (ms) and error ratio [0..1] into a routing weight multiplier [0.15..1.0]."""
+        if ewma_ttft_ms <= 1500.0:
+            lat_score = 1.0
+        elif ewma_ttft_ms <= 3000.0:
+            lat_score = 0.80
+        elif ewma_ttft_ms <= 6000.0:
+            lat_score = 0.50
+        elif ewma_ttft_ms <= 10000.0:
+            lat_score = 0.30
+        else:
+            lat_score = 0.20
+        err_score = max(0.15, 1.0 - min(0.85, max(0.0, ewma_err) * 1.4))
+        return round(max(0.15, min(1.0, lat_score * err_score)), 4)
+
+    def record_channel_telemetry(
+        self,
+        channel_id: int,
+        *,
+        ttft_ms: float | None = None,
+        ok: bool = True,
+        alpha: float = 0.25,
+        ttl_seconds: int = 300,
+    ) -> float:
+        """Update per-channel EWMA TTFT & error rate; return updated health score [0.15..1.0]."""
+        cid = int(channel_id)
+        ttl = max(30, int(ttl_seconds))
+        err_sample = 0.0 if ok else 1.0
+        a = max(0.05, min(0.8, float(alpha)))
+
+        prev_ttft, prev_err = 500.0, 0.0
+        r = self._client()
+        if r is not None:
+            try:
+                raw = r.get(self._pfx(f"tel:ch:{cid}"))
+                if raw:
+                    parsed = json.loads(raw)
+                    prev_ttft = float(parsed.get("ttft", 500.0))
+                    prev_err = float(parsed.get("err", 0.0))
+                new_ttft = (a * max(1.0, float(ttft_ms)) + (1.0 - a) * prev_ttft) if ttft_ms and ttft_ms > 0 else prev_ttft
+                new_err = a * err_sample + (1.0 - a) * prev_err
+                score = self._compute_health_score(new_ttft, new_err)
+                payload = json.dumps(
+                    {"ttft": round(new_ttft, 1), "err": round(new_err, 4), "score": score},
+                    separators=(",", ":"),
+                )
+                r.set(self._pfx(f"tel:ch:{cid}"), payload, ex=ttl)
+                return score
+            except Exception:  # noqa: BLE001
+                pass
+
+        now = time.monotonic()
+        with self._lock:
+            hit = self._mem_telemetry.get(cid)
+            if hit is not None and hit[2] > now:
+                prev_ttft, prev_err = hit[0], hit[1]
+            new_ttft = (a * max(1.0, float(ttft_ms)) + (1.0 - a) * prev_ttft) if ttft_ms and ttft_ms > 0 else prev_ttft
+            new_err = a * err_sample + (1.0 - a) * prev_err
+            self._mem_telemetry[cid] = (new_ttft, new_err, now + ttl)
+            return self._compute_health_score(new_ttft, new_err)
+
+    def get_channel_health_scores_batch(self, channel_ids: list[int] | tuple[int, ...] | set[int]) -> dict[int, float]:
+        """Fetch EWMA health scores for a candidate pool in a single Redis MGET."""
+        ids = [int(cid) for cid in dict.fromkeys(channel_ids)]
+        if not ids:
+            return {}
+        r = self._client()
+        if r is not None:
+            try:
+                raw_vals = r.mget([self._pfx(f"tel:ch:{cid}") for cid in ids])
+                out_r: dict[int, float] = {}
+                for cid, raw in zip(ids, raw_vals):
+                    if not raw:
+                        out_r[cid] = 1.0
+                        continue
+                    try:
+                        parsed = json.loads(raw)
+                        out_r[cid] = float(parsed.get("score", 1.0))
+                    except ValueError:
+                        out_r[cid] = 1.0
+                return out_r
+            except Exception:  # noqa: BLE001
+                pass
+        now = time.monotonic()
+        out_m: dict[int, float] = {}
+        with self._lock:
+            for cid in ids:
+                hit = self._mem_telemetry.get(cid)
+                if hit is None or hit[2] <= now:
+                    if hit is not None:
+                        self._mem_telemetry.pop(cid, None)
+                    out_m[cid] = 1.0
+                else:
+                    out_m[cid] = self._compute_health_score(hit[0], hit[1])
+        return out_m
+
+    def set_subkey_cooldown(self, channel_id: int, credential_id: str, ttl_seconds: int = 60) -> None:
+        """Temporarily quarantine one failing/rate-limited sub-key inside a multi-key channel."""
+        if not credential_id:
+            return
+        cid = int(channel_id)
+        ttl = max(5, min(3600, int(ttl_seconds)))
+        r = self._client()
+        if r is not None:
+            try:
+                key = self._pfx(f"subcd:ch:{cid}")
+                exp_ts = time.time() + ttl
+                pipe = r.pipeline()
+                pipe.zadd(key, {credential_id: exp_ts})
+                pipe.expire(key, max(300, ttl + 60))
+                pipe.execute()
+                return
+            except Exception:  # noqa: BLE001
+                pass
+        now = time.monotonic()
+        with self._lock:
+            bucket = self._mem_subkey_cd.setdefault(cid, {})
+            bucket[credential_id] = now + ttl
+
+    def get_cooled_subkeys(self, channel_id: int) -> set[str]:
+        """Return currently quarantined `credential_id`s for a channel."""
+        cid = int(channel_id)
+        r = self._client()
+        if r is not None:
+            try:
+                key = self._pfx(f"subcd:ch:{cid}")
+                now_ts = time.time()
+                pipe = r.pipeline()
+                pipe.zremrangebyscore(key, "-inf", now_ts)
+                pipe.zrangebyscore(key, now_ts, "+inf")
+                _, members = pipe.execute()
+                return {str(m) for m in (members or [])}
+            except Exception:  # noqa: BLE001
+                pass
+        now = time.monotonic()
+        with self._lock:
+            bucket = self._mem_subkey_cd.get(cid)
+            if not bucket:
+                return set()
+            expired = [k for k, exp in bucket.items() if exp <= now]
+            for k in expired:
+                bucket.pop(k, None)
+            return set(bucket.keys())
 
 
 state_store = StateStore()

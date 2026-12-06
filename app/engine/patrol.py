@@ -10,6 +10,7 @@ Periodically inspects:
 from __future__ import annotations
 
 import asyncio
+from datetime import timedelta
 import logging
 import time
 from typing import Any
@@ -21,9 +22,11 @@ from sqlalchemy.orm import sessionmaker
 from app.alerts import send_ops_alert
 from app.config import settings
 from app.engine import accounting, adapters, credentials, model_discovery, reconcile, router as ch_router, subscription_accounts
+from app.engine.state_store import state_store
 from app.models import RelayChannel, utcnow
 
 logger = logging.getLogger(__name__)
+_PROACTIVE_REFRESH_WINDOW = timedelta(minutes=15)
 
 
 async def probe_single_channel(
@@ -45,7 +48,17 @@ async def probe_single_channel(
                 "status_code": 429, "latency_ms": 0, "detail": ch.last_error,
             }
         try:
-            cred = await credentials.resolve_channel_credential(db, ch)
+            # Proactive pre-refresh: renew OAuth/subscription tokens expiring within 15 minutes
+            # in the background so live user requests never pay refresh latency or 401 retries.
+            force_pre_refresh = bool(
+                ch.token_expires_at is not None
+                and ch.token_expires_at <= utcnow() + _PROACTIVE_REFRESH_WINDOW
+                and (
+                    managed is not None
+                    or (ch.auth_type or "").strip().lower() in {"oauth_token", "gcp_service_account"}
+                )
+            )
+            cred = await credentials.resolve_channel_credential(db, ch, force_refresh=force_pre_refresh)
         except credentials.CredentialRefreshUnavailable:
             detail = "credential_refresh_unavailable"
         except credentials.CredentialError:
@@ -85,6 +98,8 @@ async def probe_single_channel(
 
         latency_ms = int((time.monotonic() - t0) * 1000)
         ok = status_code is not None and 200 <= status_code < 300
+        if status_code is not None or detail.startswith("probe_network_error:"):
+            state_store.record_channel_telemetry(channel_id, ttft_ms=latency_ms if ok else None, ok=ok)
         discovery_res = {"discovered": 0, "added": [], "skipped_existing": 0, "missing_avatars": []}
         if ok:
             discovered_ids = model_discovery.extract_discovered_model_ids(ch.protocol, probe_payload)
@@ -141,6 +156,55 @@ async def probe_single_channel(
         }
 
 
+def evaluate_pool_health(db, *, notify: bool = True) -> list[dict[str, Any]]:
+    """Inspect healthy capacity ratio per `(group_slug, protocol)` and alert before pool exhaustion."""
+    now = utcnow()
+    today_str = now.strftime("%Y-%m-%d")
+    rows = (
+        db.query(RelayChannel)
+        .filter(RelayChannel.status != "DISABLED")
+        .all()
+    )
+    pools: dict[tuple[str, str], dict[str, int]] = {}
+    for ch in rows:
+        key = ((ch.group_slug or "default").strip().lower(), (ch.protocol or "openai").strip().lower())
+        stat = pools.setdefault(key, {"total": 0, "healthy": 0})
+        stat["total"] += 1
+        if (
+            ch.status == "ACTIVE"
+            and ch_router._channel_within_budget(ch, today_str)
+            and not credentials.subscription_limit_active(ch)
+        ):
+            stat["healthy"] += 1
+
+    alerts: list[dict[str, Any]] = []
+    for (grp, proto), stat in sorted(pools.items()):
+        total = stat["total"]
+        healthy = stat["healthy"]
+        ratio = (healthy / total) if total > 0 else 1.0
+        if healthy == 0 or (total >= 2 and ratio < 0.25):
+            entry = {
+                "group_slug": grp,
+                "protocol": proto,
+                "healthy": healthy,
+                "total": total,
+                "healthy_ratio": round(ratio, 4),
+            }
+            alerts.append(entry)
+            if notify:
+                sev = "error" if healthy == 0 else "warning"
+                title = "号池健康渠道已耗尽 (0 可用)" if healthy == 0 else "号池健康水位告急 (<25%)"
+                send_ops_alert(
+                    title,
+                    f"分组 [{grp}] 协议 `{proto}` 当前健康渠道仅剩 {healthy}/{total}（{ratio * 100:.0f}%），请尽快补充号池或排查熔断/封禁原因。",
+                    severity=sev,
+                    dedup_key=f"relay:pool_low:{grp}:{proto}:{healthy == 0}",
+                    cooldown_seconds=600,
+                    metadata=entry,
+                )
+    return alerts
+
+
 async def run_patrol_cycle_once(session_factory: sessionmaker, *, probe_channels: bool = True) -> dict[str, Any]:
     """Execute one complete health patrol + orphan lease sweep cycle."""
     now = utcnow()
@@ -148,7 +212,7 @@ async def run_patrol_cycle_once(session_factory: sessionmaker, *, probe_channels
         reaped = accounting.reap_expired_reservations(db, now=now)
         recovered_daily = ch_router.recover_elapsed_daily_caps(db, today_str=now.strftime("%Y-%m-%d"))
     if not probe_channels:
-        return {"checked_channels": 0, "reaped_orphan_leases": reaped, "recovered_daily_caps": recovered_daily, "results": []}
+        return {"checked_channels": 0, "reaped_orphan_leases": reaped, "recovered_daily_caps": recovered_daily, "results": [], "low_pools": []}
 
     # 2. Identify channels needing active patrol (pool/oauth channels + cooled-down CIRCUIT_OPEN channels)
     with session_factory() as db:
@@ -174,12 +238,15 @@ async def run_patrol_cycle_once(session_factory: sessionmaker, *, probe_channels
             return await probe_single_channel(session_factory, cid)
 
     results = list(await asyncio.gather(*(_probe_bounded(cid) for cid in targets)))
+    with session_factory() as db:
+        low_pools = evaluate_pool_health(db, notify=True)
 
     return {
         "checked_channels": len(results),
         "reaped_orphan_leases": reaped,
         "recovered_daily_caps": recovered_daily,
         "results": results,
+        "low_pools": low_pools,
     }
 
 

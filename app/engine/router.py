@@ -426,6 +426,7 @@ def _pick_from_candidates(
             half_open_candidates.append(ch)
     wm_batch = state_store.get_channel_watermarks_batch(list(active_by_id.keys()))
     watermarks = {cid: wm_batch.get(cid, (1.0, {}))[0] for cid in active_by_id}
+    health_scores = state_store.get_channel_health_scores_batch(list(active_by_id.keys()))
     inflights = state_store.count_slots_batch([f"ch:{cid}" for cid in active_by_id])
 
     # 1. Sticky affinity hit on ACTIVE channel (sliding TTL refresh on hit, with critical watermark spillover).
@@ -470,6 +471,7 @@ def _pick_from_candidates(
             weights = [
                 max(1, int(c.weight or 1))
                 * watermarks[c.id]
+                * health_scores.get(c.id, 1.0)
                 * max(0.15, 1.0 - 0.75 * min(1.0, inflights.get(f"ch:{c.id}", 0) / max(1, int(c.max_concurrency or 10))))
                 for c in eligible
             ]
@@ -686,9 +688,16 @@ def select_channel(
     return res[0] if res else None
 
 
-def record_channel_success(db: Session, channel_id: int, *, was_probe: bool = False) -> None:
+def record_channel_success(
+    db: Session,
+    channel_id: int,
+    *,
+    was_probe: bool = False,
+    ttft_ms: float | None = None,
+) -> None:
     if was_probe:
         state_store.release_probe(channel_id)
+    state_store.record_channel_telemetry(channel_id, ttft_ms=ttft_ms, ok=True)
     channel = db.get(RelayChannel, channel_id)
     if channel is None or (
         channel.status == "ACTIVE" and channel.consecutive_failures == 0 and channel.cooldown_until is None
@@ -745,20 +754,25 @@ def record_channel_failure(
     retry_after_seconds: int | None = None,
     was_probe: bool = False,
 ) -> bool:
-    """Increment failure counter; open circuit breaker after threshold (or immediately if half-open probe fails)."""
+    """Increment failure counter; open circuit breaker with capped exponential backoff + jitter."""
     if was_probe:
         state_store.release_probe(channel_id)
+    state_store.record_channel_telemetry(channel_id, ok=False)
     threshold = max(1, int(settings.circuit_failure_threshold or 3))
     default_cd = max(10, int(settings.circuit_cooldown_seconds or 60))
+    cur_ch = db.get(RelayChannel, channel_id)
+    cur_failures = int(cur_ch.consecutive_failures or 0) if cur_ch is not None else 0
     next_failure_count = RelayChannel.consecutive_failures + 1
     force_open = bool(was_probe or retry_after_seconds)
     should_open = true() if force_open else next_failure_count >= threshold
-    # Add +/-15% jitter (and +0~15% on explicit Retry-After) to prevent synchronized probe storms across large pools
+    # Capped exponential backoff (1x -> 2x -> 4x -> 8x, max 600s) + +/-15% jitter
     if retry_after_seconds:
         base_cd = float(retry_after_seconds) * random.uniform(1.0, 1.15)
     else:
+        over = max(0, (cur_failures + 1) - threshold)
+        backoff_mult = min(8.0, float(2 ** min(over, 3)))
         probe_mult = 2.0 if was_probe else 1.0
-        base_cd = float(default_cd) * probe_mult * random.uniform(0.85, 1.15)
+        base_cd = float(default_cd) * backoff_mult * probe_mult * random.uniform(0.85, 1.15)
     cooldown = min(600, max(10, int(round(base_cd))))
     last_error = (reason or "")[:250]
     row = db.execute(update(RelayChannel).where(

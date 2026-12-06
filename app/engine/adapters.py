@@ -13,6 +13,7 @@ Design invariants:
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import re
@@ -399,6 +400,17 @@ def build_upstream_timeout(*, connect_override: float | None = None) -> httpx.Ti
     return httpx.Timeout(connect=max(0.05, connect_t), read=read_t, write=write_t, pool=pool_t)
 
 
+def _schedule_client_close(client: httpx.AsyncClient | None) -> None:
+    """Close evicted AsyncClient asynchronously without leaking sockets/FDs."""
+    if client is None or client.is_closed:
+        return
+    try:
+        loop = asyncio.get_running_loop()
+        loop.create_task(client.aclose())
+    except RuntimeError:
+        pass
+
+
 def get_upstream_client(
     channel_id: int, proxy_url: str | None, *, trust_env: bool = True,
 ) -> httpx.AsyncClient:
@@ -411,7 +423,8 @@ def get_upstream_client(
         return client
     if len(_CLIENTS) >= _MAX_CACHED_CLIENTS:
         oldest_key = next(iter(_CLIENTS))
-        _CLIENTS.pop(oldest_key, None)
+        evicted = _CLIENTS.pop(oldest_key, None)
+        _schedule_client_close(evicted)
     client = httpx.AsyncClient(
         proxy=proxy_url or None,
         cookies=CookieJar(policy=DefaultCookiePolicy(allowed_domains=())),
@@ -428,7 +441,7 @@ def evict_upstream_client(channel_id: int) -> None:
     """Drop cached HTTP clients for a channel after proxy/URL rotation or deletion."""
     stale_keys = [k for k in _CLIENTS if k[0] == channel_id]
     for k in stale_keys:
-        _CLIENTS.pop(k, None)
+        _schedule_client_close(_CLIENTS.pop(k, None))
 
 
 async def close_all_clients() -> None:
