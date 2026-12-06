@@ -1549,7 +1549,15 @@
         <div class="pg-2col">
           <div style="background:var(--panel-2);border-radius:20px;padding:18px">
             <label class="label-mono" id="pg-l-key" style="display:block;margin-bottom:6px">API KEY (SK-MOLIPLY-...)</label>
-            <input class="field" id="pg-key" type="password" placeholder="粘贴您的 sk-moliply-... 密钥" style="background:var(--panel);margin-bottom:12px" oninput="sessionStorage.setItem('moli_pg_key', this.value.trim())" />
+            <div style="position:relative;margin-bottom:6px">
+              <input class="field" id="pg-key" type="text" name="moliply_pg_api_key" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" placeholder="粘贴您的 sk-moliply-... 密钥" style="background:var(--panel);padding-right:76px;font-family:var(--mono);font-size:12.5px;-webkit-text-security:disc" oninput="onPgKeyInput(this.value)" />
+              <div style="position:absolute;right:8px;top:50%;transform:translateY(-50%);display:flex;gap:4px">
+                <button type="button" id="pg-key-toggle" onclick="togglePgKeyMask()" style="font-size:11px;color:var(--ink-3);padding:3px 6px;border-radius:6px;background:var(--panel-2)">显示</button>
+                <button type="button" onclick="clearPgKey()" title="清空" style="font-size:11px;color:var(--ink-3);padding:3px 6px;border-radius:6px;background:var(--panel-2)">×</button>
+              </div>
+            </div>
+            <div id="pg-key-hint" class="hidden" style="font-size:11.5px;color:var(--warn-amber);margin-bottom:10px;line-height:1.4"></div>
+            <div style="height:6px"></div>
             <label class="label-mono" id="pg-l-mod" style="display:block;margin-bottom:6px">选择模型</label>
             <select class="field" id="pg-model" style="background:var(--panel);margin-bottom:12px" onchange="updatePgAvatar()"></select>
             <label class="label-mono" style="display:block;margin-bottom:6px">SYSTEM PROMPT (选填)</label>
@@ -2847,6 +2855,7 @@
         STATE.userKeys = kd.keys || [];
         STATE.userLogs = kd.recent_logs || [];
         if (kd.api_base) STATE.apiBase = kd.api_base;
+        syncPlaygroundKeyWithActiveKeys();
 
         document.getElementById('ws-keys-count').textContent = String(act.active_keys_count || 0);
         document.getElementById('ws-byok-count').textContent = String(act.byok_keys_count || 0);
@@ -4310,6 +4319,60 @@
       }
     }
 
+    function onPgKeyInput(val) {
+      const v = String(val || '').trim();
+      const hint = document.getElementById('pg-key-hint');
+      if (v) sessionStorage.setItem('moli_pg_key', v);
+      else sessionStorage.removeItem('moli_pg_key');
+      if (hint) {
+        if (v && !v.startsWith('sk-moliply-')) {
+          hint.textContent = STATE.lang === 'zh' ? '⚠ 密钥应以 sk-moliply- 开头，请确认未误填登录密码' : '⚠ Key must start with sk-moliply-';
+          hint.classList.remove('hidden');
+        } else {
+          hint.classList.add('hidden');
+        }
+      }
+    }
+
+    function togglePgKeyMask() {
+      const inp = document.getElementById('pg-key');
+      const btn = document.getElementById('pg-key-toggle');
+      if (!inp || !btn) return;
+      const masked = inp.style.webkitTextSecurity !== 'none';
+      inp.style.webkitTextSecurity = masked ? 'none' : 'disc';
+      btn.textContent = masked ? (STATE.lang === 'zh' ? '隐藏' : 'Hide') : (STATE.lang === 'zh' ? '显示' : 'Show');
+    }
+
+    function clearPgKey() {
+      const inp = document.getElementById('pg-key');
+      const hint = document.getElementById('pg-key-hint');
+      if (inp) { inp.value = ''; inp.focus(); }
+      sessionStorage.removeItem('moli_pg_key');
+      if (hint) hint.classList.add('hidden');
+    }
+
+    function syncPlaygroundKeyWithActiveKeys() {
+      const inp = document.getElementById('pg-key');
+      const hint = document.getElementById('pg-key-hint');
+      const cur = ((inp && inp.value) || sessionStorage.getItem('moli_pg_key') || '').trim();
+      if (!cur) return;
+      const badFormat = !cur.startsWith('sk-moliply-');
+      const activeKeys = (STATE.userKeys || []).filter(k => k.status === 'ACTIVE');
+      const staleKey = activeKeys.length > 0 && !activeKeys.some(k => cur.startsWith(k.key_prefix));
+      if (badFormat || staleKey) {
+        sessionStorage.removeItem('moli_pg_key');
+        if (inp) inp.value = '';
+        if (hint) {
+          hint.textContent = STATE.lang === 'zh'
+            ? '检测到旧密钥已更换或失效，已自动清空，请粘贴最新 sk-moliply-... 密钥'
+            : 'Cleared rotated/invalid cached key. Please paste your latest sk-moliply-... key.';
+          hint.classList.remove('hidden');
+        }
+      } else if (hint) {
+        hint.classList.add('hidden');
+      }
+    }
+
     async function sendPgMessage() {
       const zh = STATE.lang === 'zh';
       const key = document.getElementById('pg-key').value.trim();
@@ -4320,8 +4383,8 @@
       const inp = document.getElementById('pg-input');
       const text = inp.value.trim();
       if (!text) return;
-      if (!key) {
-        showToast(zh ? '请先在左侧填入您的 sk-moliply-... 密钥（可在「密钥管理」创建或重置）' : 'Paste your sk-moliply-... API key on the left first');
+      if (!key || !key.startsWith('sk-moliply-')) {
+        showToast(zh ? '请先在左侧粘贴有效的 sk-moliply-... 密钥（可在「密钥管理」创建或重置）' : 'Paste a valid sk-moliply-... API key on the left first');
         document.getElementById('pg-key').focus();
         return;
       }
@@ -4392,6 +4455,14 @@
         if (!res.ok || !ct.includes('event-stream')) {
           const errData = await res.json().catch(async () => ({ raw: await res.text() }));
           const errMsg = (errData.error && errData.error.message) || errData.detail || JSON.stringify(errData);
+          if (res.status === 401) {
+            sessionStorage.removeItem('moli_pg_key');
+            const hint = document.getElementById('pg-key-hint');
+            if (hint) {
+              hint.textContent = zh ? '该密钥已失效或已被重置，请点击右侧 × 清空并粘贴最新 sk-moliply-... 密钥' : 'Key invalid or rotated. Clear and paste your latest sk-moliply-... key.';
+              hint.classList.remove('hidden');
+            }
+          }
           bubEl.textContent = (res.ok ? '' : `[HTTP ${res.status}] `) + errMsg;
           STATE.pgHistory.pop();
           return;
@@ -4421,7 +4492,7 @@
                 piece = parts.map(p => p.text || '').join('');
               } else {
                 const delta = (((ev.choices || [])[0] || {}).delta) || {};
-                piece = delta.content || '';
+                piece = delta.content || delta.reasoning_content || '';
               }
               if (piece) {
                 if (!ttft) ttft = Math.round(performance.now() - t0);
