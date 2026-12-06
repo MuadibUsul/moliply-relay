@@ -111,10 +111,14 @@ def _load_prices(db: Session | None) -> list[PriceSpec]:
 
     merged: dict[str, PriceSpec] = {p.model_pattern.lower(): p for p in DEFAULT_PRICES}
     if db is not None:
-        rows = db.query(RelayModelPrice).filter(RelayModelPrice.active.is_(True)).all()
+        rows = db.query(RelayModelPrice).all()
         for row in rows:
-            merged[row.model_pattern.lower()] = PriceSpec(
-                model_pattern=row.model_pattern.lower(),
+            pat = row.model_pattern.lower()
+            if not row.active:
+                merged.pop(pat, None)
+                continue
+            merged[pat] = PriceSpec(
+                model_pattern=pat,
                 protocol=row.protocol,
                 input_per_1m=Decimal(row.input_per_1m),
                 output_per_1m=Decimal(row.output_per_1m),

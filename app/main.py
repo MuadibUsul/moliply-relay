@@ -17,7 +17,7 @@ from urllib.parse import urlencode
 import uuid
 
 import httpx
-from fastapi import Depends, FastAPI, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -30,7 +30,7 @@ from app.billing_routes import billing_router
 from app.config import settings
 from app.crypto import decrypt_text
 from app.database import SessionLocal, get_db, init_db
-from app.engine import accounting, adapters, credentials, patrol, pricing, readiness, risk, router as ch_router, session_fp, status_api, subscription_accounts
+from app.engine import accounting, adapters, credentials, model_discovery, patrol, pricing, readiness, risk, router as ch_router, session_fp, status_api, subscription_accounts
 from app.engine.state_store import state_store
 from app.engine.streams import RelayStreamingResponse, StreamMonitor, UpstreamStreamPump
 from app.models import RelayApiKey, RelayChannel, RelayUsageLog, RelayUserByokKey, utcnow
@@ -1199,8 +1199,8 @@ def _serialize_public_models(db: Session) -> list[dict[str, Any]]:
         {
             "model": s.model_pattern,
             "protocol": s.protocol,
-            "provider": _MODEL_META.get(s.model_pattern, {}).get("provider", s.protocol.title()),
-            "avatar": _MODEL_META.get(s.model_pattern, {}).get("avatar", _avatar_for_protocol(s.protocol, s.model_pattern)),
+            "provider": _MODEL_META.get(s.model_pattern, {}).get("provider") or model_discovery.infer_provider_slug(s.model_pattern, s.protocol)[1],
+            "avatar": _MODEL_META.get(s.model_pattern, {}).get("avatar") or _avatar_for_protocol(s.protocol, s.model_pattern),
             "context_length": _MODEL_META.get(s.model_pattern, {}).get("context", 256000),
             "featured": bool(_MODEL_META.get(s.model_pattern, {}).get("featured", False)),
             "rank": int(_MODEL_META.get(s.model_pattern, {}).get("rank", 99)),
@@ -1445,22 +1445,29 @@ def metrics(db: Session = Depends(get_db)) -> PlainTextResponse:
 
 
 def _avatar_for_protocol(protocol: str, model_id: str) -> str:
-    m = model_id.lower()
-    if "deepseek" in m:
-        return "/static/characters/deepseek.webp"
-    if "grok" in m:
-        return "/static/characters/grok.webp"
-    if "qwen" in m:
-        return "/static/characters/qwen.webp"
-    if "kimi" in m or "moonshot" in m:
-        return "/static/characters/kimi.webp"
-    if "glm" in m:
-        return "/static/characters/glm.webp"
-    if protocol == "gemini" or "gemini" in m:
-        return "/static/characters/gemini.webp"
-    if protocol == "openai" or "gpt" in m or m.startswith(("o1", "o3", "o4")):
-        return "/static/characters/gpt.webp"
-    return "/static/characters/claude.webp"
+    _, _, avatar_url, _ = model_discovery.resolve_model_avatar(model_id, protocol)
+    return avatar_url
+
+
+@app.get("/media/avatars/{filename}")
+def serve_custom_avatar(filename: str) -> Response:
+    if "/" in filename or "\\" in filename or ".." in filename:
+        raise HTTPException(status_code=404, detail="Not found")
+    path = model_discovery.custom_avatars_dir() / filename
+    if not path.is_file() or path.suffix.lower() not in {".webp", ".png", ".jpg", ".jpeg", ".svg"}:
+        raise HTTPException(status_code=404, detail="Not found")
+    media_map = {
+        ".webp": "image/webp",
+        ".png": "image/png",
+        ".jpg": "image/jpeg",
+        ".jpeg": "image/jpeg",
+        ".svg": "image/svg+xml",
+    }
+    return Response(
+        content=path.read_bytes(),
+        media_type=media_map.get(path.suffix.lower(), "application/octet-stream"),
+        headers={"Cache-Control": "public, max-age=86400"},
+    )
 
 
 @app.get("/v1/pricing")

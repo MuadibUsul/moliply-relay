@@ -20,7 +20,7 @@ from sqlalchemy.orm import sessionmaker
 
 from app.alerts import send_ops_alert
 from app.config import settings
-from app.engine import accounting, adapters, credentials, reconcile, router as ch_router, subscription_accounts
+from app.engine import accounting, adapters, credentials, model_discovery, reconcile, router as ch_router, subscription_accounts
 from app.models import RelayChannel, utcnow
 
 logger = logging.getLogger(__name__)
@@ -37,6 +37,7 @@ async def probe_single_channel(
 
         t0 = time.monotonic()
         status_code, detail, headers = None, "", None
+        probe_payload: Any = None
         managed = subscription_accounts.provider_for_auth(ch.auth_type)
         if managed is not None and credentials.subscription_limit_active(ch):
             return {
@@ -74,11 +75,28 @@ async def probe_single_channel(
                     else:
                         resp = await client.get(base + probe_path, headers=outbound)
                 status_code, headers = resp.status_code, resp.headers
+                if 200 <= status_code < 300:
+                    try:
+                        probe_payload = resp.json()
+                    except ValueError:
+                        probe_payload = None
             except (httpx.HTTPError, httpx.InvalidURL, ValueError, ImportError) as exc:
                 detail = f"probe_network_error:{type(exc).__name__}"
 
         latency_ms = int((time.monotonic() - t0) * 1000)
         ok = status_code is not None and 200 <= status_code < 300
+        discovery_res = {"discovered": 0, "added": [], "skipped_existing": 0, "missing_avatars": []}
+        if ok:
+            discovered_ids = model_discovery.extract_discovered_model_ids(ch.protocol, probe_payload)
+            if not discovered_ids and ch.models_json:
+                discovered_ids = [str(m).strip() for m in ch.models_json if str(m).strip() and "*" not in str(m)]
+            if discovered_ids:
+                try:
+                    discovery_res = model_discovery.sync_discovered_models_to_plaza(
+                        db, channel=ch, model_ids=discovered_ids,
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("Model plaza sync failed for channel %s: %s", channel_id, exc)
         if update_status:
             db.execute(update(RelayChannel).where(RelayChannel.id == channel_id).values(last_checked_at=utcnow()))
             db.commit()
@@ -117,6 +135,9 @@ async def probe_single_channel(
         return {
             "channel_id": channel_id, "name": ch.name, "ok": ok, "status": ch.status,
             "status_code": status_code, "latency_ms": latency_ms, "detail": detail,
+            "discovered_models": discovery_res["discovered"],
+            "added_to_plaza": discovery_res["added"],
+            "missing_avatars": discovery_res["missing_avatars"],
         }
 
 

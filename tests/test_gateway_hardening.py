@@ -497,3 +497,90 @@ def test_anthropic_messages_bridges_to_openai_channel_sync_stream_and_count_toke
             assert len(logs) == 2
             assert logs[0].cache_read_tokens == 800 and logs[0].saved_amount_usd > 0
             assert logs[1].cache_read_tokens == 400 and logs[1].output_tokens == 20 and logs[1].error_code == ""
+
+
+def test_model_discovery_stages_pending_models_alerts_missing_avatar_and_publishes(monkeypatch, tmp_path):
+    from app.engine import patrol, pricing
+
+    monkeypatch.setenv("CUSTOM_AVATARS_DIR", str(tmp_path / "avatars"))
+    pricing.invalidate_price_cache()
+
+    with TestClient(app) as client:
+        from app.crypto import create_jwt
+        admin_tok, _ = create_jwt(settings.admin_username, role="admin")
+        admin_hdr = {"Authorization": f"Bearer {admin_tok}"}
+
+        with SessionLocal() as db:
+            from app.models import RelayModelPrice
+            db.query(RelayModelPrice).delete()
+            ch = RelayChannel(
+                name="yeta-discovery-test", protocol="openai", group_slug="default",
+                base_url="https://platform.yeta.invalid/v1", api_key_enc=encrypt_text("sk-yeta"),
+                models_json=["*"], health_check_enabled=True,
+            )
+            db.add(ch)
+            db.commit()
+            ch_id = ch.id
+
+        alerts_sent = []
+        monkeypatch.setattr("app.engine.model_discovery.send_ops_alert", lambda title, msg, **kw: alerts_sent.append((title, msg, kw)))
+
+        async def mock_probe_get(self, url, **kwargs):
+            return httpx.Response(200, json={
+                "object": "list",
+                "data": [
+                    {"id": "deepseek-chat"},
+                    {"id": "yeta-coder-1"},
+                    {"id": "yeta-coder-1"},
+                ],
+            })
+
+        monkeypatch.setattr(httpx.AsyncClient, "get", mock_probe_get)
+        probe_res = asyncio.run(patrol.probe_single_channel(SessionLocal, ch_id, update_status=False))
+        assert probe_res["ok"] is True
+        assert probe_res["added_to_plaza"] == ["yeta-coder-1"]
+        assert len(alerts_sent) == 1 and "缺少头像" in alerts_sent[0][0]
+
+        # 1. NOT auto-published to public /v1/pricing!
+        pub_models = {m["model"] for m in client.get("/v1/pricing").json()["models"]}
+        assert "yeta-coder-1" not in pub_models
+
+        # 2. Appears in /admin model management as pending (active=False) & avatar_missing=True
+        adm = client.get("/api/v1/admin/relay/model-prices", headers=admin_hdr).json()
+        yeta_row = next(m for m in adm["models"] if m["model_pattern"] == "yeta-coder-1")
+        assert yeta_row["active"] is False
+        assert yeta_row["avatar_missing"] is True
+        assert yeta_row["provider_slug"] == "yeta"
+        assert any(x["provider_slug"] == "yeta" for x in adm["missing_avatars"])
+
+        # 3. Upload custom avatar for `yeta`
+        up = client.post(
+            "/api/v1/admin/relay/plaza/upload-avatar",
+            headers=admin_hdr,
+            data={"provider_slug": "yeta"},
+            files={"file": ("yeta.png", b"\x89PNG\r\n\x1a\nfake", "image/png")},
+        )
+        assert up.status_code == 200
+        assert up.json()["avatar_url"] == "/media/avatars/yeta.png"
+        assert not any(x["provider_slug"] == "yeta" for x in up.json()["missing_avatars"])
+        assert client.get("/media/avatars/yeta.png").status_code == 200
+
+        # 4. Admin selectively publishes `yeta-coder-1` -> now visible in public /v1/pricing with custom avatar!
+        pub_toggle = client.patch(
+            "/api/v1/admin/relay/model-prices/yeta-coder-1/active",
+            headers=admin_hdr,
+            json={"active": True},
+        )
+        assert pub_toggle.status_code == 200 and pub_toggle.json()["active"] is True
+        pub_after = {m["model"]: m for m in client.get("/v1/pricing").json()["models"]}
+        assert "yeta-coder-1" in pub_after
+        assert pub_after["yeta-coder-1"]["avatar"] == "/media/avatars/yeta.png"
+
+        # 5. Admin unpublishes `yeta-coder-1` -> removed from public /v1/pricing again!
+        unpub = client.patch(
+            "/api/v1/admin/relay/model-prices/yeta-coder-1/active",
+            headers=admin_hdr,
+            json={"active": False},
+        )
+        assert unpub.status_code == 200 and unpub.json()["active"] is False
+        assert "yeta-coder-1" not in {m["model"] for m in client.get("/v1/pricing").json()["models"]}

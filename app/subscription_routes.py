@@ -34,7 +34,7 @@ from app.auth_routes import require_admin
 from app.config import settings
 from app.crypto import decrypt_text, encrypt_text
 from app.database import get_db
-from app.engine import credentials, subscription_accounts
+from app.engine import credentials, model_discovery, subscription_accounts
 from app.models import RelayChannel, RelayGroup, RelaySetting, utcnow
 
 
@@ -391,6 +391,10 @@ def _save_channel(
     ).returning(RelayChannel.id)
     channel_id = db.execute(stmt).scalar_one_or_none()
     db.commit()
+    if channel_id is not None and models:
+        saved_ch = db.get(RelayChannel, channel_id)
+        if saved_ch is not None:
+            model_discovery.sync_discovered_models_to_plaza(db, channel=saved_ch, model_ids=models)
     return channel_id
 
 
@@ -707,6 +711,10 @@ def _save_manual_channel(db: Session, provider: subscription_accounts.Subscripti
     ).returning(RelayChannel.id)
     channel_id = db.execute(stmt).scalar_one_or_none()
     db.commit()
+    if channel_id is not None and models:
+        saved_ch = db.get(RelayChannel, channel_id)
+        if saved_ch is not None:
+            model_discovery.sync_discovered_models_to_plaza(db, channel=saved_ch, model_ids=models)
     return channel_id
 
 

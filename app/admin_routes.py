@@ -16,7 +16,7 @@ from uuid import UUID
 
 import httpx
 from cryptography.exceptions import InvalidTag
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, Header, HTTPException, Query, Request, Response, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
@@ -34,7 +34,7 @@ from app.crypto import create_jwt, decrypt_text, encrypt_text, hash_password
 from app.database import SessionLocal, get_db
 from app import email_service
 from app.engine import (
-    accounting, adapters, credentials, operator_analytics, patrol, pricing, reconcile, risk, router as ch_router,
+    accounting, adapters, credentials, model_discovery, operator_analytics, patrol, pricing, reconcile, risk, router as ch_router,
     subscription_accounts,
 )
 from app.engine.state_store import state_store
@@ -553,7 +553,7 @@ def list_channels(
 
 
 @admin_router.post("/channels", status_code=201)
-def create_channel(body: ChannelCreate, db: Session = Depends(get_db)) -> dict[str, Any]:
+def create_channel(body: ChannelCreate, background_tasks: BackgroundTasks, db: Session = Depends(get_db)) -> dict[str, Any]:
     if db.query(RelayChannel).filter(RelayChannel.name == body.name.strip()).first():
         raise HTTPException(status_code=409, detail="渠道名称已存在")
     name = body.name.strip()
@@ -591,13 +591,22 @@ def create_channel(body: ChannelCreate, db: Session = Depends(get_db)) -> dict[s
     db.add(ch)
     _commit_channel_changes(db)
     db.refresh(ch)
+    explicit_models = [str(m).strip() for m in (ch.models_json or []) if str(m).strip() and "*" not in str(m)]
+    if explicit_models:
+        model_discovery.sync_discovered_models_to_plaza(db, channel=ch, model_ids=explicit_models)
+    if settings.app_env.strip().lower() != "test":
+        background_tasks.add_task(patrol.probe_single_channel, SessionLocal, ch.id, update_status=False)
     return {"channel": _ser_ch(ch)}
 
 
 @admin_router.post("/channels/batch", status_code=201)
-def create_channels_batch(body: ChannelBatchCreate, db: Session = Depends(get_db)) -> dict[str, Any]:
+def create_channels_batch(body: ChannelBatchCreate, background_tasks: BackgroundTasks, db: Session = Depends(get_db)) -> dict[str, Any]:
     """Batch-import a pool of commercial API keys or cloud service accounts with round-robin proxy binding."""
-    return _create_channels_batch(body, db)
+    res = _create_channels_batch(body, db)
+    created = res.get("channels") or []
+    if created and settings.app_env.strip().lower() != "test":
+        background_tasks.add_task(patrol.probe_single_channel, SessionLocal, int(created[0]["id"]), update_status=False)
+    return res
 
 
 def _create_channels_batch(
@@ -1186,6 +1195,54 @@ def _validate_channel_paths(protocol: str, value: Any) -> list[str]:
     return list(dict.fromkeys(value))
 
 
+@admin_router.get("/plaza/missing-avatars")
+def admin_list_missing_avatars(db: Session = Depends(get_db)) -> dict[str, Any]:
+    """List newly discovered Model Plaza providers that do not yet have a custom or built-in avatar."""
+    return {"missing_avatars": model_discovery.list_missing_plaza_avatars(db)}
+
+
+@admin_router.post("/plaza/upload-avatar")
+async def admin_upload_plaza_avatar(
+    provider_slug: str = Form(...),
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Upload a persistent avatar image (`.webp/.png/.jpg/.svg`, <= 2MB) for a plaza provider."""
+    slug = model_discovery.sanitize_provider_slug(provider_slug)
+    if not slug:
+        raise HTTPException(status_code=422, detail="无效的厂商标识 (provider_slug)")
+    orig_name = (file.filename or "").strip().lower()
+    ext = ""
+    for cand in (".webp", ".png", ".jpg", ".jpeg", ".svg"):
+        if orig_name.endswith(cand):
+            ext = cand
+            break
+    if not ext:
+        ct = (file.content_type or "").lower()
+        ct_map = {"image/webp": ".webp", "image/png": ".png", "image/jpeg": ".jpg", "image/svg+xml": ".svg"}
+        ext = ct_map.get(ct, "")
+    if not ext:
+        raise HTTPException(status_code=422, detail="仅支持 .webp / .png / .jpg / .svg 格式图片")
+    raw = await file.read()
+    if not raw or len(raw) > 2 * 1024 * 1024:
+        raise HTTPException(status_code=422, detail="图片大小须在 1B ~ 2MB 之间")
+
+    out_dir = model_discovery.custom_avatars_dir()
+    for old_ext in (".webp", ".png", ".jpg", ".jpeg", ".svg"):
+        old_file = out_dir / f"{slug}{old_ext}"
+        if old_file.is_file():
+            old_file.unlink(missing_ok=True)
+    target = out_dir / f"{slug}{ext}"
+    target.write_bytes(raw)
+    pricing.invalidate_price_cache()
+    return {
+        "ok": True,
+        "provider_slug": slug,
+        "avatar_url": f"/media/avatars/{target.name}",
+        "missing_avatars": model_discovery.list_missing_plaza_avatars(db),
+    }
+
+
 @admin_router.post("/channels/{channel_id}/test")
 async def test_channel(channel_id: int) -> dict[str, Any]:
     result = await patrol.probe_single_channel(SessionLocal, channel_id, update_status=False)
@@ -1374,23 +1431,89 @@ def assign_user_group(email: str, payload: dict[str, Any], db: Session = Depends
 
 @admin_router.get("/model-prices")
 def list_model_prices(db: Session = Depends(get_db)) -> dict[str, Any]:
+    builtin_map = {p.model_pattern.lower(): p for p in pricing.DEFAULT_PRICES}
     db_rows = {r.model_pattern.lower(): r for r in db.query(RelayModelPrice).all()}
-    specs = pricing._load_prices(db)
+
+    merged_keys = sorted(set(builtin_map.keys()) | set(db_rows.keys()))
+    items: list[dict[str, Any]] = []
+    for pat in merged_keys:
+        row = db_rows.get(pat)
+        spec = builtin_map.get(pat)
+        if row is not None:
+            proto = row.protocol
+            in_1m = float(row.input_per_1m)
+            out_1m = float(row.output_per_1m)
+            cw_1m = float(row.cache_write_per_1m)
+            cr_1m = float(row.cache_read_per_1m)
+            mult = float(row.retail_multiplier)
+            is_active = bool(row.active)
+        else:
+            assert spec is not None
+            proto = spec.protocol
+            in_1m = float(spec.input_per_1m)
+            out_1m = float(spec.output_per_1m)
+            cw_1m = float(spec.cache_write_per_1m)
+            cr_1m = float(spec.cache_read_per_1m)
+            mult = float(spec.retail_multiplier)
+            is_active = True
+
+        slug, prov_name, avatar_url, avatar_missing = model_discovery.resolve_model_avatar(pat, proto)
+        items.append({
+            "model_pattern": pat,
+            "protocol": proto,
+            "input_per_1m": in_1m,
+            "output_per_1m": out_1m,
+            "cache_write_per_1m": cw_1m,
+            "cache_read_per_1m": cr_1m,
+            "retail_multiplier": mult,
+            "active": is_active,
+            "is_builtin": pat in builtin_map,
+            "is_override": row is not None,
+            "provider_slug": slug,
+            "provider_name": prov_name,
+            "avatar_url": avatar_url,
+            "avatar_missing": avatar_missing,
+        })
+
+    # Show pending (inactive) discovered models first so admins spot them immediately.
+    items.sort(key=lambda x: (1 if x["active"] else 0, x["model_pattern"]))
     return {
-        "models": [
-            {
-                "model_pattern": s.model_pattern,
-                "protocol": s.protocol,
-                "input_per_1m": float(s.input_per_1m),
-                "output_per_1m": float(s.output_per_1m),
-                "cache_write_per_1m": float(s.cache_write_per_1m),
-                "cache_read_per_1m": float(s.cache_read_per_1m),
-                "retail_multiplier": float(s.retail_multiplier),
-                "is_override": s.model_pattern.lower() in db_rows,
-            }
-            for s in sorted(specs, key=lambda x: x.model_pattern)
-        ]
+        "models": items,
+        "pending_count": sum(1 for x in items if not x["active"]),
+        "missing_avatars": model_discovery.list_missing_plaza_avatars(db),
     }
+
+
+class ModelPublishToggle(BaseModel):
+    active: bool
+
+
+@admin_router.patch("/model-prices/{model_pattern:path}/active")
+def toggle_model_price_active(
+    model_pattern: str, body: ModelPublishToggle, db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    pat = model_pattern.strip().lower()
+    row = db.get(RelayModelPrice, pat)
+    if row is None:
+        builtin = next((p for p in pricing.DEFAULT_PRICES if p.model_pattern.lower() == pat), None)
+        if builtin is None:
+            raise HTTPException(status_code=404, detail="未找到该模型")
+        row = RelayModelPrice(
+            model_pattern=pat,
+            protocol=builtin.protocol,
+            input_per_1m=builtin.input_per_1m,
+            output_per_1m=builtin.output_per_1m,
+            cache_write_per_1m=builtin.cache_write_per_1m,
+            cache_read_per_1m=builtin.cache_read_per_1m,
+            retail_multiplier=builtin.retail_multiplier,
+            active=body.active,
+        )
+    else:
+        row.active = body.active
+    db.add(row)
+    db.commit()
+    pricing.invalidate_price_cache()
+    return {"model_pattern": row.model_pattern, "active": row.active}
 
 
 @admin_router.post("/model-prices")

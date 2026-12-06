@@ -866,12 +866,13 @@
       </div>
     </section>
 
-    <!-- TAB 6: MODEL PRICING -->
+    <!-- TAB 6: MODEL MANAGEMENT & PRICING -->
     <section id="pane-prices" class="hidden">
+      <div id="plaza-missing-avatars-banner" class="card hidden" style="margin-bottom:14px;border-color:rgba(245,158,11,0.45);background:rgba(245,158,11,0.08)"></div>
       <div class="grid-2">
         <form class="card" onsubmit="saveModelPrice(event)">
-          <h2 style="font-size:15px;margin-bottom:4px">新增或覆盖模型定价 ($ / 1M Tokens)</h2>
-          <p style="font-size:12px;color:var(--ink-3);margin-bottom:10px">点击右侧任意模型可快速载入修改，保存后 1 秒内全网生效</p>
+          <h2 style="font-size:15px;margin-bottom:4px">新增或编辑模型定价 ($ / 1M Tokens)</h2>
+          <p style="font-size:12px;color:var(--ink-3);margin-bottom:10px">渠道探活发现的新模型会自动进入右侧“待上架”列表，不会直接上架前台广场；可改价、补传头像后按需点击“上架”</p>
           <label class="lbl">模型标识 (Model ID)</label>
           <input class="field" id="mp-model" placeholder="如 claude-sonnet-5-5" required />
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
@@ -893,17 +894,26 @@
             <div><label class="lbl">5m 缓存写入 ($/1M)</label><input class="field" id="mp-cw" type="number" step="0.01" value="3.75" required /></div>
             <div><label class="lbl">缓存命中读取 ($/1M)</label><input class="field" id="mp-cr" type="number" step="0.001" value="0.30" required /></div>
           </div>
-          <button class="btn btn-primary" type="submit" style="width:100%;margin-top:14px">保存模型费率</button>
+          <button class="btn btn-primary" type="submit" style="width:100%;margin-top:14px">保存并上架到广场</button>
         </form>
 
         <div class="card" style="overflow-x:auto">
-          <h2 style="font-size:15px;margin-bottom:12px">全站生效模型费率表</h2>
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px">
+            <h2 style="font-size:15px">模型管理与广场上架控制</h2>
+            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+              <button type="button" class="btn" id="mp-flt-all" onclick="setPriceFilter('all')">全部</button>
+              <button type="button" class="btn" id="mp-flt-pending" onclick="setPriceFilter('pending')">待上架 (0)</button>
+              <button type="button" class="btn" id="mp-flt-active" onclick="setPriceFilter('active')">已上架</button>
+              <input class="field" id="mp-search" placeholder="筛选模型…" style="width:140px;padding:5px 9px;font-size:12px" oninput="renderModelPricesTable()" />
+            </div>
+          </div>
           <table>
-            <thead><tr><th>模型 ID</th><th>协议</th><th>输入 / 输出 ($/1M)</th><th>缓存写 / 缓存读</th><th>零售倍率</th><th>来源</th><th>操作</th></tr></thead>
+            <thead><tr><th>模型 ID / 头像</th><th>协议</th><th>输入 / 输出 ($/1M)</th><th>缓存写 / 缓存读</th><th>倍率</th><th>状态</th><th>操作</th></tr></thead>
             <tbody id="prices-tbody"></tbody>
           </table>
         </div>
       </div>
+      <input type="file" id="plaza-avatar-file-input" accept=".webp,.png,.jpg,.jpeg,.svg,image/webp,image/png,image/jpeg,image/svg+xml" class="hidden" onchange="handleAvatarFileChosen(this)" />
     </section>
 
     <!-- TAB 7: PRODUCTION DIAGNOSTICS & GOOGLE EMAIL / OAUTH CONFIG -->
@@ -1627,6 +1637,8 @@
 
         if (requestToken !== TOKEN) return;
         PRICES_CACHE = mprices.models || [];
+        renderMissingAvatarsBanner(mprices.missing_avatars || []);
+        renderModelPricesTable();
 
         // Redeem Codes
         document.getElementById('redeem-tbody').innerHTML = (rcodes.codes || []).map(c => `
@@ -1695,23 +1707,7 @@
             </td>
           </tr>`).join('') || `<tr><td colspan="6" style="text-align:center;color:var(--ink-3);padding:24px">暂无密钥</td></tr>`;
 
-        // Model Prices
-        document.getElementById('prices-tbody').innerHTML = PRICES_CACHE.map(m => `
-          <tr>
-            <td style="font-family:var(--mono);font-weight:600">${esc(m.model_pattern)}</td>
-            <td style="font-family:var(--mono)">${esc(m.protocol)}</td>
-            <td style="font-family:var(--mono)">$${m.input_per_1m} / $${m.output_per_1m}</td>
-            <td style="font-family:var(--mono)">$${m.cache_write_per_1m} / <span style="color:var(--good)">$${m.cache_read_per_1m}</span></td>
-            <td style="font-family:var(--mono)">${m.retail_multiplier}x</td>
-            <td><span class="badge ${m.is_override ? 'b-warn' : 'b-good'}">${m.is_override ? '自定义覆盖' : '内置标准'}</span></td>
-            <td>
-              <div style="display:flex;gap:5px">
-                <button class="btn" onclick="fillPriceForm('${esc(m.model_pattern)}')">改价</button>
-                ${m.is_override ? `<button class="btn btn-danger" onclick="revertModelPrice('${esc(m.model_pattern)}')">恢复默认</button>` : ''}
-              </div>
-            </td>
-          </tr>`).join('');
-
+        // Model Prices (rendered via renderModelPricesTable)
         fillAuthSettings(authCfg);
       } catch (err) { toast(err.message); }
     }
@@ -2275,7 +2271,9 @@
           })
         });
         if (action === 'probe') {
-          toast(`批量探活完成：共检测 ${res.affected || 0} 条，健康在线 ${res.healthy || 0} 条`);
+          const addedTotal = (res.results || []).reduce((acc, r) => acc + ((r.added_to_plaza || []).length), 0);
+          const extra = addedTotal > 0 ? `，新发现 ${addedTotal} 个模型已加入“模型管理 · 待上架”` : '';
+          toast(`批量探活完成：共检测 ${res.affected || 0} 条，健康在线 ${res.healthy || 0} 条${extra}`);
         } else {
           const skipped = [res.skipped_in_use ? `保留 ${res.skipped_in_use} 条有用量记录或在途请求的渠道` : '',
             res.skipped_subscription_limit ? `跳过 ${res.skipped_subscription_limit} 条达到订阅限额的渠道` : '',
@@ -2783,6 +2781,121 @@
       document.getElementById('mp-cw').value = m.cache_write_per_1m;
       document.getElementById('mp-cr').value = m.cache_read_per_1m;
       document.getElementById('mp-mult').value = m.retail_multiplier;
+    }
+
+    let PRICE_FILTER = 'all';
+    let PENDING_AVATAR_SLUG = '';
+
+    function setPriceFilter(flt) {
+      PRICE_FILTER = flt || 'all';
+      renderModelPricesTable();
+    }
+
+    function renderMissingAvatarsBanner(missingList) {
+      const box = document.getElementById('plaza-missing-avatars-banner');
+      if (!box) return;
+      if (!missingList || !missingList.length) {
+        box.classList.add('hidden');
+        box.innerHTML = '';
+        return;
+      }
+      box.classList.remove('hidden');
+      box.innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
+          <div>
+            <strong style="font-size:13.5px;color:var(--warn)">⚠ 检测到 ${missingList.length} 个新模型厂商缺少广场头像图片</strong>
+            <div style="font-size:12px;color:var(--ink-2);margin-top:3px">上传对应厂商头像后，前台模型广场与后台列表将立即显示（支持 .webp / .png / .jpg / .svg，≤ 2MB）</div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            ${missingList.map(item => `
+              <button type="button" class="btn btn-primary" onclick="triggerAvatarUpload('${esc(item.provider_slug)}')">
+                上传 ${esc(item.provider_name)} 头像 (${item.count})
+              </button>
+            `).join('')}
+          </div>
+        </div>`;
+    }
+
+    function triggerAvatarUpload(slug) {
+      PENDING_AVATAR_SLUG = slug;
+      const inp = document.getElementById('plaza-avatar-file-input');
+      if (inp) {
+        inp.value = '';
+        inp.click();
+      }
+    }
+
+    async function handleAvatarFileChosen(input) {
+      const file = input && input.files && input.files[0];
+      if (!file || !PENDING_AVATAR_SLUG) return;
+      try {
+        const fd = new FormData();
+        fd.append('provider_slug', PENDING_AVATAR_SLUG);
+        fd.append('file', file);
+        const res = await fetch('/api/v1/admin/relay/plaza/upload-avatar', {
+          method: 'POST',
+          headers: { Authorization: 'Bearer ' + TOKEN },
+          body: fd,
+        });
+        const d = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(d.detail || '上传失败');
+        toast(`✓ 已为 ${PENDING_AVATAR_SLUG} 上传头像`);
+        loadAll();
+      } catch (err) {
+        toast(err.message);
+      }
+    }
+
+    function renderModelPricesTable() {
+      const pendingCount = PRICES_CACHE.filter(m => !m.active).length;
+      const pendBtn = document.getElementById('mp-flt-pending');
+      if (pendBtn) pendBtn.textContent = `待上架 (${pendingCount})`;
+      ['all', 'pending', 'active'].forEach(k => {
+        const b = document.getElementById('mp-flt-' + k);
+        if (b) b.classList.toggle('btn-primary', PRICE_FILTER === k);
+      });
+      const q = (document.getElementById('mp-search')?.value || '').trim().toLowerCase();
+      const rows = PRICES_CACHE.filter(m => {
+        if (PRICE_FILTER === 'pending' && m.active) return false;
+        if (PRICE_FILTER === 'active' && !m.active) return false;
+        if (q && !m.model_pattern.toLowerCase().includes(q) && !(m.provider_name || '').toLowerCase().includes(q)) return false;
+        return true;
+      });
+      document.getElementById('prices-tbody').innerHTML = rows.map(m => `
+        <tr>
+          <td>
+            <div style="display:flex;align-items:center;gap:8px">
+              <img src="${esc(m.avatar_url || '/static/characters/gpt.webp')}" alt="" style="width:22px;height:22px;border-radius:6px;object-fit:cover;background:rgba(255,255,255,0.06)" />
+              <div>
+                <div style="font-family:var(--mono);font-weight:600">${esc(m.model_pattern)}</div>
+                ${m.avatar_missing ? `<span class="badge b-warn" style="cursor:pointer;margin-top:2px" onclick="triggerAvatarUpload('${esc(m.provider_slug)}')">缺图 · 点击上传</span>` : `<span style="font-size:11px;color:var(--ink-3)">${esc(m.provider_name || '')}</span>`}
+              </div>
+            </div>
+          </td>
+          <td style="font-family:var(--mono)">${esc(m.protocol)}</td>
+          <td style="font-family:var(--mono)">$${m.input_per_1m} / $${m.output_per_1m}</td>
+          <td style="font-family:var(--mono)">$${m.cache_write_per_1m} / <span style="color:var(--good)">$${m.cache_read_per_1m}</span></td>
+          <td style="font-family:var(--mono)">${m.retail_multiplier}x</td>
+          <td><span class="badge ${m.active ? 'b-good' : 'b-warn'}">${m.active ? '已上架' : '待上架'}</span></td>
+          <td>
+            <div style="display:flex;gap:5px;flex-wrap:wrap">
+              <button class="btn ${m.active ? '' : 'btn-primary'}" onclick="toggleModelPublish('${esc(m.model_pattern)}', ${!m.active})">${m.active ? '下架' : '上架'}</button>
+              <button class="btn" onclick="fillPriceForm('${esc(m.model_pattern)}')">改价</button>
+              ${m.is_override ? `<button class="btn btn-danger" onclick="revertModelPrice('${esc(m.model_pattern)}')">${m.is_builtin ? '恢复默认' : '删除'}</button>` : ''}
+            </div>
+          </td>
+        </tr>`).join('') || `<tr><td colspan="7" style="text-align:center;color:var(--ink-3);padding:18px">暂无匹配模型</td></tr>`;
+    }
+
+    async function toggleModelPublish(pat, nextActive) {
+      try {
+        await api('/api/v1/admin/relay/model-prices/' + encodeURIComponent(pat) + '/active', {
+          method: 'PATCH',
+          body: JSON.stringify({ active: !!nextActive }),
+        });
+        toast(nextActive ? `✓ 已上架 ${pat} 到前台模型广场` : `已下架 ${pat}`);
+        loadAll();
+      } catch (err) { toast(err.message); }
     }
 
     async function saveModelPrice(e) {
