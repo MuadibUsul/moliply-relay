@@ -2828,17 +2828,23 @@
     async function handleAvatarFileChosen(input) {
       const file = input && input.files && input.files[0];
       if (!file || !PENDING_AVATAR_SLUG) return;
+      if (file.size > 2 * 1024 * 1024) { toast('图片大小不能超过 2MB'); return; }
       try {
-        const fd = new FormData();
-        fd.append('provider_slug', PENDING_AVATAR_SLUG);
-        fd.append('file', file);
-        const res = await fetch('/api/v1/admin/relay/plaza/upload-avatar', {
-          method: 'POST',
-          headers: { Authorization: 'Bearer ' + TOKEN },
-          body: fd,
+        const dataUrl = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || ''));
+          reader.onerror = () => reject(new Error('读取图片失败'));
+          reader.readAsDataURL(file);
         });
-        const d = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(d.detail || '上传失败');
+        await api('/api/v1/admin/relay/plaza/upload-avatar', {
+          method: 'POST',
+          body: JSON.stringify({
+            provider_slug: PENDING_AVATAR_SLUG,
+            filename: file.name || '',
+            content_type: file.type || '',
+            data_base64: dataUrl,
+          }),
+        });
         toast(`✓ 已为 ${PENDING_AVATAR_SLUG} 上传头像`);
         loadAll();
       } catch (err) {

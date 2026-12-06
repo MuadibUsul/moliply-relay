@@ -554,11 +554,16 @@ def test_model_discovery_stages_pending_models_alerts_missing_avatar_and_publish
         assert any(x["provider_slug"] == "yeta" for x in adm["missing_avatars"])
 
         # 3. Upload custom avatar for `yeta`
+        import base64
         up = client.post(
             "/api/v1/admin/relay/plaza/upload-avatar",
             headers=admin_hdr,
-            data={"provider_slug": "yeta"},
-            files={"file": ("yeta.png", b"\x89PNG\r\n\x1a\nfake", "image/png")},
+            json={
+                "provider_slug": "yeta",
+                "filename": "yeta.png",
+                "content_type": "image/png",
+                "data_base64": "data:image/png;base64," + base64.b64encode(b"\x89PNG\r\n\x1a\nfake").decode(),
+            },
         )
         assert up.status_code == 200
         assert up.json()["avatar_url"] == "/media/avatars/yeta.png"

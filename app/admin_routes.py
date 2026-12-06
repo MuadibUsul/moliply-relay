@@ -16,7 +16,7 @@ from uuid import UUID
 
 import httpx
 from cryptography.exceptions import InvalidTag
-from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, Header, HTTPException, Query, Request, Response, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
@@ -1201,29 +1201,45 @@ def admin_list_missing_avatars(db: Session = Depends(get_db)) -> dict[str, Any]:
     return {"missing_avatars": model_discovery.list_missing_plaza_avatars(db)}
 
 
+class AvatarUploadBody(BaseModel):
+    provider_slug: str = Field(min_length=1, max_length=64)
+    filename: str = Field(default="", max_length=128)
+    content_type: str = Field(default="", max_length=64)
+    data_base64: str = Field(min_length=4, max_length=3_000_000)
+
+
 @admin_router.post("/plaza/upload-avatar")
-async def admin_upload_plaza_avatar(
-    provider_slug: str = Form(...),
-    file: UploadFile = File(...),
+def admin_upload_plaza_avatar(
+    body: AvatarUploadBody,
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     """Upload a persistent avatar image (`.webp/.png/.jpg/.svg`, <= 2MB) for a plaza provider."""
-    slug = model_discovery.sanitize_provider_slug(provider_slug)
+    import base64
+
+    slug = model_discovery.sanitize_provider_slug(body.provider_slug)
     if not slug:
         raise HTTPException(status_code=422, detail="无效的厂商标识 (provider_slug)")
-    orig_name = (file.filename or "").strip().lower()
+    raw_b64 = body.data_base64.strip()
+    data_ct = ""
+    if raw_b64.startswith("data:") and "," in raw_b64:
+        header, raw_b64 = raw_b64.split(",", 1)
+        data_ct = header[5:].split(";", 1)[0].strip().lower()
+    orig_name = (body.filename or "").strip().lower()
     ext = ""
     for cand in (".webp", ".png", ".jpg", ".jpeg", ".svg"):
         if orig_name.endswith(cand):
             ext = cand
             break
     if not ext:
-        ct = (file.content_type or "").lower()
+        ct = (body.content_type or data_ct or "").lower()
         ct_map = {"image/webp": ".webp", "image/png": ".png", "image/jpeg": ".jpg", "image/svg+xml": ".svg"}
         ext = ct_map.get(ct, "")
     if not ext:
         raise HTTPException(status_code=422, detail="仅支持 .webp / .png / .jpg / .svg 格式图片")
-    raw = await file.read()
+    try:
+        raw = base64.b64decode(raw_b64, validate=True)
+    except Exception:  # noqa: BLE001
+        raise HTTPException(status_code=422, detail="无效的 Base64 图片内容") from None
     if not raw or len(raw) > 2 * 1024 * 1024:
         raise HTTPException(status_code=422, detail="图片大小须在 1B ~ 2MB 之间")
 
