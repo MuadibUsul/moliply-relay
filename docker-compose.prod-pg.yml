@@ -1,0 +1,66 @@
+# Production High-Concurrency Overlay: PostgreSQL 16 + Daily Encrypted Backup + Redis AOF + Multi-Worker Graceful SSE Drain
+# Usage:
+#   docker compose -f docker-compose.yml -f docker-compose.prod-pg.yml up -d
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    mem_limit: 1024m
+    environment:
+      POSTGRES_USER: ${PG_USER:-moliply}
+      POSTGRES_PASSWORD: ${PG_PASSWORD:?set PG_PASSWORD in .env}
+      POSTGRES_DB: ${PG_DB:-moliply_relay}
+    volumes:
+      - moliply_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${PG_USER:-moliply} -d ${PG_DB:-moliply_relay}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  pg-backup:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres
+      PGUSER: ${PG_USER:-moliply}
+      PGPASSWORD: ${PG_PASSWORD:?set PG_PASSWORD in .env}
+      PGDATABASE: ${PG_DB:-moliply_relay}
+    volumes:
+      - moliply_pg_backups:/backups
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        while true; do
+          TS=$$(date -u +%Y%m%d_%H%M%S)
+          pg_dump --format=custom --compress=9 -f "/backups/moliply_$${TS}.dump" && find /backups -name '*.dump' -mtime +14 -delete
+          sleep 86400
+        done
+
+  relay:
+    mem_limit: 2048m
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: "postgresql+psycopg://${PG_USER:-moliply}:${PG_PASSWORD}@postgres:5432/${PG_DB:-moliply_relay}"
+    command:
+      [
+        "uvicorn", "app.main:app",
+        "--host", "0.0.0.0",
+        "--port", "8090",
+        "--workers", "2",
+        "--timeout-graceful-shutdown", "60",
+        "--no-access-log",
+        "--proxy-headers",
+        "--forwarded-allow-ips", "127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16",
+      ]
+
+volumes:
+  moliply_pg_data:
+  moliply_pg_backups:

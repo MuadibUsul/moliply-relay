@@ -226,6 +226,24 @@ def settle_credit(
     db.commit()
     if pause is not None:
         channel_router.notify_channel_budget_pause(pause)
+
+    # Proactive customer low-balance reminder (< $5.00, deduplicated 24h per key)
+    try:
+        key_row = db.get(RelayApiKey, key_id)
+        if key_row is not None and key_row.owner_email and Decimal(key_row.credit_limit_usd or 0) >= Decimal("5.0"):
+            rem = max(Decimal("0"), Decimal(key_row.credit_limit_usd or 0) - Decimal(key_row.used_usd or 0))
+            if rem < Decimal("5.0") and state_store.acquire_dedup_window(f"low_bal:{key_id}", 86400):
+                from app import email_service
+
+                email_service.send_low_balance_reminder_async(
+                    db,
+                    to_email=key_row.owner_email,
+                    key_prefix=key_row.key_prefix,
+                    remaining_usd=float(rem),
+                    threshold_usd=5.0,
+                )
+    except Exception:  # noqa: BLE001
+        pass
     return True
 
 

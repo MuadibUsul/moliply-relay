@@ -602,6 +602,35 @@ def _down_0015(conn) -> None:
     _drop_col_if_present(conn, "relay_pool_accounts", "account_fingerprint")
 
 
+def _up_0016(conn) -> None:
+    """API key model fallback chain + immutable admin control-plane audit logs."""
+    auto_pk = "SERIAL PRIMARY KEY" if conn.dialect.name == "postgresql" else "INTEGER PRIMARY KEY AUTOINCREMENT"
+    _add_col_if_missing(conn, "relay_api_keys", "fallback_models_json", "JSON NOT NULL DEFAULT '[]'")
+    if not _has_table(conn, "relay_admin_audit_logs"):
+        conn.execute(
+            text(
+                f"""
+                CREATE TABLE relay_admin_audit_logs (
+                    id {auto_pk},
+                    actor VARCHAR(96) NOT NULL DEFAULT 'admin',
+                    action VARCHAR(64) NOT NULL,
+                    target_type VARCHAR(48) NOT NULL DEFAULT '',
+                    target_id VARCHAR(64) NOT NULL DEFAULT '',
+                    detail_json JSON NOT NULL DEFAULT '{{}}',
+                    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )
+                """
+            )
+        )
+        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_relay_admin_audit_created ON relay_admin_audit_logs (created_at)"))
+
+
+def _down_0016(conn) -> None:
+    if _has_table(conn, "relay_admin_audit_logs"):
+        conn.execute(text("DROP TABLE relay_admin_audit_logs"))
+    _drop_col_if_present(conn, "relay_api_keys", "fallback_models_json")
+
+
 MIGRATIONS: tuple[tuple[str, Callable, Callable], ...] = (
     ("0001_groups_and_isolation", _up_0001, _down_0001),
     ("0002_channel_ha_patrol", _up_0002, _down_0002),
@@ -618,6 +647,7 @@ MIGRATIONS: tuple[tuple[str, Callable, Callable], ...] = (
     ("0013_subscription_pool", _up_0013, _down_0013),
     ("0014_crowdsourced_pool_earn", _up_0014, _down_0014),
     ("0015_hardening_constraints", _up_0015, _down_0015),
+    ("0016_model_fallback_and_audit", _up_0016, _down_0016),
 )
 
 

@@ -82,3 +82,78 @@ def test_zero_retention_anti_distillation_guard_and_margin_safety():
         db.commit()
         flagged = patrol.check_pricing_margin_safety(db, notify=False)
         assert any(f["model"] == "test-inverted-model" for f in flagged)
+
+
+def test_model_fallback_chain_and_admin_audit_logs():
+    from unittest.mock import patch
+    import httpx
+    from app.models import RelayApiKey, RelayChannel
+
+    with TestClient(app) as client:
+        a_tok, _ = create_jwt("test-admin", role="admin")
+        a_hdrs = {"Authorization": f"Bearer {a_tok}"}
+
+        # Ensure only a channel supporting `gpt-4o-mini` is active for openai
+        with SessionLocal() as db:
+            for ch in db.query(RelayChannel).filter(RelayChannel.protocol == "openai").all():
+                ch.status = "DISABLED"
+            db.commit()
+
+        r_ch = client.post(
+            "/api/v1/admin/relay/channels",
+            headers=a_hdrs,
+            json={
+                "name": "Fallback-Target-Mini",
+                "protocol": "openai",
+                "auth_type": "api_key",
+                "base_url": "https://api.openai.com/v1",
+                "api_key": "sk-fallback-ok",
+                "models": ["gpt-4o-mini"],
+                "group_slug": "default",
+                "priority": 1,
+            },
+        )
+        assert r_ch.status_code == 201
+
+        r_key = client.post(
+            "/api/v1/admin/relay/keys",
+            headers=a_hdrs,
+            json={"label": "fb-key", "owner_email": "fb@example.com", "credit_limit_usd": 10.0, "delivery_mode": "new_key"},
+        )
+        assert r_key.status_code == 201
+        key_id = r_key.json()["key"]["id"]
+        plain_key = r_key.json()["plaintext_key"]
+
+        with SessionLocal() as db:
+            k = db.get(RelayApiKey, key_id)
+            k.fallback_models_json = ["gpt-4o-mini"]
+            db.commit()
+
+        seen_model: list[str] = []
+
+        async def fake_req(self, method, url, headers=None, content=None, **kwargs):
+            import json
+            seen_model.append(json.loads(content)["model"])
+            return httpx.Response(
+                200,
+                json={
+                    "id": "chatcmpl-fb",
+                    "object": "chat.completion",
+                    "model": "gpt-4o-mini",
+                    "choices": [{"index": 0, "message": {"role": "assistant", "content": "from-fallback"}, "finish_reason": "stop"}],
+                    "usage": {"prompt_tokens": 5, "completion_tokens": 5, "total_tokens": 10},
+                },
+                request=httpx.Request(method, url),
+            )
+
+        with patch.object(httpx.AsyncClient, "request", new=fake_req):
+            resp = client.post(
+                "/v1/chat/completions",
+                headers={"Authorization": f"Bearer {plain_key}"},
+                json={"model": "gpt-unavailable-primary", "messages": [{"role": "user", "content": "hi"}], "stream": False},
+            )
+        assert resp.status_code == 200, resp.text
+        assert seen_model == ["gpt-4o-mini"]
+
+        r_audit = client.get("/api/v1/admin/relay/audit-logs", headers=a_hdrs)
+        assert r_audit.status_code == 200 and "logs" in r_audit.json()

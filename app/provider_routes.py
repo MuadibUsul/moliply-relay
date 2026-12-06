@@ -30,6 +30,7 @@ from app.database import get_db
 from app.engine import account_pool, codex_device
 from app.engine.state_store import state_store
 from app.models import (
+    RelayAdminAuditLog,
     RelayApiKey,
     RelayChannel,
     RelayPoolAccount,
@@ -935,5 +936,38 @@ def admin_process_provider_payout(
     p.status = body.status
     p.admin_note = body.admin_note.strip()[:240]
     p.processed_at = utcnow()
+    db.add(
+        RelayAdminAuditLog(
+            actor="admin",
+            action=f"provider_payout_{body.status.lower()}",
+            target_type="provider_payout",
+            target_id=str(p.id),
+            detail_json={"owner_email": p.owner_email, "amount_usd": float(p.amount_usd), "note": p.admin_note},
+        )
+    )
     db.commit()
     return {"ok": True, "id": p.id, "status": p.status}
+
+
+@provider_admin_router.get("/audit-logs")
+def admin_list_audit_logs(limit: int = 100, db: Session = Depends(get_db)) -> dict[str, Any]:
+    rows = (
+        db.query(RelayAdminAuditLog)
+        .order_by(RelayAdminAuditLog.id.desc())
+        .limit(max(1, min(500, int(limit))))
+        .all()
+    )
+    return {
+        "logs": [
+            {
+                "id": r.id,
+                "actor": r.actor,
+                "action": r.action,
+                "target_type": r.target_type,
+                "target_id": r.target_id,
+                "detail": r.detail_json or {},
+                "created_at": r.created_at.isoformat() + "Z" if r.created_at else None,
+            }
+            for r in rows
+        ]
+    }

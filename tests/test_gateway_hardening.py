@@ -153,7 +153,7 @@ def test_upgrade_encrypts_pending_order_delivery_and_removes_old_redeem_copy(tmp
         redeemed = conn.execute(select(table.c.issued_key_plaintext_once).where(table.c.order_no == "redeem_code")).scalar_one()
     assert encrypted.startswith("enc:") and decrypt_text(encrypted[4:]) == key
     assert redeemed == ""
-    assert upgrade(engine) == ["0008_channel_pool_budgets", "0009_operator_analytics", "0010_wise_checkout", "0011_cache_savings_telemetry", "0012_account_pool_channel", "0013_subscription_pool", "0014_crowdsourced_pool_earn", "0015_hardening_constraints"]
+    assert upgrade(engine) == ["0008_channel_pool_budgets", "0009_operator_analytics", "0010_wise_checkout", "0011_cache_savings_telemetry", "0012_account_pool_channel", "0013_subscription_pool", "0014_crowdsourced_pool_earn", "0015_hardening_constraints", "0016_model_fallback_and_audit"]
     assert upgrade(engine) == []
     engine.dispose()
 

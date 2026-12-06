@@ -104,6 +104,7 @@ class RelayApiKey(Base):
     tpm_limit: Mapped[int] = mapped_column(Integer, nullable=False, default=150_000)
     allowed_protocols: Mapped[list] = mapped_column(JSON, nullable=False, default=lambda: ["anthropic", "openai", "gemini"])
     allowed_models: Mapped[list] = mapped_column(JSON, nullable=False, default=lambda: ["*"])
+    fallback_models_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     status: Mapped[str] = mapped_column(String(24), nullable=False, default="ACTIVE", index=True)
     expires_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
@@ -398,6 +399,20 @@ class RelayProviderPayout(Base):
     admin_note: Mapped[str] = mapped_column(String(240), nullable=False, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow, index=True)
     processed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class RelayAdminAuditLog(Base):
+    """Immutable audit trail for sensitive admin control-plane actions."""
+
+    __tablename__ = "relay_admin_audit_logs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    actor: Mapped[str] = mapped_column(String(96), nullable=False, default="admin", index=True)
+    action: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    target_type: Mapped[str] = mapped_column(String(48), nullable=False, default="")
+    target_id: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    detail_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow, index=True)
 
 
 class RelaySubscriptionAccount(Base):

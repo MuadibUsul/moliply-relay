@@ -292,3 +292,45 @@ def verify_and_consume_otp(*, email: str, purpose: str, code: str) -> tuple[bool
     rec["attempts"] = attempts
     _store_otp_record(key, rec, ttl_sec=300)
     return False, "邮箱验证码不正确，请核对后重试"
+
+
+def send_low_balance_reminder_async(
+    db: Session,
+    *,
+    to_email: str,
+    key_prefix: str,
+    remaining_usd: float,
+    threshold_usd: float = 5.0,
+) -> bool:
+    """Fire-and-forget customer low-balance reminder email (deduplicated per key every 24h)."""
+    norm_email = (to_email or "").strip().lower()
+    if not norm_email or "@" not in norm_email:
+        return False
+    cfg = get_effective_smtp_config(db)
+    if not cfg.get("configured"):
+        return False
+
+    subject = f"[MOLIPLY] 余额预警：密钥 {key_prefix} 剩余额度仅剩 ${remaining_usd:.2f}"
+    text_body = (
+        f"您好，\n\n您的 MOLIPLY API 密钥 {key_prefix} 当前剩余可用额度为 ${remaining_usd:.2f}（已低于预警阈值 ${threshold_usd:.2f}）。\n"
+        f"为避免线上业务或编程助手中断，建议及时前往 https://moliply.com/workspace 续充额度。\n\n"
+        f"— © 2026 Mosiken LLC · MOLIPLY.COM"
+    )
+    html_body = f"""
+    <div style="font-family:system-ui,-apple-system,'PingFang SC',sans-serif;max-width:520px;margin:20px auto;padding:24px;border-radius:16px;background:#F4FAFD;border:1px solid #BCE0EE;color:#062338">
+      <div style="font-size:12px;letter-spacing:0.08em;color:#517A95;font-weight:600">MOLIPLY AI API GATEWAY · 余额低水位提醒</div>
+      <h2 style="margin:10px 0 8px;font-size:20px">密钥 <code>{key_prefix}</code> 余额不足 ${threshold_usd:.2f}</h2>
+      <p style="font-size:14px;color:#2E5670;line-height:1.6">当前剩余可用额度：<b style="color:#0284c7;font-size:18px">${remaining_usd:.2f}</b></p>
+      <p style="font-size:13.5px;color:#2E5670">请及时前往控制台续充，保障您的 API 服务持续稳定运行。</p>
+      <a href="https://moliply.com/workspace" style="display:inline-block;margin-top:10px;padding:9px 18px;border-radius:8px;background:#072D47;color:#fff;text-decoration:none;font-size:13px">前往控制台续充 →</a>
+    </div>
+    """
+
+    def _bg_send() -> None:
+        try:
+            _send_smtp_message(cfg, to_email=norm_email, subject=subject, text_body=text_body, html_body=html_body)
+        except Exception:  # noqa: BLE001
+            pass
+
+    threading.Thread(target=_bg_send, daemon=True).start()
+    return True

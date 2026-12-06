@@ -730,6 +730,37 @@ async def _proxy(
                 )
                 if picked is not None:
                     anth_to_oai_bridged = True
+        if picked is None and managed is None and api_key.fallback_models_json:
+            for fb_raw in (api_key.fallback_models_json or []):
+                fb_model = str(fb_raw or "").strip()
+                if not fb_model or fb_model == model:
+                    continue
+                if not risk._model_matches_acl(api_key.allowed_models, fb_model):
+                    continue
+                fb_pick = ch_router.select_channel_with_slot(
+                    db,
+                    protocol=protocol,
+                    model=fb_model,
+                    api_key_id=api_key.id,
+                    path=path,
+                    user_scope=user_scope,
+                    group_slug=eff_group,
+                    session_fp=sess_fp,
+                    req_id=req_id,
+                    sticky_ttl_override=sticky_ttl_hint,
+                    exclude_ids=tried,
+                )
+                if fb_pick is not None:
+                    picked = fb_pick
+                    model = fb_model
+                    try:
+                        parsed_fb = json.loads(metered_body)
+                        if isinstance(parsed_fb, dict) and "model" in parsed_fb:
+                            parsed_fb["model"] = fb_model
+                            metered_body = json.dumps(parsed_fb, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+                    except (ValueError, TypeError):
+                        pass
+                    break
         if picked is None:
             break
         ch, slot_id, is_probe = picked
