@@ -1548,14 +1548,8 @@
         </div>
         <div class="pg-2col">
           <div style="background:var(--panel-2);border-radius:20px;padding:18px">
-            <label class="label-mono" id="pg-l-key" style="display:block;margin-bottom:6px">API KEY (SK-MOLIPLY-...)</label>
-            <div style="position:relative;margin-bottom:6px">
-              <input class="field" id="pg-key" type="text" name="moliply_pg_api_key" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" placeholder="粘贴您的 sk-moliply-... 密钥" style="background:var(--panel);padding-right:76px;font-family:var(--mono);font-size:12.5px;-webkit-text-security:disc" oninput="onPgKeyInput(this.value)" />
-              <div style="position:absolute;right:8px;top:50%;transform:translateY(-50%);display:flex;gap:4px">
-                <button type="button" id="pg-key-toggle" onclick="togglePgKeyMask()" style="font-size:11px;color:var(--ink-3);padding:3px 6px;border-radius:6px;background:var(--panel-2)">显示</button>
-                <button type="button" onclick="clearPgKey()" title="清空" style="font-size:11px;color:var(--ink-3);padding:3px 6px;border-radius:6px;background:var(--panel-2)">×</button>
-              </div>
-            </div>
+            <label class="label-mono" id="pg-l-key" style="display:block;margin-bottom:6px">扣费密钥（自动关联当前账号）</label>
+            <select class="field" id="pg-key-select" style="background:var(--panel);margin-bottom:6px;font-family:var(--mono);font-size:12.5px"></select>
             <div id="pg-key-hint" class="hidden" style="font-size:11.5px;color:var(--warn-amber);margin-bottom:10px;line-height:1.4"></div>
             <div style="height:6px"></div>
             <label class="label-mono" id="pg-l-mod" style="display:block;margin-bottom:6px">选择模型</label>
@@ -4319,63 +4313,48 @@
       }
     }
 
-    function onPgKeyInput(val) {
-      const v = String(val || '').trim();
-      const hint = document.getElementById('pg-key-hint');
-      if (v) sessionStorage.setItem('moli_pg_key', v);
-      else sessionStorage.removeItem('moli_pg_key');
-      if (hint) {
-        if (v && !v.startsWith('sk-moliply-')) {
-          hint.textContent = STATE.lang === 'zh' ? '⚠ 密钥应以 sk-moliply- 开头，请确认未误填登录密码' : '⚠ Key must start with sk-moliply-';
-          hint.classList.remove('hidden');
-        } else {
-          hint.classList.add('hidden');
-        }
-      }
-    }
-
-    function togglePgKeyMask() {
-      const inp = document.getElementById('pg-key');
-      const btn = document.getElementById('pg-key-toggle');
-      if (!inp || !btn) return;
-      const masked = inp.style.webkitTextSecurity !== 'none';
-      inp.style.webkitTextSecurity = masked ? 'none' : 'disc';
-      btn.textContent = masked ? (STATE.lang === 'zh' ? '隐藏' : 'Hide') : (STATE.lang === 'zh' ? '显示' : 'Show');
-    }
-
-    function clearPgKey() {
-      const inp = document.getElementById('pg-key');
-      const hint = document.getElementById('pg-key-hint');
-      if (inp) { inp.value = ''; inp.focus(); }
-      sessionStorage.removeItem('moli_pg_key');
-      if (hint) hint.classList.add('hidden');
-    }
-
     function syncPlaygroundKeyWithActiveKeys() {
-      const inp = document.getElementById('pg-key');
+      const sel = document.getElementById('pg-key-select');
       const hint = document.getElementById('pg-key-hint');
-      const cur = ((inp && inp.value) || sessionStorage.getItem('moli_pg_key') || '').trim();
-      if (!cur) return;
-      const badFormat = !cur.startsWith('sk-moliply-');
+      if (!sel) return;
+      const zh = STATE.lang === 'zh';
       const activeKeys = (STATE.userKeys || []).filter(k => k.status === 'ACTIVE');
-      const staleKey = activeKeys.length > 0 && !activeKeys.some(k => cur.startsWith(k.key_prefix));
-      if (badFormat || staleKey) {
-        sessionStorage.removeItem('moli_pg_key');
-        if (inp) inp.value = '';
+      const prev = sel.value;
+      if (!STATE.token) {
+        sel.innerHTML = `<option value="">${zh ? '请先登录工作台' : 'Sign in to use Playground'}</option>`;
+        if (hint) hint.classList.add('hidden');
+        return;
+      }
+      if (!activeKeys.length) {
+        sel.innerHTML = `<option value="">${zh ? '暂无可用密钥（请先创建或充值）' : 'No active key'}</option>`;
         if (hint) {
-          hint.textContent = STATE.lang === 'zh'
-            ? '检测到旧密钥已更换或失效，已自动清空，请粘贴最新 sk-moliply-... 密钥'
-            : 'Cleared rotated/invalid cached key. Please paste your latest sk-moliply-... key.';
+          hint.textContent = zh ? '请先在「API 密钥」页创建或充值密钥后即可直接对话' : 'Create or top up an API key first';
           hint.classList.remove('hidden');
         }
-      } else if (hint) {
-        hint.classList.add('hidden');
+        return;
       }
+      sel.innerHTML = activeKeys.map(k => {
+        const rem = Number(k.remaining_usd || 0).toFixed(2);
+        const lbl = k.label || k.key_prefix;
+        return `<option value="${k.id}">${esc(lbl)} (${esc(k.key_prefix)}…) · $${rem}</option>`;
+      }).join('');
+      if (prev && activeKeys.some(k => String(k.id) === String(prev))) {
+        sel.value = prev;
+      } else {
+        const funded = activeKeys.find(k => Number(k.remaining_usd || 0) > 0);
+        sel.value = String((funded || activeKeys[0]).id);
+      }
+      if (hint) hint.classList.add('hidden');
     }
 
     async function sendPgMessage() {
       const zh = STATE.lang === 'zh';
-      const key = document.getElementById('pg-key').value.trim();
+      if (!STATE.token) {
+        showToast(zh ? '请先登录账户后使用在线演练场' : 'Please sign in to use Playground');
+        openAuthModal('login');
+        return;
+      }
+      const keyId = (document.getElementById('pg-key-select')?.value || '').trim();
       const model = document.getElementById('pg-model').value;
       const sysPrompt = document.getElementById('pg-sys').value.trim();
       const temp = Number(document.getElementById('pg-temp').value || 0.7);
@@ -4383,9 +4362,8 @@
       const inp = document.getElementById('pg-input');
       const text = inp.value.trim();
       if (!text) return;
-      if (!key || !key.startsWith('sk-moliply-')) {
-        showToast(zh ? '请先在左侧粘贴有效的 sk-moliply-... 密钥（可在「密钥管理」创建或重置）' : 'Paste a valid sk-moliply-... API key on the left first');
-        document.getElementById('pg-key').focus();
+      if (!keyId) {
+        showToast(zh ? '当前账号暂无可用密钥，请先在「API 密钥」页创建或充值' : 'No active API key found in your account');
         return;
       }
       inp.value = '';
@@ -4420,18 +4398,21 @@
       const spec = STATE.models.find(x => x.model === model);
       const proto = spec ? spec.protocol : (model.startsWith('claude') ? 'anthropic' : (model.startsWith('gemini') ? 'gemini' : 'openai'));
 
-      let url = '/v1/chat/completions';
-      let headers = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key };
+      let url = '/api/v1/workspace/playground/v1/chat/completions';
+      let headers = {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer ' + STATE.token,
+        'X-Playground-Key-Id': keyId,
+      };
       let bodyObj = {};
 
       if (proto === 'anthropic') {
-        url = '/v1/messages';
-        headers = { 'Content-Type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01' };
+        url = '/api/v1/workspace/playground/v1/messages';
+        headers['anthropic-version'] = '2023-06-01';
         bodyObj = { model, max_tokens: maxTok, temperature: temp, stream: true, messages: STATE.pgHistory.slice(-12) };
         if (sysPrompt) bodyObj.system = sysPrompt;
       } else if (proto === 'gemini') {
-        url = `/v1beta/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`;
-        headers = { 'Content-Type': 'application/json', 'x-goog-api-key': key };
+        url = `/api/v1/workspace/playground/v1beta/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`;
         bodyObj = {
           contents: STATE.pgHistory.slice(-12).map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })),
           generationConfig: { temperature: temp, maxOutputTokens: maxTok },
@@ -4569,7 +4550,8 @@
     }
 
     const savedPgKey = sessionStorage.getItem('moli_pg_key');
-    if (savedPgKey) document.getElementById('pg-key').value = savedPgKey;
+    if (savedPgKey && document.getElementById('pg-key')) document.getElementById('pg-key').value = savedPgKey;
+    syncPlaygroundKeyWithActiveKeys();
 
     applyTheme(STATE.theme);
     applyLang(STATE.lang);

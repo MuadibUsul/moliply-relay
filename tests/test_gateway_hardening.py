@@ -589,3 +589,59 @@ def test_model_discovery_stages_pending_models_alerts_missing_avatar_and_publish
         )
         assert unpub.status_code == 200 and unpub.json()["active"] is False
         assert "yeta-coder-1" not in {m["model"] for m in client.get("/v1/pricing").json()["models"]}
+
+
+def test_playground_session_proxy_uses_owned_key_without_plaintext_secret(monkeypatch):
+    from app.crypto import create_jwt, hash_password
+    from app.models import RelayUser
+
+    with TestClient(app) as client:
+        channel_router.reset_router_state()
+        with SessionLocal() as db:
+            db.query(RelayChannel).delete()
+            u1 = db.query(RelayUser).filter_by(email="pg1@test.com").first()
+            if u1 is None:
+                u1 = RelayUser(email="pg1@test.com", password_hash=hash_password("pass123456"), group_slug="default")
+                db.add(u1)
+            u2 = db.query(RelayUser).filter_by(email="pg2@test.com").first()
+            if u2 is None:
+                u2 = RelayUser(email="pg2@test.com", password_hash=hash_password("pass123456"), group_slug="default")
+                db.add(u2)
+            db.flush()
+            k1, _ = accounting.issue_relay_key(db, credit_limit_usd=Decimal("10"), owner_email="pg1@test.com", group_slug="default")
+            k2, _ = accounting.issue_relay_key(db, credit_limit_usd=Decimal("10"), owner_email="pg2@test.com", group_slug="default")
+            db.add(RelayChannel(
+                name="pg-oai-ch", protocol="openai", group_slug="default",
+                base_url="https://pg-oai.invalid/v1", api_key_enc=encrypt_text("sk-upstream"),
+                models_json=["*"], health_check_enabled=False,
+            ))
+            db.commit()
+            k1_id, k2_id = k1.id, k2.id
+
+        tok1, _ = create_jwt("pg1@test.com", role="user")
+
+        async def mock_req(self, method, url, *, headers, content):
+            return httpx.Response(200, json={
+                "id": "chatcmpl-pg",
+                "choices": [{"index": 0, "message": {"role": "assistant", "content": "hi from playground"}, "finish_reason": "stop"}],
+                "usage": {"prompt_tokens": 10, "completion_tokens": 5},
+            })
+
+        monkeypatch.setattr(httpx.AsyncClient, "request", mock_req)
+
+        # User 1 cannot use User 2's key_id
+        r_cross = client.post(
+            "/api/v1/workspace/playground/v1/chat/completions",
+            headers={"Authorization": f"Bearer {tok1}", "X-Playground-Key-Id": str(k2_id)},
+            json={"model": "gpt-4o", "messages": [{"role": "user", "content": "hi"}]},
+        )
+        assert r_cross.status_code == 400
+
+        # User 1 succeeds with their own key_id — zero plaintext sk-moliply key needed!
+        r_ok = client.post(
+            "/api/v1/workspace/playground/v1/chat/completions",
+            headers={"Authorization": f"Bearer {tok1}", "X-Playground-Key-Id": str(k1_id)},
+            json={"model": "gpt-4o", "messages": [{"role": "user", "content": "hi"}]},
+        )
+        assert r_ok.status_code == 200
+        assert r_ok.json()["choices"][0]["message"]["content"] == "hi from playground"

@@ -25,7 +25,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.admin_routes import admin_router, bridge_router
-from app.auth_routes import _validate_public_https_url, router as auth_router
+from app.auth_routes import _validate_public_https_url, require_user, router as auth_router
 from app.billing_routes import billing_router
 from app.config import settings
 from app.crypto import decrypt_text
@@ -33,7 +33,7 @@ from app.database import SessionLocal, get_db, init_db
 from app.engine import accounting, adapters, credentials, model_discovery, patrol, pricing, readiness, risk, router as ch_router, session_fp, status_api, subscription_accounts
 from app.engine.state_store import state_store
 from app.engine.streams import RelayStreamingResponse, StreamMonitor, UpstreamStreamPump
-from app.models import RelayApiKey, RelayChannel, RelayUsageLog, RelayUserByokKey, utcnow
+from app.models import RelayApiKey, RelayChannel, RelayUsageLog, RelayUser, RelayUserByokKey, utcnow
 from app.subscription_routes import subscription_admin_router, subscription_callback_router
 
 logger = logging.getLogger(__name__)
@@ -494,10 +494,19 @@ async def _try_dispatch_user_byok(
     )
 
 
-async def _proxy(request: Request, db: Session, *, protocol: str, path: str, model_hint: str = "", stream_hint: bool = False) -> Response:
+async def _proxy(
+    request: Request,
+    db: Session,
+    *,
+    protocol: str,
+    path: str,
+    model_hint: str = "",
+    stream_hint: bool = False,
+    authenticated_key: RelayApiKey | None = None,
+) -> Response:
     t0 = time.monotonic()
     req_id = getattr(request.state, "req_id", "") or uuid.uuid4().hex[:16]
-    api_key = accounting.authenticate_key(db, _extract_key(request))
+    api_key = authenticated_key if authenticated_key is not None else accounting.authenticate_key(db, _extract_key(request))
     if api_key is None:
         return JSONResponse(adapters.protocol_error_response(protocol, 401, "Invalid or revoked MOLIPLY API key", "authentication_error"), status_code=401)
 
@@ -1633,6 +1642,61 @@ def self_usage(request: Request, db: Session = Depends(get_db)) -> Response:
             "input_tokens_total": int(agg[2] or 0) if agg else 0,
             "output_tokens_total": int(agg[3] or 0) if agg else 0,
         }
+    )
+
+
+def _resolve_playground_key(db: Session, user: RelayUser, request: Request) -> RelayApiKey | None:
+    now = utcnow()
+    raw_kid = (request.headers.get("x-playground-key-id") or "").strip()
+    q = db.query(RelayApiKey).filter(
+        RelayApiKey.owner_email == user.email,
+        RelayApiKey.status == "ACTIVE",
+    )
+    if raw_kid.isdigit():
+        row = q.filter(RelayApiKey.id == int(raw_kid)).first()
+        if row is not None and (row.expires_at is None or row.expires_at > now):
+            return row
+        return None
+    candidates = [r for r in q.order_by(RelayApiKey.id.asc()).all() if r.expires_at is None or r.expires_at > now]
+    if not candidates:
+        return None
+    funded = next((r for r in candidates if (r.credit_limit_usd - r.used_usd - r.reserved_usd) > 0), None)
+    return funded or candidates[0]
+
+
+@app.post("/api/v1/workspace/playground/v1/messages")
+async def playground_anthropic_messages(
+    request: Request, user: RelayUser = Depends(require_user), db: Session = Depends(get_db),
+) -> Response:
+    key = _resolve_playground_key(db, user, request)
+    if key is None:
+        return JSONResponse(adapters.protocol_error_response("anthropic", 400, "No active API key found in your workspace", "no_active_key"), status_code=400)
+    return await _proxy(request, db, protocol="anthropic", path="/v1/messages", authenticated_key=key)
+
+
+@app.post("/api/v1/workspace/playground/v1/chat/completions")
+async def playground_openai_chat(
+    request: Request, user: RelayUser = Depends(require_user), db: Session = Depends(get_db),
+) -> Response:
+    key = _resolve_playground_key(db, user, request)
+    if key is None:
+        return JSONResponse(adapters.protocol_error_response("openai", 400, "No active API key found in your workspace", "no_active_key"), status_code=400)
+    return await _proxy(request, db, protocol="openai", path="/v1/chat/completions", authenticated_key=key)
+
+
+@app.post("/api/v1/workspace/playground/v1beta/models/{model_and_action:path}")
+async def playground_gemini_gen(
+    model_and_action: str, request: Request, user: RelayUser = Depends(require_user), db: Session = Depends(get_db),
+) -> Response:
+    if any(char in model_and_action for char in "?#%\\") or any(part in {".", ".."} for part in model_and_action.split("/")):
+        return JSONResponse(adapters.protocol_error_response("gemini", 400, "Invalid Gemini model path", "invalid_request"), status_code=400)
+    key = _resolve_playground_key(db, user, request)
+    if key is None:
+        return JSONResponse(adapters.protocol_error_response("gemini", 400, "No active API key found in your workspace", "no_active_key"), status_code=400)
+    return await _proxy(
+        request, db, protocol="gemini", path=f"/v1beta/models/{model_and_action}",
+        model_hint=model_and_action.split(":", 1)[0], stream_hint="stream" in model_and_action.lower(),
+        authenticated_key=key,
     )
 
 
