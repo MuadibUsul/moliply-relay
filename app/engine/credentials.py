@@ -706,8 +706,15 @@ async def _refresh_chatgpt_subscription(creds: dict[str, Any], proxy_url: str | 
             raise CredentialError("ChatGPT subscription account must be reauthorized")
         raise CredentialRefreshUnavailable("ChatGPT subscription token service rejected the renewal")
     scope = data.get("scope")
-    if scope is not None and (not isinstance(scope, str) or not {"resource.invoke", "chatgpt.tokens.use.direct"}.issubset(scope.split())):
-        raise CredentialError("ChatGPT subscription grant no longer includes inference")
+    if scope is not None and isinstance(scope, str):
+        scopes = set(scope.split())
+        # Two grant families are in the wild: the approved partner client returns
+        # `resource.invoke`/`chatgpt.tokens.use.direct`, while a Codex CLI client
+        # returns connector scopes. Both serve plan inference, so only a grant with
+        # neither family is dead. Measured 2026-12-06: the CLI grant answers 200 on
+        # the Codex backend despite carrying no `resource.invoke`.
+        if not scopes & {"resource.invoke", "api.connectors.invoke", "chatgpt.tokens.use.direct"}:
+            raise CredentialError("ChatGPT subscription grant no longer includes inference")
     token_type = data.get("token_type", "Bearer")
     expires_in = data.get("expires_in")
     if (
