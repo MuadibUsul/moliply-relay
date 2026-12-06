@@ -859,7 +859,7 @@ async def _proxy(
             if managed is not None:
                 if managed.key == "openai":
                     # Bridged and native calls both land on the plan's only route.
-                    url = credentials.CHATGPT_SUBSCRIPTION_RESOURCE + "/responses"
+                    url = credentials.CHATGPT_SUBSCRIPTION_ENDPOINT + "/responses"
                 elif managed.key == "anthropic":
                     url = managed.base_url + path
                 else:

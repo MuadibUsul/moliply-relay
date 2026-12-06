@@ -97,7 +97,7 @@ def test_chat_completions_is_translated_and_reemitted(pool, monkeypatch):
         assert chunks[-1]["usage"]["prompt_tokens"] == 7
 
     [request] = sent
-    assert str(request.url) == "https://api.openai.com/v1/responses"
+    assert str(request.url) == "https://chatgpt.com/backend-api/codex/responses"
     envelope = json.loads(request.content)
     assert envelope["stream"] is True and envelope["store"] is False
     # The system turn is folded up into instructions, leaving pure input items.

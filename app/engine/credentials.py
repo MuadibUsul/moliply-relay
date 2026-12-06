@@ -51,7 +51,13 @@ _REFRESH_LOCKS: dict[int, asyncio.Lock] = {}
 _REFRESH_TIMEOUT_SECONDS = 15
 _REFRESH_LOCK_TTL_SECONDS = 20
 CHATGPT_SUBSCRIPTION_AUTH = "chatgpt_subscription"
+# Sent as the OAuth `resource` on every refresh grant.
 CHATGPT_SUBSCRIPTION_RESOURCE = "https://api.openai.com/v1"
+# The inference endpoint is a *different* host. A CLI-issued grant carries the
+# connector scopes, not `api.responses.write`, so `api.openai.com/v1/responses`
+# answers 401 "insufficient permissions" while the Codex backend serves the same
+# body shape. Kept apart from the resource above on purpose.
+CHATGPT_SUBSCRIPTION_ENDPOINT = "https://chatgpt.com/backend-api/codex"
 CHATGPT_SUBSCRIPTION_LIMIT = "subscription_sharing_usage_limit_exceeded"
 _CHATGPT_SUBSCRIPTION_TOKEN_URL = "https://auth.openai.com/api/accounts/oauth/token"
 _CHATGPT_SUBSCRIPTION_REVOKED = frozenset({

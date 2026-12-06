@@ -94,7 +94,7 @@ def test_chatgpt_routes_only_eligible_native_request(subscription, monkeypatch):
     request = sent[0]
     assert "max_output_tokens" not in json.loads(request.content)
     request = sent[1]
-    assert str(request.url) == "https://api.openai.com/v1/responses"
+    assert str(request.url) == "https://chatgpt.com/backend-api/codex/responses"
     assert request.headers["Authorization"] == "Bearer access-1"
     assert not (set(request.headers) & {"openai-organization", "x-injected"})
     assert request.headers["User-Agent"] != "private-caller"
