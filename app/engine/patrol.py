@@ -21,7 +21,7 @@ from sqlalchemy.orm import sessionmaker
 
 from app.alerts import send_ops_alert
 from app.config import settings
-from app.engine import accounting, adapters, credentials, model_discovery, reconcile, router as ch_router, subscription_accounts
+from app.engine import account_pool, accounting, adapters, credentials, model_discovery, reconcile, router as ch_router, subscription_accounts
 from app.engine.state_store import state_store
 from app.models import RelayChannel, utcnow
 
@@ -238,6 +238,7 @@ async def run_patrol_cycle_once(session_factory: sessionmaker, *, probe_channels
             return await probe_single_channel(session_factory, cid)
 
     results = list(await asyncio.gather(*(_probe_bounded(cid) for cid in targets)))
+    pool_patrol = await account_pool.patrol_account_pools(session_factory)
     with session_factory() as db:
         low_pools = evaluate_pool_health(db, notify=True)
 
@@ -247,6 +248,7 @@ async def run_patrol_cycle_once(session_factory: sessionmaker, *, probe_channels
         "recovered_daily_caps": recovered_daily,
         "results": results,
         "low_pools": low_pools,
+        "account_pool_patrol": pool_patrol,
     }
 
 

@@ -358,6 +358,17 @@ async def resolve_channel_credential(
 
     proxy_url = _decrypt_proxy(channel)
 
+    if auth_type == "account_pool":
+        from app.engine import account_pool
+
+        lease = account_pool.acquire_pool_account(
+            db, channel, preferred_credential_id=preferred_credential_id,
+        )
+        if lease is None:
+            raise CredentialError(f"Channel {channel.id} account_pool has no active accounts")
+        account_pool.release_pool_account(lease)
+        return lease.credential
+
     if auth_type == "api_key":
         creds_meta = _decrypt_json(channel.credentials_enc)
         extra_headers = creds_meta.get("extra_headers") if isinstance(creds_meta.get("extra_headers"), dict) else {}

@@ -38,7 +38,7 @@ def test_reversible_migrations_upgrade_and_downgrade(tmp_path) -> None:
         conn.execute(text("CREATE TABLE relay_usage_logs (id INTEGER PRIMARY KEY, api_key_id INTEGER)"))
 
     applied = upgrade(eng)
-    assert len(applied) == 11
+    assert len(applied) == 12
     cols_usage = {c["name"] for c in inspect(eng).get_columns("relay_usage_logs")}
     assert {"cache_read_tokens", "cache_creation_tokens", "saved_amount_usd"}.issubset(cols_usage)
     cols_ch = {c["name"] for c in inspect(eng).get_columns("relay_channels")}

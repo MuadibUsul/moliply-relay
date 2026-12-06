@@ -34,7 +34,7 @@ from app.crypto import create_jwt, decrypt_text, encrypt_text, hash_password
 from app.database import SessionLocal, get_db
 from app import email_service
 from app.engine import (
-    accounting, adapters, credentials, model_discovery, operator_analytics, patrol, pricing, reconcile, risk, router as ch_router,
+    account_pool, accounting, adapters, credentials, model_discovery, operator_analytics, patrol, pricing, reconcile, risk, router as ch_router,
     subscription_accounts,
 )
 from app.engine.state_store import state_store
@@ -44,6 +44,8 @@ from app.models import (
     RelayGroup,
     RelayModelPrice,
     RelayOperatingExpense,
+    RelayPoolAccount,
+    RelayPoolProxy,
     RelayRedeemCode,
     RelayReconciliationReport,
     RelayTopupOrder,
@@ -88,7 +90,7 @@ def _require_internal_secret(x_relay_internal_secret: str | None = Header(defaul
 class ChannelCreate(BaseModel):
     name: str = Field(min_length=2, max_length=96)
     protocol: str = Field(pattern=r"^(anthropic|openai|gemini)$")
-    auth_type: str = Field(default="api_key", pattern=r"^(api_key|oauth_token|cce_pool|gcp_service_account)$")
+    auth_type: str = Field(default="api_key", pattern=r"^(api_key|oauth_token|cce_pool|gcp_service_account|account_pool)$")
     base_url: str = Field(min_length=8, max_length=256)
     api_key: str = Field(default="")
     credentials: dict[str, Any] = Field(default_factory=dict)
@@ -223,6 +225,7 @@ def _ser_ch(
     *,
     wm_override: tuple[float, dict] | None = None,
     inflight_override: int | None = None,
+    pool_stats_override: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     today_str = utcnow().strftime("%Y-%m-%d")
     wm_factor, wm_detail = wm_override if wm_override is not None else state_store.get_channel_watermark(ch.id)
@@ -240,6 +243,9 @@ def _ser_ch(
         "pool_tag": ch.pool_tag or "",
         "protocol": ch.protocol,
         "auth_type": ch.auth_type,
+        **({
+            "pool_stats": pool_stats_override or {"active": 0, "cooldown": 0, "refreshing": 0, "banned": 0, "disabled": 0, "total": 0, "healthy_ratio": 0.0},
+        } if ch.auth_type == account_pool.ACCOUNT_POOL_AUTH else {}),
         **({
             "subscription_connected": bool(ch.credentials_enc),
             "subscription_limited": limited,
@@ -538,14 +544,16 @@ def list_channels(
         ids = [r.id for r in rows]
         wm_map = state_store.get_channel_watermarks_batch(ids)
         in_map = state_store.count_slots_batch([f"ch:{cid}" for cid in ids])
-        return {"channels": [_ser_ch(r, wm_override=wm_map.get(r.id), inflight_override=in_map.get(f"ch:{r.id}", 0)) for r in rows]}
+        pool_map = account_pool.get_all_pool_channel_stats(db) if any(r.auth_type == account_pool.ACCOUNT_POOL_AUTH for r in rows) else {}
+        return {"channels": [_ser_ch(r, wm_override=wm_map.get(r.id), inflight_override=in_map.get(f"ch:{r.id}", 0), pool_stats_override=pool_map.get(r.id)) for r in rows]}
     total = ordered.count()
     rows = ordered.offset((page - 1) * page_size).limit(page_size).all()
     ids = [r.id for r in rows]
     wm_map = state_store.get_channel_watermarks_batch(ids)
     in_map = state_store.count_slots_batch([f"ch:{cid}" for cid in ids])
+    pool_map = account_pool.get_all_pool_channel_stats(db) if any(r.auth_type == account_pool.ACCOUNT_POOL_AUTH for r in rows) else {}
     return {
-        "channels": [_ser_ch(r, wm_override=wm_map.get(r.id), inflight_override=in_map.get(f"ch:{r.id}", 0)) for r in rows],
+        "channels": [_ser_ch(r, wm_override=wm_map.get(r.id), inflight_override=in_map.get(f"ch:{r.id}", 0), pool_stats_override=pool_map.get(r.id)) for r in rows],
         "page": page,
         "page_size": page_size,
         "total": total,
@@ -560,7 +568,7 @@ def create_channel(body: ChannelCreate, background_tasks: BackgroundTasks, db: S
     api_key = body.api_key.strip()
     if len(name) < 2:
         raise HTTPException(status_code=422, detail="渠道名称至少需要 2 个字符")
-    if body.auth_type != "cce_pool":
+    if body.auth_type not in {"cce_pool", "account_pool"}:
         _validate_channel_secret(body.auth_type, api_key, body.credentials)
     ch = RelayChannel(
         name=name,
@@ -982,7 +990,7 @@ def update_channel(channel_id: int, payload: dict[str, Any], db: Session = Depen
     if "protocol" in payload or "request_paths" in payload:
         ch.request_paths_json = _validate_channel_paths(ch.protocol, payload.get("request_paths", ch.request_paths_json))
     if "auth_type" in payload:
-        if payload["auth_type"] not in ("api_key", "oauth_token", "cce_pool", "gcp_service_account"):
+        if payload["auth_type"] not in ("api_key", "oauth_token", "cce_pool", "gcp_service_account", "account_pool"):
             raise HTTPException(status_code=422, detail="渠道鉴权模式无效")
         ch.auth_type = payload["auth_type"]
     if "pool_tag" in payload:
@@ -1828,3 +1836,267 @@ def bridge_revoke_by_order(order_no: str, db: Session = Depends(get_db)) -> dict
     count = accounting.revoke_keys_by_order(db, order_no)
     db.commit()
     return {"order_no": order_no, "revoked_count": count}
+
+
+# ---------------------------------------------------------------------------
+# Account Pool Channel (`auth_type == 'account_pool'`) & Proxy Pool Admin APIs
+# ---------------------------------------------------------------------------
+
+class PoolProxyCreate(BaseModel):
+    name: str = Field(min_length=2, max_length=96)
+    proxy_url: str = Field(min_length=8, max_length=512)
+    max_accounts: int = Field(default=5, ge=1, le=500)
+
+
+class PoolAccountBatchAdd(BaseModel):
+    label: str = Field(default="", max_length=120)
+    access_token: str = Field(default="")
+    refresh_token: str = Field(default="")
+    token_url: str = Field(default="", max_length=256)
+    auth_scheme: str = Field(default="", max_length=24)
+    proxy_id: int | None = None
+    proxy_url: str = Field(default="", max_length=512)
+    weight: int = Field(default=10, ge=1, le=1000)
+    remaining_quota: int = Field(default=100, ge=1, le=100000)
+    max_concurrency: int = Field(default=4, ge=1, le=100)
+    lines: list[str] = Field(default_factory=list, max_length=500)
+    auto_assign_proxy: bool = Field(default=True)
+
+
+class PoolAccountUpdate(BaseModel):
+    label: str | None = Field(default=None, max_length=120)
+    status: str | None = Field(default=None, pattern=r"^(ACTIVE|COOLDOWN|REFRESHING|BANNED|DISABLED)$")
+    access_token: str | None = None
+    refresh_token: str | None = None
+    token_url: str | None = Field(default=None, max_length=256)
+    proxy_id: int | None = None
+    proxy_url: str | None = Field(default=None, max_length=512)
+    weight: int | None = Field(default=None, ge=1, le=1000)
+    remaining_quota: int | None = Field(default=None, ge=1, le=100000)
+    max_concurrency: int | None = Field(default=None, ge=1, le=100)
+
+
+def _ser_pool_acct(a: RelayPoolAccount, proxy_names: dict[int, str] | None = None) -> dict[str, Any]:
+    inflight = state_store.count_slots(f"pool_acct:{a.id}")
+    return {
+        "id": a.id,
+        "channel_id": a.channel_id,
+        "label": a.label or f"#{a.id}",
+        "auth_scheme": a.auth_scheme,
+        "has_refresh_token": bool(a.refresh_token_enc),
+        "token_url": a.token_url,
+        "token_expires_at": a.token_expires_at.isoformat() + "Z" if a.token_expires_at else None,
+        "proxy_id": a.proxy_id,
+        "proxy_name": (proxy_names or {}).get(a.proxy_id, "") if a.proxy_id else ("独立代理" if a.proxy_url_enc else "直连"),
+        "status": a.status,
+        "weight": a.weight,
+        "remaining_quota": a.remaining_quota,
+        "max_concurrency": a.max_concurrency,
+        "inflight": inflight,
+        "consecutive_failures": a.consecutive_failures,
+        "cooldown_until": a.cooldown_until.isoformat() + "Z" if a.cooldown_until else None,
+        "ban_reason": a.ban_reason,
+        "last_used_at": a.last_used_at.isoformat() + "Z" if a.last_used_at else None,
+        "last_checked_at": a.last_checked_at.isoformat() + "Z" if a.last_checked_at else None,
+    }
+
+
+@admin_router.get("/pool/proxies")
+def list_pool_proxies(db: Session = Depends(get_db)) -> dict[str, Any]:
+    proxies = db.query(RelayPoolProxy).order_by(RelayPoolProxy.id.asc()).all()
+    counts = dict(
+        db.query(RelayPoolAccount.proxy_id, func.count(RelayPoolAccount.id))
+        .filter(RelayPoolAccount.proxy_id.isnot(None))
+        .group_by(RelayPoolAccount.proxy_id)
+        .all()
+    )
+    return {
+        "proxies": [
+            {
+                "id": p.id,
+                "name": p.name,
+                "max_accounts": p.max_accounts,
+                "bound_accounts": int(counts.get(p.id, 0)),
+                "status": p.status,
+                "last_error": p.last_error,
+            }
+            for p in proxies
+        ]
+    }
+
+
+@admin_router.post("/pool/proxies")
+def create_pool_proxy(body: PoolProxyCreate, db: Session = Depends(get_db)) -> dict[str, Any]:
+    name = body.name.strip()
+    if db.query(RelayPoolProxy).filter(RelayPoolProxy.name == name).first():
+        raise HTTPException(status_code=409, detail="代理名称已存在")
+    clean_url = _validate_channel_url(body.proxy_url, proxy=True)
+    p = RelayPoolProxy(name=name, proxy_url_enc=encrypt_text(clean_url), max_accounts=body.max_accounts)
+    db.add(p)
+    db.commit()
+    db.refresh(p)
+    return {"id": p.id, "name": p.name, "max_accounts": p.max_accounts, "status": p.status}
+
+
+@admin_router.delete("/pool/proxies/{proxy_id}")
+def delete_pool_proxy(proxy_id: int, db: Session = Depends(get_db)) -> dict[str, Any]:
+    p = db.get(RelayPoolProxy, proxy_id)
+    if p is None:
+        raise HTTPException(status_code=404, detail="代理节点不存在")
+    db.delete(p)
+    db.commit()
+    adapters.evict_upstream_client(f"pool-proxy:{proxy_id}")
+    return {"deleted": True, "id": proxy_id}
+
+
+@admin_router.get("/channels/{channel_id}/pool/accounts")
+def list_channel_pool_accounts(channel_id: int, db: Session = Depends(get_db)) -> dict[str, Any]:
+    ch = db.get(RelayChannel, channel_id)
+    if ch is None:
+        raise HTTPException(status_code=404, detail="渠道不存在")
+    accts = db.query(RelayPoolAccount).filter(RelayPoolAccount.channel_id == channel_id).order_by(RelayPoolAccount.id.asc()).all()
+    p_names = {p.id: p.name for p in db.query(RelayPoolProxy).all()}
+    return {
+        "channel_id": channel_id,
+        "channel_name": ch.name,
+        "protocol": ch.protocol,
+        "stats": account_pool.get_channel_pool_stats(db, channel_id),
+        "accounts": [_ser_pool_acct(a, p_names) for a in accts],
+    }
+
+
+def _pick_auto_proxy_id(db: Session) -> int | None:
+    proxies = db.query(RelayPoolProxy).filter(RelayPoolProxy.status == "ACTIVE").order_by(RelayPoolProxy.id.asc()).all()
+    if not proxies:
+        return None
+    counts = dict(
+        db.query(RelayPoolAccount.proxy_id, func.count(RelayPoolAccount.id))
+        .filter(RelayPoolAccount.proxy_id.isnot(None))
+        .group_by(RelayPoolAccount.proxy_id)
+        .all()
+    )
+    candidates = [(int(counts.get(p.id, 0)), p.id) for p in proxies if int(counts.get(p.id, 0)) < int(p.max_accounts or 5)]
+    if not candidates:
+        return None
+    candidates.sort()
+    return candidates[0][1]
+
+
+@admin_router.post("/channels/{channel_id}/pool/accounts")
+def add_channel_pool_accounts(channel_id: int, body: PoolAccountBatchAdd, db: Session = Depends(get_db)) -> dict[str, Any]:
+    ch = db.get(RelayChannel, channel_id)
+    if ch is None:
+        raise HTTPException(status_code=404, detail="渠道不存在")
+    if ch.auth_type != account_pool.ACCOUNT_POOL_AUTH:
+        raise HTTPException(status_code=400, detail="仅号池模式 (account_pool) 渠道支持挂载号池账号")
+
+    default_scheme = body.auth_scheme.strip().lower() or account_pool._default_auth_scheme(ch.protocol)
+    created: list[RelayPoolAccount] = []
+
+    raw_items: list[tuple[str, str, str]] = []
+    if body.lines:
+        for idx, raw in enumerate(body.lines, start=1):
+            s = raw.strip()
+            if not s or s.startswith("#"):
+                continue
+            parts = [p.strip() for p in s.split("|")]
+            if len(parts) == 1:
+                raw_items.append((f"{ch.name}-#{idx}", parts[0], ""))
+            elif len(parts) == 2:
+                raw_items.append((parts[0] or f"{ch.name}-#{idx}", parts[1], ""))
+            else:
+                raw_items.append((parts[0] or f"{ch.name}-#{idx}", parts[1], parts[2]))
+    elif body.access_token.strip():
+        raw_items.append((body.label.strip() or f"{ch.name}-acct", body.access_token.strip(), body.proxy_url.strip()))
+    else:
+        raise HTTPException(status_code=422, detail="请提供至少一条 Token 或账号")
+
+    for label, tok, row_proxy in raw_items:
+        pid = body.proxy_id
+        p_url_enc = ""
+        if row_proxy:
+            p_url_enc = encrypt_text(_validate_channel_url(row_proxy, proxy=True))
+            pid = None
+        elif pid is None and body.auto_assign_proxy:
+            pid = _pick_auto_proxy_id(db)
+        acct = RelayPoolAccount(
+            channel_id=channel_id,
+            label=label[:120],
+            auth_scheme=default_scheme,
+            access_token_enc=encrypt_text(tok),
+            refresh_token_enc=encrypt_text(body.refresh_token.strip()) if body.refresh_token.strip() else "",
+            token_url=body.token_url.strip()[:256],
+            proxy_id=pid,
+            proxy_url_enc=p_url_enc,
+            weight=body.weight,
+            remaining_quota=body.remaining_quota,
+            max_concurrency=body.max_concurrency,
+            status="ACTIVE",
+        )
+        db.add(acct)
+        db.flush()
+        created.append(acct)
+
+    db.commit()
+    p_names = {p.id: p.name for p in db.query(RelayPoolProxy).all()}
+    return {
+        "added": len(created),
+        "stats": account_pool.get_channel_pool_stats(db, channel_id),
+        "accounts": [_ser_pool_acct(a, p_names) for a in created],
+    }
+
+
+@admin_router.patch("/channels/{channel_id}/pool/accounts/{account_id}")
+def update_channel_pool_account(
+    channel_id: int, account_id: int, body: PoolAccountUpdate, db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    acct = db.query(RelayPoolAccount).filter(RelayPoolAccount.id == account_id, RelayPoolAccount.channel_id == channel_id).first()
+    if acct is None:
+        raise HTTPException(status_code=404, detail="号池账号不存在")
+    if body.label is not None:
+        acct.label = body.label.strip()[:120]
+    if body.status is not None:
+        acct.status = body.status
+        if body.status == "ACTIVE":
+            acct.cooldown_until = None
+            acct.consecutive_failures = 0
+            acct.ban_reason = ""
+    if body.access_token is not None and body.access_token.strip():
+        acct.access_token_enc = encrypt_text(body.access_token.strip())
+    if body.refresh_token is not None:
+        acct.refresh_token_enc = encrypt_text(body.refresh_token.strip()) if body.refresh_token.strip() else ""
+    if body.token_url is not None:
+        acct.token_url = body.token_url.strip()[:256]
+    if body.proxy_id is not None:
+        acct.proxy_id = body.proxy_id if body.proxy_id > 0 else None
+    if body.proxy_url is not None:
+        clean_p = _validate_channel_url(body.proxy_url, proxy=True) if body.proxy_url.strip() else ""
+        acct.proxy_url_enc = encrypt_text(clean_p) if clean_p else ""
+    if body.weight is not None:
+        acct.weight = body.weight
+    if body.remaining_quota is not None:
+        acct.remaining_quota = body.remaining_quota
+    if body.max_concurrency is not None:
+        acct.max_concurrency = body.max_concurrency
+    db.commit()
+    p_names = {p.id: p.name for p in db.query(RelayPoolProxy).all()}
+    return _ser_pool_acct(acct, p_names)
+
+
+@admin_router.delete("/channels/{channel_id}/pool/accounts/{account_id}")
+def delete_channel_pool_account(channel_id: int, account_id: int, db: Session = Depends(get_db)) -> dict[str, Any]:
+    acct = db.query(RelayPoolAccount).filter(RelayPoolAccount.id == account_id, RelayPoolAccount.channel_id == channel_id).first()
+    if acct is None:
+        raise HTTPException(status_code=404, detail="号池账号不存在")
+    db.delete(acct)
+    db.commit()
+    return {"deleted": True, "id": account_id}
+
+
+@admin_router.post("/channels/{channel_id}/pool/accounts/{account_id}/probe")
+async def probe_channel_pool_account_route(channel_id: int, account_id: int, db: Session = Depends(get_db)) -> dict[str, Any]:
+    ch = db.get(RelayChannel, channel_id)
+    acct = db.query(RelayPoolAccount).filter(RelayPoolAccount.id == account_id, RelayPoolAccount.channel_id == channel_id).first()
+    if ch is None or acct is None:
+        raise HTTPException(status_code=404, detail="渠道或号池账号不存在")
+    return await account_pool.probe_pool_account(db, ch, acct)

@@ -362,30 +362,49 @@ async def _exchange_code(
     }, expires_at, models
 
 
+SUBSCRIPTION_MAX_CONCURRENCY = 1
+SUBSCRIPTION_RPM_LIMIT = 24
+SUBSCRIPTION_STICKY_TTL_SECONDS = 1800
+
+
 def _save_channel(
-    db: Session, partner: _Partner, credentials_payload: dict[str, str], expires_at: datetime, models: list[str],
+    db: Session,
+    partner: _Partner,
+    credentials_payload: dict[str, str],
+    expires_at: datetime,
+    models: list[str],
+    *,
+    proxy_url: str = "",
 ) -> int | None:
     if db.get(RelayGroup, partner.group) is None:
         return None
     name = f"ChatGPT subscription {credentials_payload['subscription_subject']}"
     insert = postgres_insert if db.get_bind().dialect.name == "postgresql" else sqlite_insert
     encrypted = encrypt_text(json.dumps(credentials_payload))
+    proxy_enc = encrypt_text(proxy_url.strip()) if proxy_url and proxy_url.strip() else ""
     now = utcnow()
+    update_fields: dict[str, Any] = {
+        "credentials_enc": encrypted,
+        "token_expires_at": expires_at,
+        "models_json": models,
+        "status": case((RelayChannel.status == "AUTH_EXPIRED", "DISABLED"), else_=RelayChannel.status),
+        "last_error": case((RelayChannel.status == "AUTH_EXPIRED", ""), else_=RelayChannel.last_error),
+        "updated_at": now,
+    }
+    if proxy_enc:
+        update_fields["proxy_url_enc"] = proxy_enc
     stmt = insert(RelayChannel).values(
         name=name, protocol="openai", auth_type=_CHANNEL_AUTH, group_slug=partner.group,
-        base_url=_RESOURCE, pool_tag=_POOL_TAG, credentials_enc=encrypted, token_expires_at=expires_at,
+        base_url=_RESOURCE, pool_tag=_POOL_TAG, credentials_enc=encrypted, proxy_url_enc=proxy_enc,
+        token_expires_at=expires_at,
         models_json=models, request_paths_json=["/v1/responses"], allowed_groups_json=[],
+        max_concurrency=SUBSCRIPTION_MAX_CONCURRENCY,
+        rpm_limit=SUBSCRIPTION_RPM_LIMIT,
+        sticky_ttl_seconds=SUBSCRIPTION_STICKY_TTL_SECONDS,
         status="DISABLED", created_at=now, updated_at=now,
     ).on_conflict_do_update(
         index_elements=[RelayChannel.name],
-        set_={
-            "credentials_enc": encrypted,
-            "token_expires_at": expires_at,
-            "models_json": models,
-            "status": case((RelayChannel.status == "AUTH_EXPIRED", "DISABLED"), else_=RelayChannel.status),
-            "last_error": case((RelayChannel.status == "AUTH_EXPIRED", ""), else_=RelayChannel.last_error),
-            "updated_at": now,
-        },
+        set_=update_fields,
         where=(RelayChannel.protocol == "openai") & (RelayChannel.auth_type == _CHANNEL_AUTH)
         & (RelayChannel.group_slug == partner.group) & (RelayChannel.base_url == _RESOURCE),
     ).returning(RelayChannel.id)
@@ -665,7 +684,18 @@ async def _gemini_grant(attempt: dict[str, Any], code: str) -> _ManualGrant:
 _MANUAL_GRANTS = {"anthropic": _claude_grant, "gemini": _gemini_grant}
 
 
-def _save_manual_channel(db: Session, provider: subscription_accounts.SubscriptionProvider, group: str, grant: _ManualGrant) -> int | None:
+def _save_manual_channel(
+    db: Session,
+    provider: subscription_accounts.SubscriptionProvider,
+    group: str,
+    grant: _ManualGrant,
+    *,
+    proxy_url: str = "",
+    activate: bool = False,
+    max_concurrency: int = SUBSCRIPTION_MAX_CONCURRENCY,
+    sticky_ttl_seconds: int = SUBSCRIPTION_STICKY_TTL_SECONDS,
+    custom_label: str = "",
+) -> int | None:
     """Create or update the channel for this account and return its id.
 
     The name is derived from a hash of the provider subject, so re-authorizing
@@ -673,7 +703,8 @@ def _save_manual_channel(db: Session, provider: subscription_accounts.Subscripti
     """
     if db.get(RelayGroup, group) is None:
         return None
-    name = f"{provider.label} {grant.subject[:16]}"
+    suffix = f" ({custom_label.strip()[:24]})" if custom_label and custom_label.strip() else ""
+    name = f"{provider.label} {grant.subject[:16]}{suffix}"[:96]
     payload: dict[str, Any] = {
         "provider": provider.key,
         "client_id": _manual_client_id(provider),
@@ -690,22 +721,39 @@ def _save_manual_channel(db: Session, provider: subscription_accounts.Subscripti
     insert = postgres_insert if db.get_bind().dialect.name == "postgresql" else sqlite_insert
     now = utcnow()
     encrypted = encrypt_text(json.dumps(payload))
+    proxy_enc = encrypt_text(proxy_url.strip()) if proxy_url and proxy_url.strip() else ""
+    initial_status = "ACTIVE" if activate else "DISABLED"
+    update_fields: dict[str, Any] = {
+        "credentials_enc": encrypted,
+        "token_expires_at": utcnow() + timedelta(seconds=grant.expires_in),
+        "models_json": models,
+        "status": (
+            "ACTIVE"
+            if activate
+            else case((RelayChannel.status == "AUTH_EXPIRED", "DISABLED"), else_=RelayChannel.status)
+        ),
+        "last_error": (
+            ""
+            if activate
+            else case((RelayChannel.status == "AUTH_EXPIRED", ""), else_=RelayChannel.last_error)
+        ),
+        "updated_at": now,
+    }
+    if proxy_enc:
+        update_fields["proxy_url_enc"] = proxy_enc
     stmt = insert(RelayChannel).values(
         name=name, protocol=provider.protocol, auth_type=provider.auth_type, group_slug=group,
         base_url=provider.base_url, pool_tag=provider.pool_tag, credentials_enc=encrypted,
+        proxy_url_enc=proxy_enc,
         token_expires_at=utcnow() + timedelta(seconds=grant.expires_in),
         models_json=models, request_paths_json=list(provider.request_paths), allowed_groups_json=[],
-        status="DISABLED", created_at=now, updated_at=now,
+        max_concurrency=max(1, int(max_concurrency)),
+        rpm_limit=SUBSCRIPTION_RPM_LIMIT,
+        sticky_ttl_seconds=max(60, int(sticky_ttl_seconds)),
+        status=initial_status, created_at=now, updated_at=now,
     ).on_conflict_do_update(
         index_elements=[RelayChannel.name],
-        set_={
-            "credentials_enc": encrypted,
-            "token_expires_at": utcnow() + timedelta(seconds=grant.expires_in),
-            "models_json": models,
-            "status": case((RelayChannel.status == "AUTH_EXPIRED", "DISABLED"), else_=RelayChannel.status),
-            "last_error": case((RelayChannel.status == "AUTH_EXPIRED", ""), else_=RelayChannel.last_error),
-            "updated_at": now,
-        },
+        set_=update_fields,
         where=(RelayChannel.protocol == provider.protocol) & (RelayChannel.auth_type == provider.auth_type)
         & (RelayChannel.group_slug == group),
     ).returning(RelayChannel.id)
@@ -774,7 +822,8 @@ async def complete_manual_subscription(
         raise HTTPException(status_code=400, detail=str(exc)) from None
     except (httpx.HTTPError, ValueError, OverflowError):
         raise HTTPException(status_code=502, detail="upstream_error") from None
-    channel_id = await run_in_threadpool(_save_manual_channel, db, provider, group, grant)
+    proxy_url = str(payload.get("proxy_url") or "").strip()
+    channel_id = await run_in_threadpool(_save_manual_channel, db, provider, group, grant, proxy_url=proxy_url)
     if channel_id is None:
         raise HTTPException(status_code=503, detail="subscription group is not configured")
     return {"provider": provider.key, "channel_id": channel_id, "account": grant.subject[:16]}
@@ -796,21 +845,25 @@ class _ImportRow:
     line: int
     refresh_token: str
     project: str = ""
+    proxy_url: str = ""
 
 
 def _parse_import_line(raw: str, provider: subscription_accounts.SubscriptionProvider) -> _ImportRow | None:
-    """Accept `refresh_token`, and the `<token>|project` form Gemini needs."""
+    """Accept `refresh_token`, `<token>|project`, or `<token>|project|proxy_url`."""
     value = raw.strip()
     if not value or value.startswith("#"):
         return None
-    token, _, project = value.partition("|")
-    token = token.strip()
+    parts = value.split("|", 2)
+    token = parts[0].strip()
+    project = parts[1].strip() if len(parts) >= 2 else ""
+    proxy_url = parts[2].strip() if len(parts) >= 3 else ""
     if not re.fullmatch(r"[!-~]{4,%d}" % _MAX_IMPORT_LINE, token):
         raise _FlowError("invalid_token")
-    project = project.strip()
     if project and (provider.key != "gemini" or not _PROJECT_ID.fullmatch(project)):
         raise _FlowError("invalid_project")
-    return _ImportRow(0, token, project)
+    if proxy_url and not re.match(r"^(https?|socks5h?)://", proxy_url, re.I):
+        raise _FlowError("invalid_proxy")
+    return _ImportRow(0, token, project, proxy_url)
 
 
 async def _import_one(provider: subscription_accounts.SubscriptionProvider, row: _ImportRow) -> _ManualGrant:
@@ -917,7 +970,7 @@ async def import_subscription_accounts(
         for row, result in zip(rows, results):
             if isinstance(result, _FlowError):
                 failed.append({"line": row.line, "code": result.args[0] if result.args else "upstream_error"})
-            elif _save_manual_channel(db, provider, group, result) is not None:
+            elif _save_manual_channel(db, provider, group, result, proxy_url=row.proxy_url) is not None:
                 created += 1
             else:
                 failed.append({"line": row.line, "code": "save_failed"})

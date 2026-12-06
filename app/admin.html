@@ -492,6 +492,7 @@
                 <label class="lbl">鉴权模式</label>
                 <select class="field" id="ch-auth">
                   <option value="api_key">商业 API Key</option>
+                  <option value="account_pool">号池模式 (多账号 Token 调度池)</option>
                   <option value="gcp_service_account">Google Cloud 服务账号 (JSON)</option>
                   <option value="oauth_token">标准 OAuth2 令牌</option>
                   <option value="cce_pool">CCE 本地通道</option>
@@ -2222,12 +2223,13 @@
             <b>#${c.id} ${esc(channelLabel)}</b>${c.pool_tag ? ` <span class="badge" style="font-family:var(--mono)">${esc(c.pool_tag)}</span>` : ''}${c.has_proxy ? ` <span class="badge" title="已绑定独立出口代理">Proxy</span>` : ''}
             <div style="font-size:11px;color:var(--ink-3)">${esc(c.base_url)} · ${esc((c.models||['*']).join(','))}${mapCnt ? ` (+${mapCnt}映射)` : ''}</div>
           </td>
-          <td style="font-family:var(--mono);font-size:11.5px">${esc(c.protocol)} · ${esc(c.group_slug)}<div style="font-size:10.5px;color:var(--ink-3)">${managed ? (authorized ? `${providerLabel} 订阅授权` : '订阅授权已断开') : esc(c.auth_type)}</div></td>
+          <td style="font-family:var(--mono);font-size:11.5px">${esc(c.protocol)} · ${esc(c.group_slug)}<div style="font-size:10.5px;color:var(--ink-3)">${managed ? (authorized ? `${providerLabel} 订阅授权` : '订阅授权已断开') : (c.auth_type === 'account_pool' ? `号池 · Active ${(c.pool_stats?.active||0)}/${(c.pool_stats?.total||0)}` : esc(c.auth_type))}</div></td>
           <td style="font-family:var(--mono);font-size:11px"><div>总 ${totCap}${dayCap ? ` · ${dayCap}` : ''}</div>${meterHtml}<div>${wmBadge}</div></td>
           <td style="font-family:var(--mono);font-size:11.5px">P${c.priority} · ${c.inflight}/${c.max_concurrency} · ${c.cost_multiplier}x</td>
           <td><span class="badge ${limited ? 'b-warn' : (c.status === 'ACTIVE' ? 'b-good' : (c.status === 'DISABLED' ? 'b-warn' : 'b-bad'))}">${limited ? '订阅限额' : esc(c.status)}</span>${limited ? `<div class="ops-muted">${retryAt ? `可于 ${esc(retryAt)} 后重试` : '请在厂商后台查看用量'}</div>` : (c.last_error ? `<div style="font-size:10.5px;color:var(--bad);max-width:190px;overflow:hidden;text-overflow:ellipsis" title="${esc(c.last_error)}">${esc(c.last_error)}</div>` : '')}</td>
           <td>
             <div style="display:flex;gap:5px;flex-wrap:wrap">
+              ${c.auth_type === 'account_pool' ? `<button class="btn btn-primary" onclick="openPoolMgr(${c.id})">管理号池</button>` : ''}
               ${canToggle ? `<button class="btn" onclick="probeCh(${c.id})">探活</button>` : ''}
               ${managed ? `<button class="btn" onclick="guideSubscriptionReauthorization(${c.id})">重新授权</button>` : `<button class="btn" onclick="openEditCh(${c.id})">编辑</button>`}
               ${canToggle ? `<button class="btn" onclick="toggleChStatus(${c.id}, '${c.status === 'ACTIVE' ? 'DISABLED' : 'ACTIVE'}')">${c.status === 'ACTIVE' ? '暂停' : '启用'}</button>` : ''}
@@ -2334,8 +2336,8 @@
         }
 
         const secret = document.getElementById('ch-key').value.trim();
-        if (!secret && authType !== 'cce_pool') throw new Error('请填写上游凭证');
-        const creds = authType === 'api_key' ? {} : parseChannelCredential(secret, authType);
+        if (!secret && authType !== 'cce_pool' && authType !== 'account_pool') throw new Error('请填写上游凭证');
+        const creds = (authType === 'api_key' || authType === 'account_pool') ? {} : parseChannelCredential(secret, authType);
         await api('/api/v1/admin/relay/channels', {
           method: 'POST',
           body: JSON.stringify({
@@ -2978,7 +2980,158 @@
       } catch (err) { toast(err.message); }
     }
 
+    let POOL_MGR_CH_ID = null;
+
+    function openPoolMgr(chId) {
+      POOL_MGR_CH_ID = chId;
+      document.getElementById('pool-mgr-modal').style.display = 'flex';
+      loadPoolMgrData();
+    }
+    function closePoolMgr() {
+      document.getElementById('pool-mgr-modal').style.display = 'none';
+      POOL_MGR_CH_ID = null;
+    }
+    async function loadPoolMgrData() {
+      if (!POOL_MGR_CH_ID) return;
+      try {
+        const [acRes, pxRes] = await Promise.all([
+          api(`/api/v1/admin/relay/channels/${POOL_MGR_CH_ID}/pool/accounts`),
+          api('/api/v1/admin/relay/pool/proxies'),
+        ]);
+        const st = acRes.stats || {};
+        document.getElementById('pm-title').textContent = `号池管理 · #${acRes.channel_id} ${acRes.channel_name} (${acRes.protocol})`;
+        document.getElementById('pm-stats').innerHTML =
+          `<span class="badge b-good">Active ${st.active||0}</span> ` +
+          `<span class="badge b-warn">Cooldown ${st.cooldown||0}</span> ` +
+          `<span class="badge">Refreshing ${st.refreshing||0}</span> ` +
+          `<span class="badge b-bad">Banned ${st.banned||0}</span> ` +
+          `<span class="badge" style="font-family:var(--mono)">水位 ${Math.round((st.healthy_ratio||0)*100)}%</span>`;
+
+        const pxSel = document.getElementById('pm-proxy-sel');
+        pxSel.innerHTML = `<option value="">自动按 1:N 分配代理池（或直连）</option>` +
+          (pxRes.proxies || []).map(p => `<option value="${p.id}">${esc(p.name)} (${p.bound_accounts}/${p.max_accounts})</option>`).join('');
+
+        document.getElementById('pm-proxies-list').innerHTML = (pxRes.proxies || []).map(p =>
+          `<span class="badge" style="margin:2px;font-family:var(--mono)">${esc(p.name)} · ${p.bound_accounts}/${p.max_accounts} <a href="#" onclick="delPoolProxy(${p.id});return false" style="color:var(--bad);margin-left:4px">×</a></span>`
+        ).join('') || `<span style="font-size:11.5px;color:var(--ink-3)">暂无独立代理节点（默认直连）</span>`;
+
+        const statusCls = s => s === 'ACTIVE' ? 'b-good' : (s === 'COOLDOWN' || s === 'REFRESHING' ? 'b-warn' : 'b-bad');
+        document.getElementById('pm-acct-tbody').innerHTML = (acRes.accounts || []).map(a => `
+          <tr>
+            <td><b>#${a.id} ${esc(a.label)}</b><div style="font-size:10.5px;color:var(--ink-3)">${esc(a.proxy_name)} · 权重 ${a.weight} · 配额 ${a.remaining_quota}</div></td>
+            <td style="font-family:var(--mono);font-size:11.5px">${a.inflight}/${a.max_concurrency}</td>
+            <td><span class="badge ${statusCls(a.status)}">${esc(a.status)}</span>${a.ban_reason ? `<div style="font-size:10.5px;color:var(--bad)">${esc(a.ban_reason)}</div>` : ''}</td>
+            <td>
+              <div style="display:flex;gap:4px;flex-wrap:wrap">
+                <button class="btn" onclick="probePoolAcct(${a.id})">探活</button>
+                ${a.status !== 'ACTIVE' ? `<button class="btn" onclick="setPoolAcctStatus(${a.id},'ACTIVE')">恢复</button>` : `<button class="btn" onclick="setPoolAcctStatus(${a.id},'DISABLED')">禁用</button>`}
+                <button class="btn btn-danger" onclick="delPoolAcct(${a.id})">删除</button>
+              </div>
+            </td>
+          </tr>`).join('') || `<tr><td colspan="4" style="text-align:center;color:var(--ink-3);padding:18px">号池为空，请在上方粘贴 Token / 账号批量导入</td></tr>`;
+      } catch (err) { toast(err.message); }
+    }
+    async function addPoolAccounts(e) {
+      e.preventDefault();
+      if (!POOL_MGR_CH_ID) return;
+      const lines = document.getElementById('pm-lines').value.split('\n').map(s => s.trim()).filter(s => s && !s.startsWith('#'));
+      if (!lines.length) { toast('请至少输入一条 Token 或账号'); return; }
+      const pidVal = document.getElementById('pm-proxy-sel').value;
+      try {
+        const res = await api(`/api/v1/admin/relay/channels/${POOL_MGR_CH_ID}/pool/accounts`, {
+          method: 'POST',
+          body: JSON.stringify({
+            lines,
+            proxy_id: pidVal ? Number(pidVal) : null,
+            auto_assign_proxy: !pidVal,
+            max_concurrency: Number(document.getElementById('pm-conc').value) || 4,
+            weight: Number(document.getElementById('pm-weight').value) || 10,
+          }),
+        });
+        document.getElementById('pm-lines').value = '';
+        toast(`✓ 成功导入 ${res.added} 个账号至号池`);
+        loadPoolMgrData();
+        loadAll();
+      } catch (err) { toast(err.message); }
+    }
+    async function addPoolProxy() {
+      const name = document.getElementById('pm-px-name').value.trim();
+      const url = document.getElementById('pm-px-url').value.trim();
+      const maxA = Number(document.getElementById('pm-px-max').value) || 5;
+      if (!name || !url) { toast('请填写代理名称和代理地址 (http:// 或 socks5://)'); return; }
+      try {
+        await api('/api/v1/admin/relay/pool/proxies', { method: 'POST', body: JSON.stringify({ name, proxy_url: url, max_accounts: maxA }) });
+        document.getElementById('pm-px-name').value = '';
+        document.getElementById('pm-px-url').value = '';
+        toast('✓ 代理节点已添加');
+        loadPoolMgrData();
+      } catch (err) { toast(err.message); }
+    }
+    async function delPoolProxy(id) {
+      if (!confirm('确认删除该出口代理节点？')) return;
+      try { await api(`/api/v1/admin/relay/pool/proxies/${id}`, { method: 'DELETE' }); loadPoolMgrData(); } catch (err) { toast(err.message); }
+    }
+    async function probePoolAcct(id) {
+      try {
+        const r = await api(`/api/v1/admin/relay/channels/${POOL_MGR_CH_ID}/pool/accounts/${id}/probe`, { method: 'POST' });
+        toast(r.ok ? `✓ 账号 #${id} 探活通过 (${r.latency_ms}ms)` : `✗ 账号 #${id} 探活异常 (${r.status}: ${r.status_code || r.detail || ''})`);
+        loadPoolMgrData(); loadAll();
+      } catch (err) { toast(err.message); }
+    }
+    async function setPoolAcctStatus(id, status) {
+      try {
+        await api(`/api/v1/admin/relay/channels/${POOL_MGR_CH_ID}/pool/accounts/${id}`, { method: 'PATCH', body: JSON.stringify({ status }) });
+        loadPoolMgrData(); loadAll();
+      } catch (err) { toast(err.message); }
+    }
+    async function delPoolAcct(id) {
+      if (!confirm('确认移除该号池账号？')) return;
+      try {
+        await api(`/api/v1/admin/relay/channels/${POOL_MGR_CH_ID}/pool/accounts/${id}`, { method: 'DELETE' });
+        loadPoolMgrData(); loadAll();
+      } catch (err) { toast(err.message); }
+    }
+
     if (TOKEN) loadAll(); else showAuth();
   </script>
+
+  <div id="pool-mgr-modal" style="display:none;position:fixed;inset:0;background:rgba(4,10,20,0.72);z-index:999;align-items:center;justify-content:center;padding:20px">
+    <div style="background:var(--bg-card,#0d1726);border:1px solid var(--border,#1e2d45);border-radius:12px;width:min(880px,96vw);max-height:90vh;overflow:auto;padding:20px;box-shadow:0 20px 60px rgba(0,0,0,0.5)">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+        <div>
+          <h3 id="pm-title" style="margin:0;font-size:16px">号池管理</h3>
+          <div id="pm-stats" style="margin-top:6px"></div>
+        </div>
+        <button class="btn" onclick="closePoolMgr()">关闭</button>
+      </div>
+
+      <div style="padding:12px;border:1px solid var(--border,#1e2d45);border-radius:8px;margin-bottom:12px">
+        <div style="font-size:12px;font-weight:600;margin-bottom:6px">出口代理池（1 Proxy IP : N Accounts 隔离）</div>
+        <div id="pm-proxies-list" style="margin-bottom:8px"></div>
+        <div style="display:grid;grid-template-columns:1fr 2fr 80px auto;gap:6px">
+          <input class="field" id="pm-px-name" placeholder="节点名如 jp-res-01" />
+          <input class="field" id="pm-px-url" placeholder="http://user:pass@ip:port 或 socks5://..." />
+          <input class="field" id="pm-px-max" type="number" value="5" min="1" title="单代理最大绑定账号数" />
+          <button class="btn" type="button" onclick="addPoolProxy()">添加代理</button>
+        </div>
+      </div>
+
+      <form onsubmit="addPoolAccounts(event)" style="padding:12px;border:1px solid var(--border,#1e2d45);border-radius:8px;margin-bottom:12px">
+        <div style="font-size:12px;font-weight:600;margin-bottom:6px">批量导入账号 / Token（每行一条：<code>token</code> 或 <code>备注|token|独立代理URL</code>）</div>
+        <textarea class="field" id="pm-lines" rows="3" placeholder="sk-xxx-1&#10;acct-a@mail.com|sk-xxx-2|http://proxy:8080"></textarea>
+        <div style="display:grid;grid-template-columns:2fr 1fr 1fr auto;gap:8px;margin-top:8px">
+          <select class="field" id="pm-proxy-sel"></select>
+          <input class="field" id="pm-conc" type="number" value="4" min="1" placeholder="单号并发" title="单账号最大并发" />
+          <input class="field" id="pm-weight" type="number" value="10" min="1" placeholder="权重" title="调度权重" />
+          <button class="btn btn-primary" type="submit">批量入池</button>
+        </div>
+      </form>
+
+      <table class="tbl" style="width:100%">
+        <thead><tr><th>账号 / 代理</th><th>并发</th><th>状态机</th><th>操作</th></tr></thead>
+        <tbody id="pm-acct-tbody"></tbody>
+      </table>
+    </div>
+  </div>
 </body>
 </html>

@@ -30,10 +30,10 @@ from app.billing_routes import billing_router
 from app.config import settings
 from app.crypto import decrypt_text
 from app.database import SessionLocal, get_db, init_db
-from app.engine import accounting, adapters, credentials, model_discovery, patrol, pricing, readiness, risk, router as ch_router, session_fp, status_api, subscription_accounts
+from app.engine import account_pool, accounting, adapters, credentials, model_discovery, patrol, pricing, readiness, risk, router as ch_router, session_fp, status_api, subscription_accounts
 from app.engine.state_store import state_store
 from app.engine.streams import RelayStreamingResponse, StreamMonitor, UpstreamStreamPump
-from app.models import RelayApiKey, RelayChannel, RelayUsageLog, RelayUser, RelayUserByokKey, utcnow
+from app.models import RelayApiKey, RelayChannel, RelayPoolAccount, RelayUsageLog, RelayUser, RelayUserByokKey, utcnow
 from app.subscription_routes import subscription_admin_router, subscription_callback_router
 
 logger = logging.getLogger(__name__)
@@ -748,166 +748,266 @@ async def _proxy(
         )
         if cur_binding is not None and int(cur_binding.get("channel_id", -1)) == cid:
             preferred_cred_id = str(cur_binding.get("credential_id") or "")
-        try:
-            cred = await credentials.resolve_channel_credential(
-                db, ch, preferred_credential_id=preferred_cred_id,
-            )
-        except credentials.CredentialError as exc:
-            ch_router.release_channel_slot(cid, slot_id)
-            if is_probe:
-                if isinstance(exc, credentials.CredentialRefreshUnavailable):
-                    state_store.release_probe(cid)
-                else:
-                    ch_router.record_channel_failure(db, cid, reason="upstream_credential_error", was_probe=True)
-            last_err, last_code = "Upstream credentials unavailable", 503
-            if managed is not None:
-                if not isinstance(exc, credentials.CredentialRefreshUnavailable):
-                    ch_router.evict_dead_pool_channel(db, cid, status="AUTH_EXPIRED", reason="upstream_credential_error", expected_credentials_enc=ch.credentials_enc)
-                break
-            continue
-        if managed is None and (ch.sticky_ttl_seconds is None or int(ch.sticky_ttl_seconds) > 0):
-            eff_pin_ttl = sticky_ttl_hint if sticky_ttl_hint is not None else (
-                int(settings.sticky_session_ttl_seconds or 600) if int(ch.sticky_ttl_seconds or 0) in (0, 300) else int(ch.sticky_ttl_seconds)
-            )
-            ch_router.repin_session_sticky(
-                eff_group,
-                user_scope,
-                model,
-                sess_fp,
-                cid,
-                ttl_seconds=eff_pin_ttl,
-                credential_id=cred.credential_id,
-                account_id=cred.account_id,
-                expected_old_channel_id=tried[-2] if len(tried) >= 2 else None,
-            )
 
-        if managed is not None:
-            if managed.key == "openai":
-                # Bridged and native calls both land on the plan's only route.
-                url = credentials.CHATGPT_SUBSCRIPTION_RESOURCE + "/responses"
-            elif managed.key == "anthropic":
-                url = managed.base_url + path
-            else:
-                gemini_model = ""
-                try:
-                    send_body, gemini_model = adapters.prepare_gemini_subscription_request(
-                        metered_body, model, credentials.subscription_project(ch), session_id=sess_fp,
-                    )
-                except ValueError as exc:
+        is_pool_channel = (ch.auth_type or "").strip().lower() == account_pool.ACCOUNT_POOL_AUTH
+        pool_excluded: set[int] = set()
+        max_pool_tries = 3 if is_pool_channel else 1
+        pool_lease: account_pool.PoolAccountLease | None = None
+        resp: httpx.Response | None = None
+        cred: credentials.ResolvedCredential | None = None
+        abort_outer = False
+
+        for pool_try in range(max_pool_tries):
+            pool_lease = None
+            if is_pool_channel:
+                pool_lease = account_pool.acquire_pool_account(
+                    db,
+                    ch,
+                    preferred_credential_id=preferred_cred_id if pool_try == 0 else "",
+                    exclude_account_ids=pool_excluded,
+                )
+                if pool_lease is None:
                     ch_router.release_channel_slot(cid, slot_id)
-                    last_err, last_code = str(exc), 400
-                    break
-                eff_model = gemini_model
-                action = "streamGenerateContent" if is_stream else "generateContent"
-                url = f"{managed.base_url}/v1internal:{action}" + ("?alt=sse" if is_stream else "")
-            headers = _managed_request_headers(managed.key, cred, is_stream, dict(request.headers))
-            # Per-channel proxy only; plan traffic must not pick up ambient env proxies.
-            client = adapters.get_upstream_client(cid, cred.proxy_url, trust_env=False)
-        else:
-            upstream_path = "/v1/chat/completions" if anth_to_oai_bridged else path
-            url = _upstream_url(ch.base_url, upstream_path, query)
-            incoming_hdrs = dict(request.headers)
-            if anth_to_oai_bridged:
-                incoming_hdrs = {k: v for k, v in incoming_hdrs.items() if not k.lower().startswith("anthropic-")}
-            headers = adapters.build_upstream_headers(incoming_hdrs, cred)
-            client = adapters.get_upstream_client(cid, cred.proxy_url)
-
-        for auth_try in range(2):
-            try:
-                if is_stream:
-                    req_obj = client.build_request(
-                        request.method,
-                        url,
-                        headers=headers,
-                        content=send_body,
-                        timeout=adapters.build_upstream_timeout(
-                            connect_override=min(float(settings.upstream_connect_timeout or 10.0), fb_timeout),
-                        ),
-                    )
-                    resp = await asyncio.wait_for(client.send(req_obj, stream=True), timeout=fb_timeout)
-                else:
-                    resp = await asyncio.wait_for(
-                        client.request(request.method, url, headers=headers, content=send_body),
-                        timeout=max(fb_timeout, 30.0) if ch.first_byte_timeout_sec == 15 else fb_timeout,
-                    )
-            except (httpx.HTTPError, asyncio.TimeoutError) as exc:
-                ch_router.release_channel_slot(cid, slot_id)
-                ch_router.record_channel_failure(db, cid, reason=f"net:{type(exc).__name__}", was_probe=is_probe)
-                last_err, last_code = f"Upstream network/timeout: {type(exc).__name__}", 504 if isinstance(exc, (httpx.TimeoutException, asyncio.TimeoutError)) else 502
-                break
-
-            if resp.status_code == 401 and cred.refreshable and auth_try == 0:
-                await resp.aclose()
-                try:
-                    cred = await credentials.resolve_channel_credential(db, ch, force_refresh=True, rejected_token=cred.secret)
-                    if managed is not None:
-                        headers = _managed_request_headers(managed.key, cred, is_stream, dict(request.headers))
-                        attempt_credential = ch.credentials_enc
+                    if pool_try == 0:
+                        if is_probe:
+                            ch_router.record_channel_failure(db, cid, reason="account_pool_empty", was_probe=True)
+                        last_err, last_code = "Account pool channel has no active accounts", 503
                     else:
-                        headers = adapters.build_upstream_headers(dict(request.headers), cred)
-                    continue
+                        ch_router.record_channel_failure(db, cid, reason="account_pool_exhausted", was_probe=is_probe)
+                    break
+                pool_excluded.add(pool_lease.account_id)
+                cred = pool_lease.credential
+            else:
+                try:
+                    cred = await credentials.resolve_channel_credential(
+                        db, ch, preferred_credential_id=preferred_cred_id,
+                    )
                 except credentials.CredentialError as exc:
                     ch_router.release_channel_slot(cid, slot_id)
-                    if isinstance(exc, credentials.CredentialRefreshUnavailable):
-                        if is_probe:
+                    if is_probe:
+                        if isinstance(exc, credentials.CredentialRefreshUnavailable):
                             state_store.release_probe(cid)
-                    else:
-                        ch_router.evict_dead_pool_channel(db, cid, status="AUTH_EXPIRED", reason="upstream_refresh_failed", expected_credentials_enc=attempt_credential if managed is not None else None)
-                    last_err, last_code = "Upstream credential refresh unavailable", 503
+                        else:
+                            ch_router.record_channel_failure(db, cid, reason="upstream_credential_error", was_probe=True)
+                    last_err, last_code = "Upstream credentials unavailable", 503
+                    if managed is not None:
+                        if not isinstance(exc, credentials.CredentialRefreshUnavailable):
+                            ch_router.evict_dead_pool_channel(db, cid, status="AUTH_EXPIRED", reason="upstream_credential_error", expected_credentials_enc=ch.credentials_enc)
+                        abort_outer = True
                     break
 
-            if managed is not None and not 200 <= resp.status_code < 300:
-                status = resp.status_code
-                last_headers = _managed_response_headers(managed.key, resp, cred.secret, False)
-                last_error_code = await _managed_response_error(managed.key, resp) or "upstream_error"
-                if status == 429 and last_error_code == "upstream_error":
-                    last_error_code = _managed_limit_code(managed)
-                last_err = _managed_error_message(managed.key, last_error_code)
-                last_code = status if 400 <= status < 600 else 502
-                await _close_stream(resp)
-                ch_router.release_channel_slot(cid, slot_id)
-                if is_probe:
-                    state_store.release_probe(cid)
-                if status == 429:
-                    retry_after = ch_router.parse_retry_after_seconds(
-                        {"Retry-After": resp.headers.get("Retry-After", "")}, max_seconds=86400 * 365,
-                    )
-                    if retry_after is not None:
-                        last_headers["Retry-After"] = str(retry_after)
-                    if ch_router.record_subscription_limit(db, cid, attempt_credential, retry_after, last_error_code):
-                        ch_router.retain_subscription_affinity(eff_group, user_scope, model, cid, retry_after, managed.key, sess_fp)
-                elif status == 401 or last_error_code in managed.reauth_error_codes:
-                    ch_router.evict_dead_pool_channel(db, cid, status="AUTH_EXPIRED", reason=last_error_code, expected_credentials_enc=attempt_credential)
-                break
+            if managed is None and (ch.sticky_ttl_seconds is None or int(ch.sticky_ttl_seconds) > 0):
+                eff_pin_ttl = sticky_ttl_hint if sticky_ttl_hint is not None else (
+                    int(settings.sticky_session_ttl_seconds or 600) if int(ch.sticky_ttl_seconds or 0) in (0, 300) else int(ch.sticky_ttl_seconds)
+                )
+                ch_router.repin_session_sticky(
+                    eff_group,
+                    user_scope,
+                    model,
+                    sess_fp,
+                    cid,
+                    ttl_seconds=eff_pin_ttl,
+                    credential_id=cred.credential_id,
+                    account_id=cred.account_id,
+                    expected_old_channel_id=tried[-2] if len(tried) >= 2 else None,
+                )
 
-            if resp.status_code in {401, 402, 403}:
-                sc = resp.status_code
-                await resp.aclose()
-                ch_router.release_channel_slot(cid, slot_id)
-                if cred.credential_id.startswith("sub:"):
-                    state_store.set_subkey_cooldown(cid, cred.credential_id, ttl_seconds=300)
-                if ch.auth_type in {"oauth_token", "cce_pool"} and sc in {401, 403}:
-                    ch_router.evict_dead_pool_channel(
-                        db,
-                        cid,
-                        status="AUTH_EXPIRED" if sc == 401 else "DISABLED_BANNED",
-                        reason=f"upstream_http_{sc}",
-                    )
+            if managed is not None:
+                if managed.key == "openai":
+                    # Bridged and native calls both land on the plan's only route.
+                    url = credentials.CHATGPT_SUBSCRIPTION_RESOURCE + "/responses"
+                elif managed.key == "anthropic":
+                    url = managed.base_url + path
                 else:
-                    ch_router.record_channel_failure(db, cid, reason=f"upstream_auth_{sc}", was_probe=is_probe)
-                last_err, last_code = f"Upstream channel credential/quota error ({sc})", 502
+                    gemini_model = ""
+                    try:
+                        send_body, gemini_model = adapters.prepare_gemini_subscription_request(
+                            metered_body, model, credentials.subscription_project(ch), session_id=sess_fp,
+                        )
+                    except ValueError as exc:
+                        ch_router.release_channel_slot(cid, slot_id)
+                        last_err, last_code = str(exc), 400
+                        abort_outer = True
+                        break
+                    eff_model = gemini_model
+                    action = "streamGenerateContent" if is_stream else "generateContent"
+                    url = f"{managed.base_url}/v1internal:{action}" + ("?alt=sse" if is_stream else "")
+                headers = _managed_request_headers(managed.key, cred, is_stream, dict(request.headers))
+                # Per-channel proxy only; plan traffic must not pick up ambient env proxies.
+                client = adapters.get_upstream_client(cid, cred.proxy_url, trust_env=False)
+            else:
+                upstream_path = "/v1/chat/completions" if anth_to_oai_bridged else path
+                url = _upstream_url(ch.base_url, upstream_path, query)
+                incoming_hdrs = dict(request.headers)
+                if anth_to_oai_bridged:
+                    incoming_hdrs = {k: v for k, v in incoming_hdrs.items() if not k.lower().startswith("anthropic-")}
+                headers = adapters.build_upstream_headers(incoming_hdrs, cred)
+                client_pool_key: int | str = pool_lease.proxy_key if pool_lease is not None else cid
+                client = adapters.get_upstream_client(client_pool_key, cred.proxy_url)
+
+            pool_retry_next = False
+            for auth_try in range(2):
+                try:
+                    if is_stream:
+                        req_obj = client.build_request(
+                            request.method,
+                            url,
+                            headers=headers,
+                            content=send_body,
+                            timeout=adapters.build_upstream_timeout(
+                                connect_override=min(float(settings.upstream_connect_timeout or 10.0), fb_timeout),
+                            ),
+                        )
+                        cand_resp = await asyncio.wait_for(client.send(req_obj, stream=True), timeout=fb_timeout)
+                    else:
+                        cand_resp = await asyncio.wait_for(
+                            client.request(request.method, url, headers=headers, content=send_body),
+                            timeout=max(fb_timeout, 30.0) if ch.first_byte_timeout_sec == 15 else fb_timeout,
+                        )
+                except (httpx.HTTPError, asyncio.TimeoutError) as exc:
+                    last_err, last_code = f"Upstream network/timeout: {type(exc).__name__}", 504 if isinstance(exc, (httpx.TimeoutException, asyncio.TimeoutError)) else 502
+                    if pool_lease is not None:
+                        account_pool.release_pool_account(pool_lease)
+                        account_pool.transition_account_cooldown(
+                            db, pool_lease.account_id, reason=f"net:{type(exc).__name__}", short_cooldown=True,
+                        )
+                        pool_lease = None
+                        if pool_try + 1 < max_pool_tries:
+                            pool_retry_next = True
+                            break
+                    ch_router.release_channel_slot(cid, slot_id)
+                    ch_router.record_channel_failure(db, cid, reason=f"net:{type(exc).__name__}", was_probe=is_probe)
+                    break
+
+                if cand_resp.status_code == 401 and cred.refreshable and auth_try == 0:
+                    await cand_resp.aclose()
+                    if pool_lease is not None:
+                        acct_obj = db.get(RelayPoolAccount, pool_lease.account_id)
+                        if acct_obj is not None and await account_pool.refresh_pool_account_token(db, ch, acct_obj):
+                            cred, _ = account_pool._build_credential(db, ch, acct_obj)
+                            headers = adapters.build_upstream_headers(incoming_hdrs, cred)
+                            continue
+                        account_pool.release_pool_account(pool_lease)
+                        account_pool.transition_account_banned(db, pool_lease.account_id, channel_name=ch.name, reason="http_401_refresh_failed")
+                        pool_lease = None
+                        last_err, last_code = "Upstream pool account token refresh failed", 502
+                        if pool_try + 1 < max_pool_tries:
+                            pool_retry_next = True
+                            break
+                        ch_router.release_channel_slot(cid, slot_id)
+                        ch_router.record_channel_failure(db, cid, reason="pool_refresh_failed", was_probe=is_probe)
+                        break
+                    try:
+                        cred = await credentials.resolve_channel_credential(db, ch, force_refresh=True, rejected_token=cred.secret)
+                        if managed is not None:
+                            headers = _managed_request_headers(managed.key, cred, is_stream, dict(request.headers))
+                            attempt_credential = ch.credentials_enc
+                        else:
+                            headers = adapters.build_upstream_headers(dict(request.headers), cred)
+                        continue
+                    except credentials.CredentialError as exc:
+                        ch_router.release_channel_slot(cid, slot_id)
+                        if isinstance(exc, credentials.CredentialRefreshUnavailable):
+                            if is_probe:
+                                state_store.release_probe(cid)
+                        else:
+                            ch_router.evict_dead_pool_channel(db, cid, status="AUTH_EXPIRED", reason="upstream_refresh_failed", expected_credentials_enc=attempt_credential if managed is not None else None)
+                        last_err, last_code = "Upstream credential refresh unavailable", 503
+                        break
+
+                if managed is not None and not 200 <= cand_resp.status_code < 300:
+                    status = cand_resp.status_code
+                    last_headers = _managed_response_headers(managed.key, cand_resp, cred.secret, False)
+                    last_error_code = await _managed_response_error(managed.key, cand_resp) or "upstream_error"
+                    if status == 429 and last_error_code == "upstream_error":
+                        last_error_code = _managed_limit_code(managed)
+                    last_err = _managed_error_message(managed.key, last_error_code)
+                    last_code = status if 400 <= status < 600 else 502
+                    await _close_stream(cand_resp)
+                    ch_router.release_channel_slot(cid, slot_id)
+                    if is_probe:
+                        state_store.release_probe(cid)
+                    if status == 429:
+                        retry_after = ch_router.parse_retry_after_seconds(
+                            {"Retry-After": cand_resp.headers.get("Retry-After", "")}, max_seconds=86400 * 365,
+                        )
+                        if retry_after is not None:
+                            last_headers["Retry-After"] = str(retry_after)
+                        if ch_router.record_subscription_limit(db, cid, attempt_credential, retry_after, last_error_code):
+                            ch_router.retain_subscription_affinity(eff_group, user_scope, model, cid, retry_after, managed.key, sess_fp)
+                    elif status == 401 or last_error_code in managed.reauth_error_codes:
+                        ch_router.evict_dead_pool_channel(db, cid, status="AUTH_EXPIRED", reason=last_error_code, expected_credentials_enc=attempt_credential)
+                    break
+
+                if cand_resp.status_code in {401, 402, 403}:
+                    sc = cand_resp.status_code
+                    await cand_resp.aclose()
+                    last_err, last_code = f"Upstream channel credential/quota error ({sc})", 502
+                    if pool_lease is not None:
+                        account_pool.release_pool_account(pool_lease)
+                        account_pool.transition_account_banned(
+                            db, pool_lease.account_id, channel_name=ch.name, reason=f"http_{sc}",
+                        )
+                        pool_lease = None
+                        if pool_try + 1 < max_pool_tries:
+                            pool_retry_next = True
+                            break
+                        ch_router.release_channel_slot(cid, slot_id)
+                        ch_router.record_channel_failure(db, cid, reason=f"pool_auth_{sc}", was_probe=is_probe)
+                        break
+                    ch_router.release_channel_slot(cid, slot_id)
+                    if cred.credential_id.startswith("sub:"):
+                        state_store.set_subkey_cooldown(cid, cred.credential_id, ttl_seconds=300)
+                    if ch.auth_type in {"oauth_token", "cce_pool"} and sc in {401, 403}:
+                        ch_router.evict_dead_pool_channel(
+                            db,
+                            cid,
+                            status="AUTH_EXPIRED" if sc == 401 else "DISABLED_BANNED",
+                            reason=f"upstream_http_{sc}",
+                        )
+                    else:
+                        ch_router.record_channel_failure(db, cid, reason=f"upstream_auth_{sc}", was_probe=is_probe)
+                    break
+
+                if cand_resp.status_code in _RETRYABLE:
+                    sc = cand_resp.status_code
+                    ra = ch_router.parse_retry_after_seconds(cand_resp.headers)
+                    await cand_resp.aclose()
+                    last_err, last_code = f"Upstream HTTP {sc}", sc
+                    if pool_lease is not None:
+                        account_pool.release_pool_account(pool_lease)
+                        account_pool.transition_account_cooldown(
+                            db,
+                            pool_lease.account_id,
+                            retry_after_seconds=ra,
+                            reason=f"http_{sc}",
+                            short_cooldown=(sc != 429),
+                        )
+                        pool_lease = None
+                        if pool_try + 1 < max_pool_tries:
+                            pool_retry_next = True
+                            break
+                        ch_router.release_channel_slot(cid, slot_id)
+                        ch_router.record_channel_failure(db, cid, reason=f"pool_http_{sc}", retry_after_seconds=ra, was_probe=is_probe)
+                        break
+                    ch_router.release_channel_slot(cid, slot_id)
+                    if sc == 429 and cred.credential_id.startswith("sub:"):
+                        state_store.set_subkey_cooldown(cid, cred.credential_id, ttl_seconds=ra or 60)
+                    ch_router.record_channel_failure(db, cid, reason=f"http_{sc}", retry_after_seconds=ra, was_probe=is_probe)
+                    break
+
+                resp = cand_resp
                 break
 
-            if resp.status_code in _RETRYABLE:
-                sc = resp.status_code
-                ra = ch_router.parse_retry_after_seconds(resp.headers)
-                await resp.aclose()
-                ch_router.release_channel_slot(cid, slot_id)
-                if sc == 429 and cred.credential_id.startswith("sub:"):
-                    state_store.set_subkey_cooldown(cid, cred.credential_id, ttl_seconds=ra or 60)
-                ch_router.record_channel_failure(db, cid, reason=f"http_{sc}", retry_after_seconds=ra, was_probe=is_probe)
-                last_err, last_code = f"Upstream HTTP {sc}", sc
+            if resp is not None or not pool_retry_next:
                 break
+
+        if abort_outer or (resp is None and managed is not None):
+            break
+        if resp is None or cred is None:
+            continue
+
+        for _dispatch_once in (0,):
 
             if is_stream:
                 if managed is None and resp.status_code < 400:
@@ -918,6 +1018,8 @@ async def _proxy(
                 out_h["Cache-Control"] = "no-cache, no-transform"
                 out_h["X-Accel-Buffering"] = "no"
                 out_h["x-moliply-channel"] = str(cid)
+                if pool_lease is not None:
+                    out_h["x-moliply-pool-account"] = str(pool_lease.account_id)
                 out_h["x-moliply-group"] = eff_group
                 out_h["x-moliply-session-fp"] = sess_fp
 
@@ -967,6 +1069,9 @@ async def _proxy(
                     except (httpx.HTTPError, OSError) as exc:
                         await pump.close()
                         await _close_stream(resp)
+                        if pool_lease is not None:
+                            account_pool.release_pool_account(pool_lease)
+                            account_pool.transition_account_cooldown(db, pool_lease.account_id, reason=f"pre_ttfb:{type(exc).__name__}", short_cooldown=True)
                         ch_router.release_channel_slot(cid, slot_id)
                         ch_router.record_channel_failure(db, cid, reason=f"pre_ttfb:{type(exc).__name__}", was_probe=is_probe)
                         last_err, last_code = f"Upstream pre-TTFB stream error: {type(exc).__name__}", 502
@@ -984,6 +1089,9 @@ async def _proxy(
                             err_tag = monitor.upstream_error_code or "stream_error_frame"
                             await pump.close()
                             await _close_stream(resp)
+                            if pool_lease is not None:
+                                account_pool.release_pool_account(pool_lease)
+                                account_pool.transition_account_cooldown(db, pool_lease.account_id, reason=f"pre_ttfb:{err_tag}", short_cooldown=True)
                             ch_router.release_channel_slot(cid, slot_id)
                             ch_router.record_channel_failure(db, cid, reason=f"pre_ttfb:{err_tag}", was_probe=is_probe)
                             last_err, last_code = f"Upstream error frame before TTFB: {err_tag}", 502
@@ -1020,7 +1128,7 @@ async def _proxy(
                     ):
                         yield out_chunk
 
-                async def _finish_stream(interruption: str, r=resp, ch_id=cid, s_id=slot_id, probe_flag=is_probe, upstream_model=eff_model, mult=cm, g_mult=grp_mult, g_slug=eff_group, kid=api_key.id, rid=req_id, est_in=est_in_tok, provider=managed, expected_cred=attempt_credential) -> None:
+                async def _finish_stream(interruption: str, r=resp, ch_id=cid, s_id=slot_id, probe_flag=is_probe, upstream_model=eff_model, mult=cm, g_mult=grp_mult, g_slug=eff_group, kid=api_key.id, rid=req_id, est_in=est_in_tok, provider=managed, expected_cred=attempt_credential, _pool_lease=pool_lease) -> None:
                     try:
                         await _close_stream(r)
                         error_code = monitor.finish(r.status_code, interruption)
@@ -1105,6 +1213,7 @@ async def _proxy(
                     finally:
                         if managed is not None and probe_flag:
                             state_store.release_probe(ch_id)
+                        account_pool.release_pool_account(_pool_lease)
                         ch_router.release_channel_slot(ch_id, s_id)
                         state_store.release_slot(f"grp:{g_slug}", rid)
 
@@ -1199,13 +1308,17 @@ async def _proxy(
                         actual_total_tokens=usage.input_tokens + usage.output_tokens + usage.cache_read_tokens + usage.cache_creation_tokens + usage.cache_creation_1h_tokens,
                     )
                     risk.evaluate_spend_anomaly(db, key_id=api_key.id, user_email=owner_email, cost_usd=retail, model=model)
+                resp_hdrs = {"x-moliply-channel": str(cid), "x-moliply-group": eff_group, "x-moliply-session-fp": sess_fp}
+                if pool_lease is not None:
+                    resp_hdrs["x-moliply-pool-account"] = str(pool_lease.account_id)
                 return Response(
                     content=content,
                     status_code=sc,
                     media_type=resp.headers.get("content-type", "application/json"),
-                    headers={"x-moliply-channel": str(cid), "x-moliply-group": eff_group, "x-moliply-session-fp": sess_fp},
+                    headers=resp_hdrs,
                 )
             finally:
+                account_pool.release_pool_account(pool_lease)
                 ch_router.release_channel_slot(cid, slot_id)
                 state_store.release_slot(f"grp:{eff_group}", req_id)
 

@@ -412,7 +412,7 @@ def _schedule_client_close(client: httpx.AsyncClient | None) -> None:
 
 
 def get_upstream_client(
-    channel_id: int, proxy_url: str | None, *, trust_env: bool = True,
+    channel_id: int | str, proxy_url: str | None, *, trust_env: bool = True,
 ) -> httpx.AsyncClient:
     """Reuse a persistent AsyncClient for the channel's transport with LRU cap."""
     key = (channel_id, proxy_url or "", trust_env)

@@ -371,6 +371,67 @@ def _down_0011(conn) -> None:
     _drop_col_if_present(conn, "relay_usage_logs", "saved_amount_usd")
 
 
+def _up_0012(conn) -> None:
+    auto_pk = "SERIAL PRIMARY KEY" if conn.dialect.name == "postgresql" else "INTEGER PRIMARY KEY AUTOINCREMENT"
+    if not _has_table(conn, "relay_pool_proxies"):
+        conn.execute(
+            text(
+                f"""
+                CREATE TABLE relay_pool_proxies (
+                    id {auto_pk},
+                    name VARCHAR(96) NOT NULL UNIQUE,
+                    proxy_url_enc TEXT NOT NULL,
+                    max_accounts INTEGER NOT NULL DEFAULT 5,
+                    status VARCHAR(24) NOT NULL DEFAULT 'ACTIVE',
+                    last_error VARCHAR(256) NOT NULL DEFAULT '',
+                    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )
+                """
+            )
+        )
+    if not _has_table(conn, "relay_pool_accounts"):
+        conn.execute(
+            text(
+                f"""
+                CREATE TABLE relay_pool_accounts (
+                    id {auto_pk},
+                    channel_id INTEGER NOT NULL REFERENCES relay_channels(id) ON DELETE CASCADE,
+                    label VARCHAR(120) NOT NULL DEFAULT '',
+                    auth_scheme VARCHAR(24) NOT NULL DEFAULT 'bearer',
+                    access_token_enc TEXT NOT NULL DEFAULT '',
+                    refresh_token_enc TEXT NOT NULL DEFAULT '',
+                    token_url VARCHAR(256) NOT NULL DEFAULT '',
+                    token_expires_at TIMESTAMP NULL,
+                    extra_headers_json JSON NOT NULL DEFAULT '{{}}',
+                    proxy_id INTEGER NULL REFERENCES relay_pool_proxies(id) ON DELETE SET NULL,
+                    proxy_url_enc TEXT NOT NULL DEFAULT '',
+                    status VARCHAR(24) NOT NULL DEFAULT 'ACTIVE',
+                    weight INTEGER NOT NULL DEFAULT 10,
+                    remaining_quota INTEGER NOT NULL DEFAULT 100,
+                    max_concurrency INTEGER NOT NULL DEFAULT 4,
+                    consecutive_failures INTEGER NOT NULL DEFAULT 0,
+                    cooldown_until TIMESTAMP NULL,
+                    ban_reason VARCHAR(256) NOT NULL DEFAULT '',
+                    last_used_at TIMESTAMP NULL,
+                    last_checked_at TIMESTAMP NULL,
+                    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )
+                """
+            )
+        )
+        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_relay_pool_accounts_ch_status ON relay_pool_accounts (channel_id, status)"))
+        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_relay_pool_accounts_exp ON relay_pool_accounts (token_expires_at)"))
+
+
+def _down_0012(conn) -> None:
+    if _has_table(conn, "relay_pool_accounts"):
+        conn.execute(text("DROP TABLE relay_pool_accounts"))
+    if _has_table(conn, "relay_pool_proxies"):
+        conn.execute(text("DROP TABLE relay_pool_proxies"))
+
+
 MIGRATIONS: tuple[tuple[str, Callable, Callable], ...] = (
     ("0001_groups_and_isolation", _up_0001, _down_0001),
     ("0002_channel_ha_patrol", _up_0002, _down_0002),
@@ -383,6 +444,7 @@ MIGRATIONS: tuple[tuple[str, Callable, Callable], ...] = (
     ("0009_operator_analytics", _up_0009, _down_0009),
     ("0010_wise_checkout", _up_0010, _down_0010),
     ("0011_cache_savings_telemetry", _up_0011, _down_0011),
+    ("0012_account_pool_channel", _up_0012, _down_0012),
 )
 
 

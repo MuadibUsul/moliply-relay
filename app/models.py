@@ -283,3 +283,51 @@ class RelayUserByokKey(Base):
     last_status: Mapped[str] = mapped_column(String(64), nullable=False, default="")
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
+
+
+class RelayPoolProxy(Base):
+    """Isolated egress proxy node (HTTP/HTTPS/SOCKS5) shared at a fixed 1:N ratio by pool accounts."""
+
+    __tablename__ = "relay_pool_proxies"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    name: Mapped[str] = mapped_column(String(96), nullable=False, unique=True)
+    proxy_url_enc: Mapped[str] = mapped_column(Text, nullable=False)
+    max_accounts: Mapped[int] = mapped_column(Integer, nullable=False, default=5)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="ACTIVE", index=True)
+    last_error: Mapped[str] = mapped_column(String(256), nullable=False, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow, onupdate=utcnow)
+
+
+class RelayPoolAccount(Base):
+    """Upstream account/token mounted inside an `account_pool` RelayChannel.
+
+    State machine: ACTIVE -> COOLDOWN (429/timeout) / REFRESHING (token expiry) / BANNED (401/403) / DISABLED.
+    """
+
+    __tablename__ = "relay_pool_accounts"
+    __table_args__ = (Index("ix_relay_pool_accounts_ch_status", "channel_id", "status"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    channel_id: Mapped[int] = mapped_column(Integer, ForeignKey("relay_channels.id", ondelete="CASCADE"), nullable=False, index=True)
+    label: Mapped[str] = mapped_column(String(120), nullable=False, default="")
+    auth_scheme: Mapped[str] = mapped_column(String(24), nullable=False, default="bearer")
+    access_token_enc: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    refresh_token_enc: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    token_url: Mapped[str] = mapped_column(String(256), nullable=False, default="")
+    token_expires_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)
+    extra_headers_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    proxy_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("relay_pool_proxies.id", ondelete="SET NULL"), nullable=True, index=True)
+    proxy_url_enc: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="ACTIVE", index=True)
+    weight: Mapped[int] = mapped_column(Integer, nullable=False, default=10)
+    remaining_quota: Mapped[int] = mapped_column(Integer, nullable=False, default=100)
+    max_concurrency: Mapped[int] = mapped_column(Integer, nullable=False, default=4)
+    consecutive_failures: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    cooldown_until: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)
+    ban_reason: Mapped[str] = mapped_column(String(256), nullable=False, default="")
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    last_checked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow, onupdate=utcnow)
