@@ -1291,7 +1291,7 @@
         <div class="ft-col"><div class="label-mono" style="margin-bottom:10px;color:#7DD3FC" id="ft-c1">产品</div><a id="ftl-1" href="/models" onclick="switchView('models');return false;">模型广场</a><a id="ftl-2" href="/docs" onclick="switchView('docs');return false;">接入文档</a><a id="ftl-3" href="#pricing" onclick="goLandingSection('pricing');return false;">价格方案</a></div>
         <div class="ft-col"><div class="label-mono" style="margin-bottom:10px;color:#7DD3FC" id="ft-c2">工作台</div><a id="ftl-4" href="/workspace" onclick="switchView('workspace');return false;">活跃概览</a><a id="ftl-5" href="/workspace" onclick="switchView('workspace');setWsTab('keys');return false;">密钥管理</a><a id="ftl-6" href="/workspace" onclick="switchView('workspace');setWsTab('playground');return false;">在线演练场</a></div>
         <div class="ft-col"><div class="label-mono" style="margin-bottom:10px;color:#7DD3FC" id="ft-c3">充值与卡密</div><a id="ftl-7" href="#pricing" onclick="openCheckoutModal(5);return false;">轻量包 $5</a><a id="ftl-8" href="#pricing" onclick="openCheckoutModal(20);return false;">主力包 $20</a><a id="ftl-9" href="#pricing" onclick="openCheckoutModal(20, 'redeem');return false;">卡密兑换激活</a></div>
-        <div class="ft-col"><div class="label-mono" style="margin-bottom:10px;color:#7DD3FC" id="ft-c4">系统可观测</div><a id="ftl-10" href="/status" onclick="switchView('status');return false;">实时服务状态</a><a id="ftl-11" href="/v1/pricing" target="_blank" rel="noopener">费率 JSON</a><a id="ftl-12" href="/metrics" target="_blank" rel="noopener">Prometheus</a></div>
+        <div class="ft-col"><div class="label-mono" style="margin-bottom:10px;color:#7DD3FC" id="ft-c4">系统可观测</div><a id="ftl-10" href="/status" onclick="switchView('status');return false;">实时服务状态</a><a href="/transparency" target="_blank" rel="noopener">零留存透明审计</a><a id="ftl-11" href="/v1/pricing" target="_blank" rel="noopener">费率 JSON</a><a id="ftl-12" href="/metrics" target="_blank" rel="noopener">Prometheus</a></div>
       </div>
       <div class="ft-watermark">MOLIPLY</div>
       <div class="ft-bottom label-mono" style="color:#6D9BB8">
@@ -1697,6 +1697,7 @@
     </div>
     <div class="label-mono" style="display:inline-flex;align-items:center;gap:14px;font-size:11px">
       <a href="/docs" onclick="switchView('docs');return false;" style="color:var(--ink-2)">API DOCS</a>
+      <a href="/transparency" target="_blank" rel="noopener" style="color:var(--ink-2)">ZERO-RETENTION AUDIT</a>
       <a href="/status" onclick="switchView('status');return false;" style="color:var(--ok-green)">● SYSTEM STATUS</a>
     </div>
   </footer>

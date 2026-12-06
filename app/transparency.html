@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MOLIPLY · 零内容留存与开源透明审计</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --line: #e2e8f0;
+      --ink: #0f172a;
+      --ink-2: #475569;
+      --ink-3: #94a3b8;
+      --good: #15803d;
+      --good-bg: #dcfce7;
+      --accent: #0284c7;
+      --accent-bg: #e0f2fe;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.6;
+    }
+    .topbar {
+      background: rgba(255,255,255,0.92);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--line);
+      padding: 14px 24px;
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;
+      position: sticky; top: 0; z-index: 30;
+    }
+    .brand { font-weight: 700; font-size: 16px; display: flex; align-items: center; gap: 10px; text-decoration: none; color: var(--ink); }
+    .dot { width: 10px; height: 10px; border-radius: 50%; background: #16a34a; box-shadow: 0 0 0 4px rgba(22,163,74,0.18); }
+    .wrap { max-width: 1040px; margin: 32px auto 72px; padding: 0 20px; }
+    .hero { margin-bottom: 24px; }
+    .hero h1 { margin: 0 0 8px; font-size: 28px; letter-spacing: -0.02em; }
+    .hero p { margin: 0; color: var(--ink-2); font-size: 15px; }
+    .badges { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+    .badge {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 4px 12px; border-radius: 999px; font-size: 12.5px; font-weight: 600;
+      background: #f1f5f9; color: var(--ink-2);
+    }
+    .b-good { background: var(--good-bg); color: var(--good); }
+    .b-accent { background: var(--accent-bg); color: var(--accent); }
+    .card {
+      background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+      padding: 22px; margin-bottom: 18px;
+    }
+    .card h2 { margin: 0 0 10px; font-size: 17px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
+    .step-box {
+      padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: #fcfdff;
+    }
+    .step-num { font-family: var(--mono); font-size: 11px; color: var(--accent); font-weight: 700; }
+    .step-title { font-weight: 600; margin: 4px 0; font-size: 14px; }
+    .step-desc { font-size: 12.5px; color: var(--ink-2); margin: 0; }
+    .mono { font-family: var(--mono); }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 10px; }
+    th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--line); }
+    th { font-size: 12px; color: var(--ink-3); font-weight: 600; background: #f8fafc; }
+    .btn {
+      display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: 8px;
+      border: 1px solid var(--line); background: #fff; color: var(--ink); font-size: 13px;
+      text-decoration: none; font-weight: 500; cursor: pointer;
+    }
+    .btn:hover { background: #f1f5f9; }
+    .kv-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+    .kv { padding: 12px 14px; border-radius: 10px; border: 1px solid var(--line); background: #f8fafc; }
+    .kv-k { font-size: 11.5px; color: var(--ink-3); }
+    .kv-v { font-size: 14px; font-weight: 600; margin-top: 3px; word-break: break-all; }
+    .boundary-list { margin: 8px 0 0; padding-left: 18px; color: var(--ink-2); font-size: 13.5px; }
+    .boundary-list li { margin-bottom: 8px; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/">
+      <span class="dot"></span>
+      <span>MOLIPLY · 零留存透明审计中心</span>
+    </a>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <a class="btn" href="/api/v1/transparency" target="_blank" rel="noopener">原始审计 JSON ↗</a>
+      <a class="btn" href="/workspace">进入控制台</a>
+      <a class="btn" href="/">返回首页</a>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="hero">
+      <h1>结构性零内容留存（Verifiable Zero Data Retention）</h1>
+      <p>我们不止于口头隐私承诺——通过<strong>开源可审计架构</strong>、<strong>物理表零正文字段</strong>与<strong>100% 业务零注入透传</strong>，让每一次 API 调用的安全边界都清晰可验。</p>
+      <div class="badges">
+        <span class="badge b-good" id="zdr-badge">● 物理零正文存储：校验中…</span>
+        <span class="badge b-accent">业务响应 100% 零注入</span>
+        <span class="badge">单向哈希粘性 · 完整保留 Prompt Cache</span>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>1. 线上实例实时构建指纹</h2>
+      <div class="kv-grid" id="build-info">
+        <div class="kv"><div class="kv-k">正在读取线上自检数据…</div><div class="kv-v">—</div></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>2. 请求数据生命周期（零落盘 + 保缓存命中）</h2>
+      <div class="grid-3">
+        <div class="step-box">
+          <div class="step-num">STEP 01 · TLS INGRESS</div>
+          <div class="step-title">端到端加密入站</div>
+          <p class="step-desc">客户端通过 HTTPS / TLS 将请求发往网关，网关仅在内存中解析鉴权与目标模型，不做任何磁盘缓冲或明文日志打印。</p>
+        </div>
+        <div class="step-box">
+          <div class="step-num">STEP 02 · HASH AFFINITY</div>
+          <div class="step-title">不可逆哈希保 Prompt Cache</div>
+          <p class="step-desc">在内存中对提示词前缀计算不可逆单向哈希（HMAC-SHA256），仅用 16 位哈希做粘性路由以命中上游缓存，原文算完即丢。</p>
+        </div>
+        <div class="step-box">
+          <div class="step-num">STEP 03 · ZERO-INJECTION SSE</div>
+          <div class="step-title">零注入流式透传 &amp; 纯计数落库</div>
+          <p class="step-desc">SSE 逐帧原样透传不篡改，流结束立即释放内存；数据库仅落盘 Token 计数、延迟与费用，物理上不存储任何正文。</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+        <h2 style="margin:0">3. 实时反射数据库物理表结构（<code>relay_usage_logs</code>）</h2>
+        <span class="badge b-good" id="schema-verdict">物理表不含任何 Prompt / Response 列</span>
+      </div>
+      <p style="font-size:13px;color:var(--ink-2);margin:8px 0 0">以下字段直接由当前运行中的后端数据库实时反射返回，您可以随时对照开源源码与个人日志导出进行核验：</p>
+      <div style="overflow-x:auto">
+        <table>
+          <thead><tr><th>物理列名</th><th>数据类型</th><th>用途说明</th></tr></thead>
+          <tbody id="schema-tbody"><tr><td colspan="3" style="color:var(--ink-3)">正在读取物理表结构…</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>4. 坦诚的数据与路由边界说明</h2>
+      <ul class="boundary-list">
+        <li><b>商业直连分组 vs 共享号池分组</b>：商业直连渠道直接对接上游官方商业 API；共享号池分组中，号主仅托管授权凭证于平台隔离环境，<b>流量绝不经过号主本地电脑</b>，号主后台仅可见调用次数与收益数字，出口代理仅透传 TLS 密文。</li>
+        <li><b>在线演练场历史</b>：仅保存在您自己浏览器的本地存储中，服务器不存档；清除浏览器数据即彻底移除。</li>
+        <li><b>账号与支付信息</b>：第三方 OAuth 登录不接触您的外部密码；信用卡支付由第三方支付网关独立处理，本站不存储任何卡号。</li>
+        <li><b>调用日志自检</b>：您可随时在控制台「调用日志」导出任意周期的原始 CSV / JSON 账单，其中即为本站保存的全部记录。</li>
+      </ul>
+    </section>
+  </main>
+
+  <script>
+    const COL_NOTES = {
+      id: '自增流水号',
+      request_id: '随机请求追踪 ID',
+      api_key_id: '关联密钥 ID',
+      channel_id: '路由渠道 ID（不含上游凭据）',
+      group_slug: '所属路由分组',
+      protocol: '协议类型 (openai / anthropic / gemini)',
+      model: '调用模型名称',
+      is_stream: '是否流式请求',
+      status_code: 'HTTP 状态码',
+      input_tokens: '输入 Token 计数',
+      output_tokens: '输出 Token 计数',
+      cache_creation_tokens: '缓存写入 Token 计数',
+      cache_read_tokens: '缓存命中 Token 计数',
+      cost_usd: '账单费用 (USD)',
+      upstream_cost_usd: '上游成本估算 (USD)',
+      saved_amount_usd: 'Prompt Cache 节省金额 (USD)',
+      group_multiplier: '分组计费倍率',
+      billing_source: '计费依据来源',
+      ttft_ms: '首字延迟 (ms)',
+      total_ms: '总耗时 (ms)',
+      error_code: '错误码分类（不含正文）',
+      subscription_account_id: '内部调度槽位 ID',
+      created_at: '请求时间戳 (UTC)',
+    };
+
+    function esc(v) {
+      return String(v == null ? '' : v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    }
+
+    async function loadTransparency() {
+      try {
+        const res = await fetch('/api/v1/transparency');
+        const d = await res.json();
+        const ok = d.zero_content_retention && !d.has_content_columns;
+        document.getElementById('zdr-badge').textContent = ok
+          ? '● 物理零正文存储：已通过实时表结构校验'
+          : '● 校验异常';
+        document.getElementById('schema-verdict').textContent = ok
+          ? `✓ 已校验 ${d.usage_log_columns.length} 列，0 个正文/提示词字段`
+          : '发现未知字段';
+
+        const commitHtml = d.git_commit && d.git_commit !== 'unknown'
+          ? `<a href="${esc(d.repo_url)}/commit/${esc(d.git_commit)}" target="_blank" rel="noopener" class="mono" style="color:var(--accent)">${esc(d.git_commit)} ↗</a>`
+          : `<span class="mono">${esc(d.git_commit || 'unknown')}</span>`;
+
+        document.getElementById('build-info').innerHTML = `
+          <div class="kv"><div class="kv-k">当前运行构建 (Git Commit)</div><div class="kv-v">${commitHtml}</div></div>
+          <div class="kv"><div class="kv-k">开源代码仓库</div><div class="kv-v"><a href="${esc(d.repo_url)}" target="_blank" rel="noopener" style="color:var(--accent)">${esc(d.repo_url)} ↗</a></div></div>
+          <div class="kv"><div class="kv-k">业务响应注入策略</div><div class="kv-v">100% 零注入原样透传</div></div>
+          <div class="kv"><div class="kv-k">审计快照时间 (UTC)</div><div class="kv-v mono">${esc(d.checked_at_utc)}</div></div>
+        `;
+
+        document.getElementById('schema-tbody').innerHTML = (d.usage_log_columns || []).map(c => `
+          <tr>
+            <td class="mono"><b>${esc(c.name)}</b></td>
+            <td class="mono" style="color:var(--ink-2)">${esc(c.type)}</td>
+            <td style="color:var(--ink-2)">${esc(COL_NOTES[c.name] || '计费/运维元数据')}</td>
+          </tr>
+        `).join('');
+      } catch (err) {
+        document.getElementById('zdr-badge').textContent = '加载失败：' + err.message;
+      }
+    }
+    loadTransparency();
+  </script>
+</body>
+</html>

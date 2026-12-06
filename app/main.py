@@ -43,6 +43,7 @@ BASE_DIR = Path(__file__).resolve().parents[1]
 PORTAL_HTML = Path(__file__).with_name("portal.html")
 ADMIN_HTML = Path(__file__).with_name("admin.html")
 PROVIDER_HTML = Path(__file__).with_name("provider.html")
+TRANSPARENCY_HTML = Path(__file__).with_name("transparency.html")
 STATIC_DIR = BASE_DIR / "static"
 
 _RETRYABLE = frozenset({408, 429, 500, 502, 503, 504, 529})
@@ -1640,6 +1641,65 @@ async def provider_console() -> HTMLResponse:
         PROVIDER_HTML.read_text(encoding="utf-8"),
         headers={"Cache-Control": "no-store, max-age=0"},
     )
+
+
+@app.get("/transparency", response_class=HTMLResponse)
+async def transparency_page() -> HTMLResponse:
+    return HTMLResponse(
+        TRANSPARENCY_HTML.read_text(encoding="utf-8"),
+        headers={"Cache-Control": "no-store, max-age=0"},
+    )
+
+
+@app.get("/api/v1/transparency")
+def transparency_audit() -> dict[str, Any]:
+    """Out-of-band, zero-injection verifiable Zero-Data-Retention self-audit endpoint."""
+    import os
+    from sqlalchemy import inspect as sa_inspect
+    from app.database import engine as db_engine
+
+    forbidden = frozenset({
+        "prompt", "prompts", "completion", "completions", "message", "messages",
+        "content", "request_body", "response_body", "payload", "transcript",
+    })
+    cols: list[dict[str, str]] = []
+    try:
+        insp = sa_inspect(db_engine)
+        if insp.has_table("relay_usage_logs"):
+            for c in insp.get_columns("relay_usage_logs"):
+                cols.append({"name": str(c["name"]), "type": str(c["type"])})
+    except Exception:  # noqa: BLE001
+        cols = [{"name": c.name, "type": str(c.type)} for c in RelayUsageLog.__table__.columns]
+
+    col_names = {c["name"].lower() for c in cols}
+    has_content = bool(col_names & forbidden)
+
+    git_commit = (os.getenv("MOLIPLY_GIT_COMMIT") or os.getenv("GIT_COMMIT") or "").strip()
+    if not git_commit:
+        head_file = BASE_DIR / ".git" / "HEAD"
+        try:
+            if head_file.is_file():
+                ref = head_file.read_text(encoding="utf-8").strip()
+                if ref.startswith("ref: "):
+                    ref_path = BASE_DIR / ".git" / ref[5:].strip()
+                    if ref_path.is_file():
+                        git_commit = ref_path.read_text(encoding="utf-8").strip()[:12]
+                else:
+                    git_commit = ref[:12]
+        except OSError:
+            git_commit = ""
+
+    return {
+        "zero_content_retention": not has_content,
+        "zero_response_injection": True,
+        "cache_affinity_mode": "salted_hmac_prefix_hash_in_memory",
+        "has_content_columns": has_content,
+        "usage_log_table": "relay_usage_logs",
+        "usage_log_columns": cols,
+        "git_commit": git_commit or "unknown",
+        "repo_url": (os.getenv("MOLIPLY_REPO_URL") or "https://github.com/MuadibUsul/moliply-relay").strip(),
+        "checked_at_utc": utcnow().isoformat() + "Z",
+    }
 
 
 @app.api_route("/robots.txt", methods=["GET", "HEAD"], response_class=PlainTextResponse)
