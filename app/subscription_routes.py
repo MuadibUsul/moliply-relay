@@ -732,17 +732,17 @@ def _ensure_pool_channel(
 
 def _bind_proxy(
     db: Session, provider: subscription_accounts.SubscriptionProvider, row_proxy_url: str,
-    *, variant: str = "",
+    *, variant: str = "", allow_server_egress: bool = False,
 ) -> RelayPoolProxy | None:
     """Claim the account's egress slot.
 
-    A dedicated URL wins over the pool. An empty tier is a hard failure: importing
-    into a pool with no address would put the account on the server IP.
+    A dedicated URL wins over the pool. An empty tier is a hard failure so a pool
+    is never silently placed on the server IP — unless the caller opts in.
     """
     if row_proxy_url:
         return _dedicated_proxy(db, provider, row_proxy_url)
     node = subscription_pool.claim_proxy(db, provider.key, variant=variant)
-    if node is None:
+    if node is None and not allow_server_egress:
         tier = subscription_pool.egress_tier(provider.key, variant)
         raise _FlowError(f"egress_tier_full:{variant or provider.key}:{tier['tier']}")
     return node
@@ -833,6 +833,7 @@ def _save_manual_channel(
     custom_label: str = "",
     pooled: bool | None = None,
     variant: str = "",
+    allow_server_egress: bool = False,
 ) -> int | None:
     """Create or update the account.
 
@@ -861,7 +862,9 @@ def _save_manual_channel(
                 if proxy is None:
                     existing.proxy_id = None
             if proxy is None:
-                proxy = _bind_proxy(db, provider, "", variant=variant)
+                proxy = _bind_proxy(
+                    db, provider, "", variant=variant, allow_server_egress=allow_server_egress,
+                )
         acct_id = _upsert_pool_account(
             db, provider, channel_id, grant, proxy=proxy, variant=variant,
         )
@@ -1119,12 +1122,13 @@ async def _gemini_identity(
 @subscription_admin_router.post("/{provider_key}/import")
 async def import_subscription_accounts(
     provider_key: str,
-    payload: dict[str, list[str]] = Body(...),
+    payload: dict[str, Any] = Body(...),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     """Bulk-attach accounts from pasted refresh tokens, one per line."""
     provider = _provider_or_503(provider_key)
     group = _require_group(db, provider)
+    allow_server_egress = bool(payload.get("allow_server_egress"))
     lines = payload.get("lines") or []
     if not isinstance(lines, list) or not lines:
         raise HTTPException(status_code=422, detail="paste at least one refresh token")
@@ -1169,6 +1173,7 @@ async def import_subscription_accounts(
             try:
                 saved = _save_manual_channel(
                     db, provider, group, result, proxy_url=row.proxy_url, variant=row.variant,
+                    allow_server_egress=allow_server_egress,
                 )
             except _FlowError as exc:
                 failed.append({"line": row.line, "code": str(exc.args[0]) if exc.args else "save_failed"})
