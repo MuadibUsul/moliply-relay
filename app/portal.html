@@ -1517,7 +1517,7 @@
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
             <select class="field" id="log-filter-key" style="width:auto;padding:7px 11px;font-size:13px" onchange="loadFilteredLogs()"><option value="0">全部密钥</option></select>
-            <input class="field" id="log-filter-model" placeholder="按模型筛选..." style="width:150px;padding:7px 11px;font-size:13px" oninput="loadFilteredLogs()" />
+            <input class="field" id="log-filter-model" type="search" name="moli_log_model_filter" autocomplete="off" data-lpignore="true" placeholder="按模型筛选..." style="width:150px;padding:7px 11px;font-size:13px" oninput="loadFilteredLogs()" />
             <select class="field" id="log-filter-status" style="width:auto;padding:7px 11px;font-size:13px" onchange="loadFilteredLogs()">
               <option value="">全部状态</option>
               <option value="ok">成功 (2xx)</option>
