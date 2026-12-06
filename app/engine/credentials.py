@@ -15,6 +15,7 @@ Supports four upstream authentication modes under one clean interface:
 from __future__ import annotations
 
 import asyncio
+import base64
 import hashlib
 import json
 import logging
@@ -725,6 +726,38 @@ async def _refresh_chatgpt_subscription(creds: dict[str, Any], proxy_url: str | 
     ):
         raise CredentialRefreshUnavailable("ChatGPT subscription token service returned invalid credentials")
     return data
+
+
+def _id_token_claims(id_token: Any) -> dict[str, Any]:
+    """Decode the `chatgpt_account_id` claim without verifying the signature.
+
+    The token came straight from the issuer over TLS, and the value is only used
+    as a stable local identity, so verification adds nothing here.
+    """
+    if not isinstance(id_token, str) or id_token.count(".") != 2:
+        return {}
+    payload = id_token.split(".")[1]
+    payload += "=" * (-len(payload) % 4)
+    try:
+        claims = json.loads(base64.urlsafe_b64decode(payload))
+    except (ValueError, TypeError):
+        return {}
+    auth = claims.get("https://api.openai.com/auth")
+    return auth if isinstance(auth, dict) else {}
+
+
+def chatgpt_subscription_identity(token_response: dict[str, Any], fallback: str) -> str:
+    """Stable account identity for a plan grant.
+
+    Prefers the account id from the id_token; falls back to a hash of the refresh
+    token so an older response shape still yields something deterministic.
+    """
+    auth = _id_token_claims(token_response.get("id_token"))
+    for key in ("chatgpt_account_id", "chatgpt_user_id"):
+        value = auth.get(key)
+        if isinstance(value, str) and 3 <= len(value) <= 128:
+            return value
+    return hashlib.sha256(fallback.encode("utf-8", "ignore")).hexdigest()[:32]
 
 
 def _service_account_refresh_form(creds: dict[str, Any]) -> tuple[str, dict[str, str]]:

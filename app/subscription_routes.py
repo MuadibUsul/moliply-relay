@@ -1053,12 +1053,17 @@ def _parse_import_line(raw: str, provider: subscription_accounts.SubscriptionPro
 
 async def _import_one(provider: subscription_accounts.SubscriptionProvider, row: _ImportRow) -> _ManualGrant:
     """Exchange a stored refresh token for a live grant and identify the account."""
-    creds: dict[str, Any] = {"refresh_token": row.refresh_token}
+    # The refresh helper compares the stored client id against the configured
+    # one, so an import has to carry it explicitly.
+    creds: dict[str, Any] = {"refresh_token": row.refresh_token, "client_id": _manual_client_id(provider)}
     px = row.proxy_url or None
     if provider.key == "openai":
         data = await credentials._refresh_chatgpt_subscription(creds, proxy_url=px)
         access_token, expires_in, rotated = credentials._valid_token_response(data, max_ttl=86400 * 30)
-        subject = _hash(json.dumps([_ISSUER, _manual_client_id(provider), row.refresh_token]))
+        # Hash the stable account id, not the refresh token: the token rotates on
+        # every exchange, so hashing it would orphan the account on re-import.
+        identity = credentials.chatgpt_subscription_identity(data, row.refresh_token)
+        subject = _hash(json.dumps([_ISSUER, _manual_client_id(provider), identity]))
         return _ManualGrant(access_token, rotated or row.refresh_token, expires_in, str(data.get("scope") or ""), subject)
 
     grant = await (
