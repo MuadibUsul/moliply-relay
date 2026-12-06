@@ -1838,6 +1838,45 @@ def bridge_revoke_by_order(order_no: str, db: Session = Depends(get_db)) -> dict
     return {"order_no": order_no, "revoked_count": count}
 
 
+class CceSubscriptionSyncBody(BaseModel):
+    provider: str = Field(min_length=2, max_length=32)
+    profile_id: str = Field(min_length=2, max_length=64)
+    email: str = Field(default="", max_length=160)
+    access_token: str = Field(default="", max_length=16384)
+    refresh_token: str = Field(default="", max_length=16384)
+    expires_in: int = Field(default=3600, ge=60, le=2592000)
+    scope: str = Field(default="", max_length=512)
+    project: str = Field(default="", max_length=128)
+    proxy_url: str = Field(default="", max_length=512)
+    group_slug: str = Field(default="", max_length=48)
+    activate: bool = Field(default=True)
+    max_concurrency: int = Field(default=1, ge=1, le=10)
+    sticky_ttl_seconds: int = Field(default=1800, ge=60, le=86400)
+
+
+@bridge_router.post("/cce/sync-subscription", dependencies=[Depends(_require_internal_secret)])
+def bridge_sync_cce_subscription(body: CceSubscriptionSyncBody, db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Accept a CCE-managed Claude/OpenAI/Gemini subscription account + its sticky residential proxy."""
+    from app import subscription_routes
+
+    return subscription_routes.upsert_cce_subscription_channel(
+        db,
+        provider_key=body.provider,
+        profile_id=body.profile_id,
+        email=body.email,
+        access_token=body.access_token,
+        refresh_token=body.refresh_token,
+        expires_in=body.expires_in,
+        scope=body.scope,
+        project=body.project,
+        proxy_url=body.proxy_url,
+        group_slug=body.group_slug,
+        activate=body.activate,
+        max_concurrency=body.max_concurrency,
+        sticky_ttl_seconds=body.sticky_ttl_seconds,
+    )
+
+
 # ---------------------------------------------------------------------------
 # Account Pool Channel (`auth_type == 'account_pool'`) & Proxy Pool Admin APIs
 # ---------------------------------------------------------------------------

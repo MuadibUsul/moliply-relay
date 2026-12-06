@@ -869,29 +869,29 @@ def _parse_import_line(raw: str, provider: subscription_accounts.SubscriptionPro
 async def _import_one(provider: subscription_accounts.SubscriptionProvider, row: _ImportRow) -> _ManualGrant:
     """Exchange a stored refresh token for a live grant and identify the account."""
     creds: dict[str, Any] = {"refresh_token": row.refresh_token}
+    px = row.proxy_url or None
     if provider.key == "openai":
-        data = await credentials._refresh_chatgpt_subscription(creds)
+        data = await credentials._refresh_chatgpt_subscription(creds, proxy_url=px)
         access_token, expires_in, rotated = credentials._valid_token_response(data, max_ttl=86400 * 30)
         subject = _hash(json.dumps([_ISSUER, _manual_client_id(provider), row.refresh_token]))
         return _ManualGrant(access_token, rotated or row.refresh_token, expires_in, str(data.get("scope") or ""), subject)
 
     grant = await (
-        credentials._refresh_claude_subscription(creds) if provider.key == "anthropic"
-        else credentials._refresh_gemini_subscription(creds)
+        credentials._refresh_claude_subscription(creds, proxy_url=px) if provider.key == "anthropic"
+        else credentials._refresh_gemini_subscription(creds, proxy_url=px)
     )
     access_token, expires_in, rotated = credentials._valid_token_response(grant)
     refresh_token = rotated or row.refresh_token
-    live = {"refresh_token": refresh_token, "access_token": access_token}
     if provider.key == "anthropic":
-        subject, project = await _claude_subject(access_token), ""
+        subject, project = await _claude_subject(access_token, proxy_url=px), ""
     else:
-        subject, project = await _gemini_identity(access_token, row.project)
+        subject, project = await _gemini_identity(access_token, row.project, proxy_url=px)
     return _ManualGrant(access_token, refresh_token, expires_in, str(grant.get("scope") or ""), subject, project)
 
 
-async def _claude_subject(access_token: str) -> str:
+async def _claude_subject(access_token: str, *, proxy_url: str | None = None) -> str:
     try:
-        async with httpx.AsyncClient(timeout=10, follow_redirects=False, trust_env=False) as client:
+        async with httpx.AsyncClient(proxy=proxy_url, timeout=10, follow_redirects=False, trust_env=False) as client:
             resp = await client.get(_CLAUDE_PROFILE, headers={
                 "Authorization": f"Bearer {access_token}", "Accept": "application/json",
                 "anthropic-beta": credentials.CLAUDE_SUBSCRIPTION_BETA,
@@ -906,12 +906,12 @@ async def _claude_subject(access_token: str) -> str:
     return _hash(json.dumps([_CLAUDE_AUTHORIZE, _manual_client_id(subscription_accounts.PROVIDERS["anthropic"]), account.get("uuid") or email]))
 
 
-async def _gemini_identity(access_token: str, project: str) -> tuple[str, str]:
+async def _gemini_identity(access_token: str, project: str, *, proxy_url: str | None = None) -> tuple[str, str]:
     if project:
         return _hash(json.dumps([_GEMINI_AUTHORIZE, project])), project
     headers = {"Authorization": f"Bearer {access_token}", "Accept": "application/json"}
     try:
-        async with httpx.AsyncClient(timeout=10, follow_redirects=False, trust_env=False) as client:
+        async with httpx.AsyncClient(proxy=proxy_url, timeout=10, follow_redirects=False, trust_env=False) as client:
             user_resp = await client.get("https://www.googleapis.com/oauth2/v3/userinfo", headers=headers)
             user = user_resp.json() if user_resp.is_success else {}
     except (httpx.HTTPError, ValueError):
@@ -981,4 +981,80 @@ async def import_subscription_accounts(
         "provider": provider.key,
         "created_count": created,
         "failed": sorted(failed, key=lambda item: item["line"]),
+    }
+
+
+def upsert_cce_subscription_channel(
+    db: Session,
+    *,
+    provider_key: str,
+    profile_id: str,
+    email: str = "",
+    access_token: str = "",
+    refresh_token: str = "",
+    expires_in: int = 3600,
+    scope: str = "",
+    project: str = "",
+    proxy_url: str = "",
+    group_slug: str = "",
+    activate: bool = True,
+    max_concurrency: int = SUBSCRIPTION_MAX_CONCURRENCY,
+    sticky_ttl_seconds: int = SUBSCRIPTION_STICKY_TTL_SECONDS,
+) -> dict[str, Any]:
+    """Idempotently bind a CCE-managed subscription account + its sticky residential proxy into Relay."""
+    alias_map = {"claude": "anthropic", "anthropic": "anthropic", "openai": "openai", "chatgpt": "openai", "gemini": "gemini", "google": "gemini"}
+    norm_key = alias_map.get((provider_key or "").strip().lower(), "")
+    provider = subscription_accounts.PROVIDERS.get(norm_key)
+    if provider is None:
+        raise HTTPException(status_code=422, detail=f"unsupported subscription provider: {provider_key!r}")
+    if not access_token.strip() and not refresh_token.strip():
+        raise HTTPException(status_code=422, detail="at least one of access_token or refresh_token is required")
+    if proxy_url and not re.match(r"^(https?|socks5h?)://", proxy_url.strip(), re.I):
+        raise HTTPException(status_code=422, detail="proxy_url must use http(s):// or socks5(h)://")
+
+    target_group = (group_slug or subscription_accounts.configured_group(provider) or "owner-subscriptions").strip()
+    if db.get(RelayGroup, target_group) is None:
+        db.add(
+            RelayGroup(
+                slug=target_group,
+                name="Owner subscriptions" if target_group == "owner-subscriptions" else target_group,
+                description="CCE self-operated residential subscription account pool",
+            )
+        )
+        db.commit()
+
+    identity_seed = (email.strip().lower() or profile_id.strip().lower())
+    subject = _hash(json.dumps(["cce", provider.key, identity_seed]))
+    eff_ttl = max(60, min(86400 * 30, int(expires_in or 3600)))
+    grant = _ManualGrant(
+        access_token=access_token.strip() or refresh_token.strip(),
+        refresh_token=refresh_token.strip(),
+        expires_in=eff_ttl,
+        scope=scope.strip(),
+        subject=subject,
+        project=project.strip(),
+    )
+    channel_id = _save_manual_channel(
+        db,
+        provider,
+        target_group,
+        grant,
+        proxy_url=proxy_url.strip(),
+        activate=activate,
+        max_concurrency=max_concurrency,
+        sticky_ttl_seconds=sticky_ttl_seconds,
+        custom_label=profile_id,
+    )
+    if channel_id is None:
+        raise HTTPException(status_code=503, detail="failed to save subscription channel")
+    return {
+        "ok": True,
+        "channel_id": channel_id,
+        "provider": provider.key,
+        "group_slug": target_group,
+        "profile_id": profile_id,
+        "status": "ACTIVE" if activate else "DISABLED",
+        "proxy_bound": bool(proxy_url.strip()),
+        "max_concurrency": max(1, int(max_concurrency)),
+        "sticky_ttl_seconds": max(60, int(sticky_ttl_seconds)),
     }
