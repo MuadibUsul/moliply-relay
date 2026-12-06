@@ -10,6 +10,7 @@ import hmac
 import json
 import re
 import secrets
+import uuid
 from typing import Annotated, Any, Literal
 from urllib.parse import quote, urlsplit
 from uuid import UUID
@@ -35,7 +36,7 @@ from app.database import SessionLocal, get_db
 from app import email_service
 from app.engine import (
     account_pool, accounting, adapters, credentials, model_discovery, operator_analytics, patrol, pricing, reconcile, risk, router as ch_router,
-    subscription_accounts,
+    subscription_accounts, subscription_pool,
 )
 from app.engine.state_store import state_store
 from app.models import (
@@ -48,6 +49,7 @@ from app.models import (
     RelayPoolProxy,
     RelayRedeemCode,
     RelayReconciliationReport,
+    RelaySubscriptionAccount,
     RelayTopupOrder,
     RelayUsageLog,
     RelayUser,
@@ -2139,3 +2141,229 @@ async def probe_channel_pool_account_route(channel_id: int, account_id: int, db:
     if ch is None or acct is None:
         raise HTTPException(status_code=404, detail="渠道或号池账号不存在")
     return await account_pool.probe_pool_account(db, ch, acct)
+
+
+# ---------------------------------------------------------------------------
+# Subscription plan-usage pool (`auth_type == 'subscription_pool'`)
+# ---------------------------------------------------------------------------
+
+class SubPoolAccountUpdate(BaseModel):
+    label: str | None = Field(default=None, max_length=120)
+    status: str | None = Field(default=None, pattern=r"^(ACTIVE|COOLDOWN|REAUTH|BANNED|DISABLED)$")
+    weight: int | None = Field(default=None, ge=1, le=1000)
+    max_concurrency: int | None = Field(default=None, ge=1, le=100)
+    window_limit: int | None = Field(default=None, ge=0, le=1_000_000)
+    plan_tier: str | None = Field(default=None, max_length=32)
+
+
+class ProxyPoolBulk(BaseModel):
+    provider: str = Field(default="", max_length=24)
+    mode: str = Field(default="rotating_gateway", pattern=r"^(static_sticky|rotating_gateway|self_hosted)$")
+    region: str = Field(default="", max_length=32)
+    max_accounts: int = Field(default=1, ge=1, le=500)
+    session_ttl_seconds: int = Field(default=0, ge=0, le=604_800)
+    lines: list[str] = Field(default_factory=list, max_length=500)
+
+
+def _ser_sub_account(a: RelaySubscriptionAccount) -> dict[str, Any]:
+    remaining = max(0, int(a.window_limit or 0) - int(a.window_used or 0)) if a.window_limit else None
+    return {
+        "id": a.id,
+        "channel_id": a.channel_id,
+        "provider": a.provider,
+        "variant": a.variant,
+        "label": a.label or f"#{a.id}",
+        "plan_tier": a.plan_tier,
+        "status": a.status,
+        "weight": a.weight,
+        "max_concurrency": a.max_concurrency,
+        "inflight": state_store.count_slots(f"sub_acct:{a.id}"),
+        "egress_ip": a.egress_ip,
+        "has_egress": a.proxy_id is not None,
+        "window_kind": a.window_kind,
+        "window_used": a.window_used,
+        "window_limit": a.window_limit,
+        "window_remaining": remaining,
+        "window_reset_at": a.window_reset_at.isoformat() + "Z" if a.window_reset_at else None,
+        "week_used": a.week_used,
+        "token_expires_at": a.token_expires_at.isoformat() + "Z" if a.token_expires_at else None,
+        "consecutive_failures": a.consecutive_failures,
+        "reauth_failures": a.reauth_failures,
+        "cooldown_until": a.cooldown_until.isoformat() + "Z" if a.cooldown_until else None,
+        "ban_reason": a.ban_reason,
+        "last_used_at": a.last_used_at.isoformat() + "Z" if a.last_used_at else None,
+        "last_warm_at": a.last_warm_at.isoformat() + "Z" if a.last_warm_at else None,
+        "warm_failures": a.warm_failures,
+    }
+
+
+@admin_router.get("/subscription-pool/{channel_id}/accounts")
+def list_sub_pool_accounts(
+    channel_id: int, page: int = Query(default=1, ge=1), page_size: int = Query(default=50, ge=0, le=500),
+    status: str = Query(default=""), db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    ch = db.get(RelayChannel, channel_id)
+    if ch is None:
+        raise HTTPException(status_code=404, detail="渠道不存在")
+    q = db.query(RelaySubscriptionAccount).filter_by(channel_id=channel_id)
+    if status.strip():
+        q = q.filter(RelaySubscriptionAccount.status == status.strip().upper())
+    total = q.count()
+    rows = q.order_by(RelaySubscriptionAccount.id.asc())
+    if page_size:
+        rows = rows.offset((page - 1) * page_size).limit(page_size)
+    tier = subscription_pool.egress_tier(ch.protocol)
+    return {
+        "channel_id": channel_id,
+        "channel_name": ch.name,
+        "provider": ch.protocol,
+        "egress_tier": tier,
+        "stats": subscription_pool.channel_stats(db, channel_id),
+        "total": total,
+        "accounts": [_ser_sub_account(a) for a in rows.all()],
+    }
+
+
+@admin_router.patch("/subscription-pool/accounts/{account_id}")
+def update_sub_pool_account(account_id: int, body: SubPoolAccountUpdate, db: Session = Depends(get_db)) -> dict[str, Any]:
+    acct = db.get(RelaySubscriptionAccount, account_id)
+    if acct is None:
+        raise HTTPException(status_code=404, detail="订阅号池账号不存在")
+    if body.label is not None:
+        acct.label = body.label.strip()[:120]
+    if body.weight is not None:
+        acct.weight = body.weight
+    if body.max_concurrency is not None:
+        acct.max_concurrency = body.max_concurrency
+    if body.window_limit is not None:
+        acct.window_limit = body.window_limit
+    if body.plan_tier is not None:
+        acct.plan_tier = body.plan_tier.strip()[:32]
+    if body.status is not None:
+        acct.status = body.status
+        if body.status == "ACTIVE":
+            acct.cooldown_until = None
+            acct.consecutive_failures = 0
+            acct.reauth_failures = 0
+            acct.ban_reason = ""
+    db.commit()
+    return _ser_sub_account(acct)
+
+
+@admin_router.delete("/subscription-pool/accounts/{account_id}")
+def delete_sub_pool_account(account_id: int, db: Session = Depends(get_db)) -> dict[str, Any]:
+    acct = db.get(RelaySubscriptionAccount, account_id)
+    if acct is None:
+        raise HTTPException(status_code=404, detail="订阅号池账号不存在")
+    subscription_pool.release_proxy(db, acct)
+    db.delete(acct)
+    db.commit()
+    return {"deleted": True, "id": account_id}
+
+
+@admin_router.post("/subscription-pool/accounts/{account_id}/probe")
+async def probe_sub_pool_account(account_id: int, db: Session = Depends(get_db)) -> dict[str, Any]:
+    acct = db.get(RelaySubscriptionAccount, account_id)
+    if acct is None:
+        raise HTTPException(status_code=404, detail="订阅号池账号不存在")
+    ch = db.get(RelayChannel, acct.channel_id)
+    return await subscription_pool.probe(db, acct, channel_name=ch.name if ch else "")
+
+
+@admin_router.post("/subscription-pool/accounts/{account_id}/verify-egress")
+async def verify_sub_pool_egress(account_id: int, db: Session = Depends(get_db)) -> dict[str, Any]:
+    acct = db.get(RelaySubscriptionAccount, account_id)
+    if acct is None:
+        raise HTTPException(status_code=404, detail="订阅号池账号不存在")
+    proxy = db.get(RelayPoolProxy, acct.proxy_id) if acct.proxy_id else None
+    try:
+        ip = await subscription_pool.verify_egress(db, acct, proxy)
+    except subscription_pool.PoolUnavailable as exc:
+        subscription_pool.mark_egress_failed(db, account_id, reason=str(exc))
+        raise HTTPException(status_code=502, detail=str(exc)) from None
+    acct.egress_ip = ip
+    acct.last_checked_at = utcnow()
+    db.commit()
+    return {"account_id": account_id, "egress_ip": ip}
+
+
+@admin_router.get("/proxy-pool")
+def list_proxy_pool(provider: str = Query(default=""), db: Session = Depends(get_db)) -> dict[str, Any]:
+    q = db.query(RelayPoolProxy)
+    if provider.strip():
+        q = q.filter(RelayPoolProxy.provider == provider.strip().lower())
+    rows = q.order_by(RelayPoolProxy.id.asc()).all()
+    idle_reclaimed = 0
+    return {
+        "proxies": [
+            {
+                "id": p.id, "name": p.name, "provider": p.provider, "mode": p.mode,
+                "region": p.region, "used": p.used, "max_accounts": p.max_accounts,
+                "session_ttl_seconds": p.session_ttl_seconds, "status": p.status,
+                "last_egress_ip": p.last_egress_ip, "last_error": p.last_error,
+                "cost_usd_month": float(p.cost_usd_month or 0),
+            }
+            for p in rows
+        ],
+        "capacity": {
+            "total_slots": sum(int(p.max_accounts or 1) for p in rows),
+            "used_slots": sum(int(p.used or 0) for p in rows),
+        },
+        "idle_reclaimed": idle_reclaimed,
+    }
+
+
+@admin_router.post("/proxy-pool/bulk", status_code=201)
+def bulk_add_proxy_pool(body: ProxyPoolBulk, db: Session = Depends(get_db)) -> dict[str, Any]:
+    provider = body.provider.strip().lower()
+    created: list[dict[str, Any]] = []
+    failed: list[dict[str, Any]] = []
+    for index, raw in enumerate(body.lines, start=1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = [p.strip() for p in line.split("|")]
+        try:
+            url = _validate_channel_url(parts[0], proxy=True)
+        except HTTPException:
+            failed.append({"line": index, "code": "invalid_url"})
+            continue
+        name = (parts[1] if len(parts) > 1 and parts[1] else f"{provider or 'px'}-{uuid.uuid4().hex[:8]}")[:96]
+        if db.query(RelayPoolProxy).filter_by(name=name).first():
+            failed.append({"line": index, "code": "duplicate_name"})
+            continue
+        node = RelayPoolProxy(
+            name=name, proxy_url_enc=encrypt_text(url), provider=provider, mode=body.mode,
+            region=(parts[2] if len(parts) > 2 else body.region)[:32],
+            max_accounts=body.max_accounts, session_ttl_seconds=body.session_ttl_seconds,
+        )
+        db.add(node)
+        created.append(node)
+    db.commit()
+    return {"created": len(created), "failed": failed, "ids": [n.id for n in created]}
+
+
+@admin_router.post("/proxy-pool/{proxy_id}/verify")
+async def verify_proxy_pool(proxy_id: int, db: Session = Depends(get_db)) -> dict[str, Any]:
+    node = db.get(RelayPoolProxy, proxy_id)
+    if node is None:
+        raise HTTPException(status_code=404, detail="代理节点不存在")
+    stub = RelaySubscriptionAccount(provider=node.provider, egress_session=uuid.uuid4().hex[:12])
+    try:
+        ip = await subscription_pool.verify_egress(db, stub, node)
+    except subscription_pool.PoolUnavailable as exc:
+        node.last_error = str(exc)[:240]
+        node.status = "COOLDOWN"
+        db.commit()
+        raise HTTPException(status_code=502, detail=str(exc)) from None
+    db.execute(
+        update(RelayPoolProxy).where(RelayPoolProxy.id == proxy_id)
+        .values(last_egress_ip=ip, last_checked_at=utcnow(), last_error="", status="ACTIVE")
+    )
+    db.commit()
+    return {"id": proxy_id, "egress_ip": ip}
+
+
+@admin_router.post("/subscription-pool/reclaim-idle")
+def reclaim_idle_egress(db: Session = Depends(get_db)) -> dict[str, Any]:
+    return {"released": subscription_pool.reclaim_idle_proxies(db)}

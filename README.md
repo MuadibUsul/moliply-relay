@@ -64,7 +64,28 @@ Set `CHATGPT_SUBSCRIPTION_CLIENT_ID` to the registered partner client with ChatG
 
 Set `CHATGPT_SUBSCRIPTION_GROUP_SLUG` to an existing authorized relay group. The default is `owner-subscriptions`. In `/admin` → 上游渠道池 → 订阅号池, sign in with the account you want to attach. New channels are paused after binding. Use the channel list to enable them for the assigned group or disconnect an account and remove its stored tokens. Strip callback query strings from any proxy access logs.
 
-The configured group uses ChatGPT plan authorization for native `/v1/responses` requests with an input array, `stream: true`, and `store: false`. If the selected subscription reaches its quota, the request returns the plan limit without switching subscriptions or billing methods. [Supported request fields](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations)
+The configured group uses ChatGPT plan authorization for native `/v1/responses` requests with an input array, `stream: true`, and `store: false`. [Supported request fields](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations)
+
+### Pooled plan accounts (`SUBSCRIPTION_POOL_ENABLED`)
+
+The single-account path above binds one plan account per channel. For a pool, set `SUBSCRIPTION_POOL_ENABLED=true`: one channel per provider carries every account, and a plan-quota 429 now swaps to the next account instead of reaching the caller. The whole pool has to be drained before a 429 is returned, and that 429 carries the soonest window reset as `Retry-After`. Design and rollout plan: [docs/SUBSCRIPTION_POOL_ARCHITECTURE.md](docs/SUBSCRIPTION_POOL_ARCHITECTURE.md).
+
+Suspension probability decides how strictly traffic is shaped; the cost of losing one account decides how much the address is worth.
+
+| Account | Third-party scheduling allowed | Tier | Egress | Accounts per address | Session |
+| --- | --- | --- | --- | --- | --- |
+| Claude | tolerated | A | dedicated static residential | 1 | permanent |
+| Codex | yes (Sign in with ChatGPT) | B | rotating gateway | 1 (per session token) | 24h |
+| Antigravity | no — preview, unsupported | A- | rotating gateway | 1 (per session token) | 24h |
+| Gemini CLI | tolerated | C | rotating gateway | 3 | 6h |
+
+Claude and Antigravity carry the same suspension risk for opposite reasons — resale is tolerated rather than sanctioned, and Antigravity is not sanctioned at all — so both get tier A strictness. Only Claude gets paid-for static addresses, because a burned Max account costs money while a burned Antigravity account is replaced from supply.
+
+Concurrency is 1 per account by default, an address is never re-rolled mid-conversation, and two live accounts never share an address. New accounts run for a week before promotion; only a measured ban rate should justify the expensive static tier. Idle accounts release their address after `PROXY_IDLE_RECLAIM_DAYS` (default 21).
+
+Import (`/admin` → 订阅号池) claims the egress slot automatically and reports `egress_tier_full` when the tier is exhausted, so a pool is never silently placed on the server IP. A line may carry its own proxy (`<refresh_token>|<project>|<proxy_url>`; for Gemini the middle field is the project), which becomes a dedicated static node, and may be prefixed with a variant (`antigravity@<refresh_token>|<project>`) which picks both the OAuth client and the egress tier. Re-importing the same account keeps its address. `SUBSCRIPTION_POOL_ENABLED=false` falls back to the old per-account channels, and pool channels win over legacy ones while both exist in a group.
+
+`WARM_ENABLED=true` sends one minimal inference turn per idle account every `WARM_INTERVAL_SECONDS` so grants and addresses stay warm.
 
 ### Claude and Gemini subscription authorization
 

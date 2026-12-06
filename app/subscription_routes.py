@@ -14,6 +14,7 @@ import json
 import re
 import secrets
 import time
+import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
@@ -25,7 +26,7 @@ from cryptography.exceptions import InvalidTag
 from fastapi import APIRouter, Body, Depends, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import RedirectResponse
-from sqlalchemy import case, delete
+from sqlalchemy import case, delete, update
 from sqlalchemy.dialects.postgresql import insert as postgres_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
@@ -34,8 +35,8 @@ from app.auth_routes import require_admin
 from app.config import settings
 from app.crypto import decrypt_text, encrypt_text
 from app.database import get_db
-from app.engine import credentials, model_discovery, subscription_accounts
-from app.models import RelayChannel, RelayGroup, RelaySetting, utcnow
+from app.engine import credentials, model_discovery, subscription_accounts, subscription_pool
+from app.models import RelayChannel, RelayGroup, RelayPoolProxy, RelaySetting, RelaySubscriptionAccount, utcnow
 
 
 _ISSUER = "https://auth.openai.com"
@@ -57,6 +58,10 @@ _CLAUDE_TOKEN = "https://platform.claude.com/v1/oauth/token"
 _CLAUDE_PROFILE = "https://api.anthropic.com/api/oauth/profile"
 _CLAUDE_SCOPES = "user:profile user:inference user:sessions:claude_code"
 _GEMINI_AUTHORIZE = "https://accounts.google.com/o/oauth2/v2/auth"
+# Antigravity uses its own client + hosted redirect; the authorize host is the
+# same, so the identity hash is separated by a distinct namespace string.
+_ANTIGRAVITY_AUTHORIZE = "https://accounts.google.com/o/oauth2/v2/auth#antigravity"
+_ANTIGRAVITY_AUTHCODE_REDIRECT = "https://antigravity.google/authcode"
 _GEMINI_AUTHCODE_REDIRECT = "https://codeassist.google.com/authcode"
 _GEMINI_SCOPES = (
     "https://www.googleapis.com/auth/cloud-platform "
@@ -376,8 +381,25 @@ def _save_channel(
     *,
     proxy_url: str = "",
 ) -> int | None:
+    """Persist a ChatGPT plan grant.
+
+    Returns the account id in pooled mode (the pool channel already exists) and
+    the channel id in the legacy mode, so callers only treat it as "the saved
+    object". Bothered only by the redirect status code.
+    """
     if db.get(RelayGroup, partner.group) is None:
         return None
+    if settings.subscription_pool_enabled:
+        provider = subscription_accounts.PROVIDERS["openai"]
+        grant = _ManualGrant(
+            access_token=credentials_payload["access_token"],
+            refresh_token=credentials_payload["refresh_token"],
+            expires_in=max(60, int((expires_at - utcnow()).total_seconds())),
+            scope=str(credentials_payload.get("scope") or ""),
+            subject=credentials_payload["subscription_subject"],
+            models=models,
+        )
+        return _save_manual_channel(db, provider, partner.group, grant, proxy_url=proxy_url)
     name = f"ChatGPT subscription {credentials_payload['subscription_subject']}"
     insert = postgres_insert if db.get_bind().dialect.name == "postgresql" else sqlite_insert
     encrypted = encrypt_text(json.dumps(credentials_payload))
@@ -684,6 +706,120 @@ async def _gemini_grant(attempt: dict[str, Any], code: str) -> _ManualGrant:
 _MANUAL_GRANTS = {"anthropic": _claude_grant, "gemini": _gemini_grant}
 
 
+def _ensure_pool_channel(
+    db: Session, provider: subscription_accounts.SubscriptionProvider, group: str,
+) -> int | None:
+    """One channel per provider + group carries the whole pool."""
+    if db.get(RelayGroup, group) is None:
+        return None
+    name = f"{provider.label} pool"[:96]
+    ch = db.query(RelayChannel).filter_by(name=name, group_slug=group).first()
+    if ch is None:
+        ch = RelayChannel(
+            name=name, protocol=provider.protocol, auth_type=subscription_pool.SUBSCRIPTION_POOL_AUTH,
+            group_slug=group, base_url=provider.base_url, pool_tag=provider.pool_tag,
+            models_json=["*"], request_paths_json=list(provider.request_paths),
+            allowed_groups_json=[], max_concurrency=64, rpm_limit=100_000,
+            sticky_ttl_seconds=SUBSCRIPTION_STICKY_TTL_SECONDS, status="ACTIVE",
+        )
+        db.add(ch)
+    else:
+        ch.status = "ACTIVE"
+    db.commit()
+    db.refresh(ch)
+    return ch.id
+
+
+def _bind_proxy(
+    db: Session, provider: subscription_accounts.SubscriptionProvider, row_proxy_url: str,
+    *, variant: str = "",
+) -> RelayPoolProxy | None:
+    """Claim the account's egress slot.
+
+    A dedicated URL wins over the pool. An empty tier is a hard failure: importing
+    into a pool with no address would put the account on the server IP.
+    """
+    if row_proxy_url:
+        return _dedicated_proxy(db, provider, row_proxy_url)
+    node = subscription_pool.claim_proxy(db, provider.key, variant=variant)
+    if node is None:
+        tier = subscription_pool.egress_tier(provider.key, variant)
+        raise _FlowError(f"egress_tier_full:{variant or provider.key}:{tier['tier']}")
+    return node
+
+
+def _dedicated_proxy(
+    db: Session, provider: subscription_accounts.SubscriptionProvider, proxy_url: str,
+) -> RelayPoolProxy:
+    """Wrap an operator-supplied URL in its own single-slot static node."""
+    node = RelayPoolProxy(
+        name=f"{provider.key}-{uuid.uuid4().hex[:10]}",
+        proxy_url_enc=encrypt_text(proxy_url),
+        max_accounts=1, provider=provider.key, mode="static_sticky", status="ACTIVE", used=1,
+    )
+    db.add(node)
+    db.commit()
+    db.refresh(node)
+    return node
+
+
+def _upsert_pool_account(
+    db: Session,
+    provider: subscription_accounts.SubscriptionProvider,
+    channel_id: int,
+    grant: _ManualGrant,
+    *,
+    proxy: RelayPoolProxy | None,
+    egress_ip: str = "",
+    variant: str = "",
+    activate: bool = True,
+) -> int | None:
+    """Insert or update one pooled account, keeping its window and egress."""
+    acct = (
+        db.query(RelaySubscriptionAccount)
+        .filter_by(provider=provider.key, subject=grant.subject)
+        .first()
+    )
+    initial_status = "ACTIVE" if activate else "DISABLED"
+    eff_variant = variant or ("codex" if provider.key == "openai" else "cli")
+    client_id = _manual_client_id(provider)
+    if eff_variant == "antigravity":
+        client_id = settings.antigravity_subscription_client_id.strip() or client_id
+    fields: dict[str, Any] = {
+        "channel_id": channel_id,
+        "variant": eff_variant,
+        "client_id": client_id,
+        "access_token_enc": encrypt_text(grant.access_token),
+        "refresh_token_enc": encrypt_text(grant.refresh_token),
+        "token_expires_at": utcnow() + timedelta(seconds=grant.expires_in),
+        "project": grant.project,
+        "label": grant.subject[:120],
+        "status": initial_status,
+        "cooldown_until": None,
+        "consecutive_failures": 0,
+        "reauth_failures": 0,
+        "ban_reason": "",
+    }
+    if acct is None:
+        acct = RelaySubscriptionAccount(
+            provider=provider.key, subject=grant.subject, **fields,
+        )
+        db.add(acct)
+        db.flush()
+    else:
+        for key, value in fields.items():
+            setattr(acct, key, value)
+    # A re-bound account keeps the address it already has; a new one takes the
+    # slot just claimed. Only an explicit change releases the old slot.
+    if proxy is not None and acct.proxy_id != proxy.id:
+        if acct.proxy_id is not None:
+            subscription_pool.release_proxy(db, acct)
+        acct.proxy_id = proxy.id
+        acct.egress_ip = egress_ip
+    db.commit()
+    return acct.id
+
+
 def _save_manual_channel(
     db: Session,
     provider: subscription_accounts.SubscriptionProvider,
@@ -695,12 +831,46 @@ def _save_manual_channel(
     max_concurrency: int = SUBSCRIPTION_MAX_CONCURRENCY,
     sticky_ttl_seconds: int = SUBSCRIPTION_STICKY_TTL_SECONDS,
     custom_label: str = "",
+    pooled: bool | None = None,
+    variant: str = "",
 ) -> int | None:
-    """Create or update the channel for this account and return its id.
+    """Create or update the account.
 
-    The name is derived from a hash of the provider subject, so re-authorizing
-    the same account updates the existing channel (and keeps its budgets).
+    Pooled mode (`subscription_pool`) is the default when the feature is on: the
+    account is inserted into the provider's pool channel and gets its own egress.
+    Otherwise the legacy one-channel-per-account path is kept byte-for-byte.
     """
+    use_pool = bool(settings.subscription_pool_enabled) if pooled is None else pooled
+    if use_pool:
+        channel_id = _ensure_pool_channel(db, provider, group)
+        if channel_id is None:
+            return None
+        existing = (
+            db.query(RelaySubscriptionAccount)
+            .filter_by(provider=provider.key, subject=grant.subject)
+            .first()
+        )
+        # Re-import must not burn a second egress slot: reuse the pinned one.
+        # An operator-supplied URL always replaces it with a fresh static node.
+        if proxy_url:
+            proxy = _dedicated_proxy(db, provider, proxy_url)
+        else:
+            proxy = None
+            if existing is not None and existing.proxy_id is not None:
+                proxy = db.get(RelayPoolProxy, existing.proxy_id)
+                if proxy is None:
+                    existing.proxy_id = None
+            if proxy is None:
+                proxy = _bind_proxy(db, provider, "", variant=variant)
+        acct_id = _upsert_pool_account(
+            db, provider, channel_id, grant, proxy=proxy, variant=variant,
+        )
+        if acct_id is not None:
+            model_discovery.sync_discovered_models_to_plaza(
+                db, channel=db.get(RelayChannel, channel_id), model_ids=list(grant.models or ["*"]),
+            )
+        return acct_id
+
     if db.get(RelayGroup, group) is None:
         return None
     suffix = f" ({custom_label.strip()[:24]})" if custom_label and custom_label.strip() else ""
@@ -846,24 +1016,39 @@ class _ImportRow:
     refresh_token: str
     project: str = ""
     proxy_url: str = ""
+    variant: str = ""
+
+
+_VARIANTS = {"antigravity", "cli", "codex"}
 
 
 def _parse_import_line(raw: str, provider: subscription_accounts.SubscriptionProvider) -> _ImportRow | None:
-    """Accept `refresh_token`, `<token>|project`, or `<token>|project|proxy_url`."""
+    """Accept `<token>[|project][|proxy_url]`, optionally prefixed `variant@`.
+
+    The prefix picks the client shape (e.g. `antigravity@<token>|project`), which
+    decides both the OAuth client and the account's egress tier.
+    """
     value = raw.strip()
     if not value or value.startswith("#"):
         return None
+    variant = ""
+    head, sep, rest = value.partition("@")
+    if sep and head.strip().lower() in _VARIANTS and rest.strip():
+        variant = head.strip().lower()
+        value = rest.strip()
     parts = value.split("|", 2)
     token = parts[0].strip()
     project = parts[1].strip() if len(parts) >= 2 else ""
     proxy_url = parts[2].strip() if len(parts) >= 3 else ""
+    if variant and variant not in _VARIANTS:
+        raise _FlowError("invalid_variant")
     if not re.fullmatch(r"[!-~]{4,%d}" % _MAX_IMPORT_LINE, token):
         raise _FlowError("invalid_token")
     if project and (provider.key != "gemini" or not _PROJECT_ID.fullmatch(project)):
         raise _FlowError("invalid_project")
     if proxy_url and not re.match(r"^(https?|socks5h?)://", proxy_url, re.I):
         raise _FlowError("invalid_proxy")
-    return _ImportRow(0, token, project, proxy_url)
+    return _ImportRow(0, token, project, proxy_url, variant)
 
 
 async def _import_one(provider: subscription_accounts.SubscriptionProvider, row: _ImportRow) -> _ManualGrant:
@@ -878,14 +1063,16 @@ async def _import_one(provider: subscription_accounts.SubscriptionProvider, row:
 
     grant = await (
         credentials._refresh_claude_subscription(creds, proxy_url=px) if provider.key == "anthropic"
-        else credentials._refresh_gemini_subscription(creds, proxy_url=px)
+        else credentials._refresh_gemini_subscription(creds, proxy_url=px, variant=row.variant)
     )
     access_token, expires_in, rotated = credentials._valid_token_response(grant)
     refresh_token = rotated or row.refresh_token
     if provider.key == "anthropic":
         subject, project = await _claude_subject(access_token, proxy_url=px), ""
     else:
-        subject, project = await _gemini_identity(access_token, row.project, proxy_url=px)
+        subject, project = await _gemini_identity(
+            access_token, row.project, proxy_url=px, variant=row.variant,
+        )
     return _ManualGrant(access_token, refresh_token, expires_in, str(grant.get("scope") or ""), subject, project)
 
 
@@ -906,9 +1093,12 @@ async def _claude_subject(access_token: str, *, proxy_url: str | None = None) ->
     return _hash(json.dumps([_CLAUDE_AUTHORIZE, _manual_client_id(subscription_accounts.PROVIDERS["anthropic"]), account.get("uuid") or email]))
 
 
-async def _gemini_identity(access_token: str, project: str, *, proxy_url: str | None = None) -> tuple[str, str]:
+async def _gemini_identity(
+    access_token: str, project: str, *, proxy_url: str | None = None, variant: str = "",
+) -> tuple[str, str]:
+    authorize = _ANTIGRAVITY_AUTHORIZE if (variant or "") == "antigravity" else _GEMINI_AUTHORIZE
     if project:
-        return _hash(json.dumps([_GEMINI_AUTHORIZE, project])), project
+        return _hash(json.dumps([authorize, project])), project
     headers = {"Authorization": f"Bearer {access_token}", "Accept": "application/json"}
     try:
         async with httpx.AsyncClient(proxy=proxy_url, timeout=10, follow_redirects=False, trust_env=False) as client:
@@ -918,7 +1108,7 @@ async def _gemini_identity(access_token: str, project: str, *, proxy_url: str | 
         raise _FlowError("upstream_error") from None
     if not isinstance(user, dict) or not isinstance(user.get("sub"), str):
         raise _FlowError("invalid_identity")
-    return _hash(json.dumps([_GEMINI_AUTHORIZE, user["sub"]])), ""
+    return _hash(json.dumps([authorize, user["sub"]])), ""
 
 
 @subscription_admin_router.post("/{provider_key}/import")
@@ -970,18 +1160,34 @@ async def import_subscription_accounts(
         for row, result in zip(rows, results):
             if isinstance(result, _FlowError):
                 failed.append({"line": row.line, "code": result.args[0] if result.args else "upstream_error"})
-            elif _save_manual_channel(db, provider, group, result, proxy_url=row.proxy_url) is not None:
+                continue
+            try:
+                saved = _save_manual_channel(
+                    db, provider, group, result, proxy_url=row.proxy_url, variant=row.variant,
+                )
+            except _FlowError as exc:
+                failed.append({"line": row.line, "code": str(exc.args[0]) if exc.args else "save_failed"})
+                continue
+            except Exception as exc:  # noqa: BLE001
+                db.rollback()
+                failed.append({"line": row.line, "code": f"save_failed:{type(exc).__name__}:{exc}"[:160]})
+                continue
+            if saved is not None:
                 created += 1
             else:
                 failed.append({"line": row.line, "code": "save_failed"})
 
     if rows:
         await run_in_threadpool(persist)
-    return {
+    out: dict[str, Any] = {
         "provider": provider.key,
         "created_count": created,
         "failed": sorted(failed, key=lambda item: item["line"]),
+        "pooled": bool(settings.subscription_pool_enabled),
     }
+    if settings.subscription_pool_enabled:
+        out["egress_gap"] = subscription_pool.tier_gap(db, provider.key, 1)
+    return out
 
 
 def upsert_cce_subscription_channel(
@@ -1043,6 +1249,8 @@ def upsert_cce_subscription_channel(
         activate=activate,
         max_concurrency=max_concurrency,
         sticky_ttl_seconds=sticky_ttl_seconds,
+        # CCE already owns its own sealed profile + residential egress.
+        pooled=False,
         custom_label=profile_id,
     )
     if channel_id is None:

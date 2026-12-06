@@ -21,7 +21,7 @@ from sqlalchemy.orm import sessionmaker
 
 from app.alerts import send_ops_alert
 from app.config import settings
-from app.engine import account_pool, accounting, adapters, credentials, model_discovery, reconcile, router as ch_router, subscription_accounts
+from app.engine import account_pool, accounting, adapters, credentials, model_discovery, reconcile, router as ch_router, subscription_accounts, subscription_pool
 from app.engine.state_store import state_store
 from app.models import RelayChannel, utcnow
 
@@ -169,6 +169,14 @@ def evaluate_pool_health(db, *, notify: bool = True) -> list[dict[str, Any]]:
     for ch in rows:
         key = ((ch.group_slug or "default").strip().lower(), (ch.protocol or "openai").strip().lower())
         stat = pools.setdefault(key, {"total": 0, "healthy": 0})
+        if (ch.auth_type or "").lower() == subscription_pool.SUBSCRIPTION_POOL_AUTH:
+            # A pool counts once per account, using its account-level watermark so
+            # a drained pool registers here too (and its own alert covers detail).
+            stats = subscription_pool.channel_stats(db, ch.id)
+            stat["total"] += max(1, int(stats["total"]))
+            stat["healthy"] += int(stats["active"])
+            stat["pooled"] = 1
+            continue
         stat["total"] += 1
         if (
             ch.status == "ACTIVE"
@@ -230,6 +238,9 @@ async def run_patrol_cycle_once(session_factory: sessionmaker, *, probe_channels
             if ch.auth_type in {"oauth_token", "cce_pool", "gcp_service_account"} | set(subscription_accounts.SUBSCRIPTION_AUTH_TYPES)
             or (ch.status == "CIRCUIT_OPEN" and (ch.cooldown_until is None or ch.cooldown_until <= now))
         ]
+        # Pooled plan channels have no channel-level credential: their accounts
+        # are refreshed, probed and warmed per row by `subscription_pool`.
+        targets = [cid for cid in targets if not _is_subscription_pool(db, cid)]
 
     sem = asyncio.Semaphore(max(1, int(settings.patrol_concurrency or 12)))
 
@@ -239,6 +250,15 @@ async def run_patrol_cycle_once(session_factory: sessionmaker, *, probe_channels
 
     results = list(await asyncio.gather(*(_probe_bounded(cid) for cid in targets)))
     pool_patrol = await account_pool.patrol_account_pools(session_factory)
+    sub_pool_patrol: dict[str, Any] = {}
+    warm_result: dict[str, Any] = {}
+    if subscription_pool_enabled():
+        sub_pool_patrol = await subscription_pool.patrol(session_factory)
+        with session_factory() as db:
+            reclaimed = subscription_pool.reclaim_idle_proxies(db)
+        sub_pool_patrol["reclaimed_egress"] = reclaimed
+        if bool(getattr(settings, "warm_enabled", False)):
+            warm_result = await _warm_cycle(session_factory)
     with session_factory() as db:
         low_pools = evaluate_pool_health(db, notify=True)
 
@@ -249,7 +269,32 @@ async def run_patrol_cycle_once(session_factory: sessionmaker, *, probe_channels
         "results": results,
         "low_pools": low_pools,
         "account_pool_patrol": pool_patrol,
+        "subscription_pool_patrol": sub_pool_patrol,
+        "warming": warm_result,
     }
+
+
+def subscription_pool_enabled() -> bool:
+    return bool(getattr(settings, "subscription_pool_enabled", False))
+
+
+def _is_subscription_pool(db, channel_id: int) -> bool:
+    ch = db.get(RelayChannel, channel_id)
+    return ch is not None and (ch.auth_type or "").lower() == subscription_pool.SUBSCRIPTION_POOL_AUTH
+
+
+async def _warm_cycle(session_factory) -> dict[str, Any]:
+    """Keep idle plan accounts awake without competing with live traffic."""
+    with session_factory() as db:
+        ids = subscription_pool.warm_candidates(db, int(settings.warm_concurrency or 5))
+    sem = asyncio.Semaphore(max(1, int(settings.warm_concurrency or 5)))
+
+    async def _one(aid: int) -> bool:
+        async with sem:
+            return await subscription_pool.warm_account(session_factory, aid)
+
+    results = await asyncio.gather(*(_one(aid) for aid in ids)) if ids else []
+    return {"attempted": len(ids), "ok": sum(1 for r in results if r)}
 
 
 async def background_patrol_loop(session_factory: sessionmaker, stop_event: asyncio.Event) -> None:

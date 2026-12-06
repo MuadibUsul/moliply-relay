@@ -201,6 +201,7 @@
     <nav class="tabs" id="nav-tabs" aria-label="管理导航">
       <button class="tab-btn active" data-tab="overview" aria-current="page" onclick="setTab('overview')">总览</button>
       <button class="tab-btn" data-tab="channels" onclick="setTab('channels')">渠道池<span id="badge-tab-channels" class="tab-badge hidden"></span></button>
+      <button class="tab-btn" data-tab="subpool" onclick="setTab('subpool')">订阅号池<span id="badge-tab-subpool" class="tab-badge hidden"></span></button>
       <button class="tab-btn" data-tab="billing" onclick="setTab('billing')">收款 &amp; 卡密<span id="badge-tab-billing" class="tab-badge hidden"></span></button>
       <button class="tab-btn" data-tab="users" onclick="setTab('users')">客户 &amp; 分组</button>
       <button class="tab-btn" data-tab="keys" onclick="setTab('keys')">密钥 &amp; 对账</button>
@@ -731,6 +732,82 @@
           <button class="btn" type="button" id="ch-prev" onclick="goChannelPage(-1)">← 上一页</button>
           <span id="ch-page-label" class="ops-muted"></span>
           <button class="btn" type="button" id="ch-next" onclick="goChannelPage(1)">下一页 →</button>
+        </div>
+      </div>
+    </section>
+
+
+    <!-- TAB: SUBSCRIPTION PLAN POOL (Codex / Claude / Antigravity) -->
+    <section id="pane-subpool" class="hidden" aria-labelledby="subpool-title">
+      <div class="card" style="margin-bottom:16px">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap">
+          <div>
+            <h2 id="subpool-title" style="font-size:17px;margin-bottom:4px">订阅额度号池</h2>
+            <p class="ops-muted" style="margin:0">
+              一个渠道挂 N 个订阅账号，额度打满自动换号（调用方无感）。每个账号绑定固定住宅出口 IP，绑定后不再变更。
+              新号先跑 7 天观察封禁率，再决定是否升级到静态 IP 档。
+            </p>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn" type="button" onclick="loadSubPool()">刷新</button>
+            <button class="btn" type="button" onclick="reclaimSubIdle()">回收空闲 IP</button>
+          </div>
+        </div>
+        <div id="subpool-kpis" class="pool-pills" style="margin-top:12px"></div>
+      </div>
+
+      <div class="card" style="margin-bottom:16px">
+        <h3 style="font-size:14px;margin-bottom:8px">出口代理池</h3>
+        <p class="ops-muted" style="margin:0 0 10px;font-size:12px">
+          严格度按封禁概率、预算按单号损失：Claude(A)=静态 1 号/IP；Codex(B)=1 号/IP·24h 会话；
+          Antigravity(A-)=1 号/IP·24h 会话但走轮换（预览期不受支持、号便宜）；Gemini CLI(C)=3 号/IP。
+          导入账号时按档位自动申领，不用手填。
+        </p>
+        <form onsubmit="addProxyBulk(event)" style="display:grid;grid-template-columns:120px 150px 90px 140px 1fr auto;gap:6px;align-items:start">
+          <select class="field" id="px-provider">
+            <option value="openai">Codex (B)</option>
+            <option value="anthropic">Claude (A)</option>
+            <option value="gemini">Gemini / Antigravity (C / A-)</option>
+          </select>
+          <select class="field" id="px-mode">
+            <option value="rotating_gateway">轮换网关</option>
+            <option value="static_sticky">静态独享</option>
+            <option value="self_hosted">自建</option>
+          </select>
+          <input class="field" id="px-region" placeholder="区域 jp" maxlength="32" />
+          <input class="field" id="px-max" type="number" value="1" min="1" max="500" title="单节点最大绑定账号数" />
+          <textarea class="field" id="px-lines" rows="2" placeholder="每行 url|名称|区域，例如 http://u:p@ip:port|jp-01|jp"></textarea>
+          <button class="btn btn-primary" type="submit">批量导入</button>
+        </form>
+        <div id="px-capacity" class="ops-muted" style="margin-top:8px;font-size:12px"></div>
+        <table class="tbl" style="width:100%;margin-top:8px">
+          <thead><tr><th>ID / 名称</th><th>档位 / 模式</th><th>区域</th><th>占用</th><th>最近出口</th><th>操作</th></tr></thead>
+          <tbody id="px-tbody"></tbody>
+        </table>
+      </div>
+
+      <div class="card" style="margin-bottom:16px">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+          <h3 style="font-size:14px;margin:0">账号</h3>
+          <div style="display:flex;gap:6px;align-items:center">
+            <select class="field" id="sub-acct-status" onchange="loadSubPool()" style="width:auto">
+              <option value="">全部状态</option>
+              <option value="ACTIVE">ACTIVE</option>
+              <option value="COOLDOWN">COOLDOWN</option>
+              <option value="REAUTH">REAUTH</option>
+              <option value="BANNED">BANNED</option>
+              <option value="DISABLED">DISABLED</option>
+            </select>
+          </div>
+        </div>
+        <table class="tbl" style="width:100%">
+          <thead><tr><th>账号 / 渠道</th><th>状态</th><th>窗口余量</th><th>出口</th><th>并发 / 负载</th><th>操作</th></tr></thead>
+          <tbody id="sub-acct-tbody"></tbody>
+        </table>
+        <div id="sub-acct-pager" class="hidden" style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px;font-size:12px">
+          <button class="btn" type="button" onclick="gotoSubPage(-1)">← 上一页</button>
+          <span id="sub-acct-page" class="ops-muted"></span>
+          <button class="btn" type="button" onclick="gotoSubPage(1)">下一页 →</button>
         </div>
       </div>
     </section>
@@ -1416,10 +1493,11 @@
         if (selected) b.setAttribute('aria-current', 'page');
         else b.removeAttribute('aria-current');
       });
-      ['overview', 'channels', 'billing', 'users', 'keys', 'prices', 'diag'].forEach(k => {
+      ['overview', 'channels', 'subpool', 'billing', 'users', 'keys', 'prices', 'diag'].forEach(k => {
         document.getElementById('pane-' + k).classList.toggle('hidden', k !== t);
       });
       if (t === 'overview' && !wasOverview) loadAnalytics();
+      if (t === 'subpool') loadSubPool();
     }
 
     function openOpsArea(tab, target) {
@@ -3237,6 +3315,177 @@
         await api(`/api/v1/admin/relay/channels/${POOL_MGR_CH_ID}/pool/accounts/${id}`, { method: 'DELETE' });
         loadPoolMgrData(); loadAll();
       } catch (err) { toast(err.message); }
+    }
+
+    // --- Subscription plan pool -------------------------------------------------
+    let SUB_PAGE = 1, SUB_PAGE_SIZE = 50, SUB_CHANNEL = null;
+
+    async function loadSubPool() {
+      const kpis = document.getElementById('subpool-kpis');
+      const tbody = document.getElementById('sub-acct-tbody');
+      try {
+        const list = await api('/api/v1/admin/relay/channels?pool_tag=subscription-pool&page_size=0');
+        const pool = (list.channels || [])[0];
+        if (!pool) {
+          kpis.innerHTML = '<span class="pool-pill">还没有订阅号池渠道。先批量导入一个账号，系统会自动建池。</span>';
+          tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:var(--ink-3);padding:18px">无账号</td></tr>';
+          loadProxyPool();
+          return;
+        }
+        SUB_CHANNEL = pool.id;
+        const status = document.getElementById('sub-acct-status').value;
+        const qs = new URLSearchParams({ page: String(SUB_PAGE), page_size: String(SUB_PAGE_SIZE) });
+        if (status) qs.set('status', status);
+        const res = await api('/api/v1/admin/relay/subscription-pool/' + pool.id + '/accounts?' + qs);
+        const st = res.stats || {};
+        const tier = (res.egress_tier || {}).tier || '-';
+        kpis.innerHTML = [
+          '<span class="pool-pill">' + esc(pool.protocol) + ' · 档位 ' + esc(tier) + '</span>',
+          '<span class="pool-pill">' + res.total + ' 个账号</span>',
+          '<span class="pool-pill" style="color:var(--good)">可用 ' + (st.active || 0) + '</span>',
+          '<span class="pool-pill" style="color:var(--warn)">冷却 ' + (st.cooldown || 0) + '</span>',
+          '<span class="pool-pill" style="color:var(--bad)">待重登 ' + (st.reauth || 0) + ' · 封号 ' + (st.banned || 0) + '</span>',
+        ].join('');
+        tbody.innerHTML = res.accounts.map(function (a) {
+          const wl = a.window_limit ? (a.window_remaining + '/' + a.window_limit) : '未知';
+          const badge = a.status === 'ACTIVE' ? 'b-good' : (a.status === 'COOLDOWN' ? 'b-warn' : 'b-bad');
+          const reset = a.window_reset_at ? '重置 ' + esc(a.window_reset_at.slice(0, 16).replace('T', ' ')) : '—';
+          const egress = a.has_egress ? (esc(a.egress_ip) || '未校验') : '<span style="color:var(--bad)">无</span>';
+          const reason = a.ban_reason ? '<div class="ops-muted" style="font-size:10.5px">' + esc(a.ban_reason) + '</div>' : '';
+          return '<tr>' +
+            '<td><b>#' + a.id + '</b> ' + esc(a.label) + '<div class="ops-muted" style="font-size:11px">渠道 #' + a.channel_id + ' · ' + esc(a.variant || '-') + ' · 权重 ' + a.weight + '</div></td>' +
+            '<td><span class="badge ' + badge + '">' + esc(a.status) + '</span>' + reason + '</td>' +
+            '<td>' + esc(wl) + '<div class="ops-muted" style="font-size:10.5px">' + reset + '</div></td>' +
+            '<td style="font-family:var(--mono);font-size:11px">' + egress + '</td>' +
+            '<td>' + a.inflight + '/' + a.max_concurrency + '</td>' +
+            '<td style="white-space:nowrap">' +
+              '<button class="btn" onclick="probeSubAcct(' + a.id + ')">探活</button> ' +
+              '<button class="btn" onclick="verifySubEgress(' + a.id + ')">验出口</button> ' +
+              '<button class="btn" onclick="toggleSubAcct(' + a.id + ', \'' + esc(a.status) + '\')">' + (a.status === 'ACTIVE' ? '停用' : '启用') + '</button> ' +
+              '<button class="btn" onclick="deleteSubAcct(' + a.id + ')">移除</button>' +
+            '</td></tr>';
+        }).join('') || '<tr><td colspan="6" style="text-align:center;color:var(--ink-3);padding:18px">无匹配账号</td></tr>';
+        const pages = Math.max(1, Math.ceil(res.total / SUB_PAGE_SIZE));
+        document.getElementById('sub-acct-pager').classList.toggle('hidden', pages <= 1);
+        document.getElementById('sub-acct-page').textContent = SUB_PAGE + ' / ' + pages;
+        await loadProxyPool();
+      } catch (err) {
+        kpis.innerHTML = '<span class="pool-pill ops-error">' + esc(err.message) + '</span>';
+      }
+    }
+
+    function gotoSubPage(delta) {
+      SUB_PAGE = Math.max(1, SUB_PAGE + delta);
+      loadSubPool();
+    }
+
+    async function loadProxyPool() {
+      const tbody = document.getElementById('px-tbody');
+      try {
+        const res = await api('/api/v1/admin/relay/proxy-pool');
+        document.getElementById('px-capacity').textContent =
+          '占用 ' + res.capacity.used_slots + ' / ' + res.capacity.total_slots + ' 个绑定位';
+        tbody.innerHTML = (res.proxies || []).map(function (p) {
+          const err = p.last_error ? '<div style="color:var(--bad);font-size:10.5px">' + esc(p.last_error) + '</div>' : '';
+          return '<tr>' +
+            '<td><b>#' + p.id + '</b> ' + esc(p.name) + '</td>' +
+            '<td>' + esc(p.provider || '通用') + ' · ' + esc(p.mode) + '</td>' +
+            '<td>' + esc(p.region || '-') + '</td>' +
+            '<td>' + p.used + '/' + p.max_accounts + '</td>' +
+            '<td style="font-family:var(--mono);font-size:11px">' + esc(p.last_egress_ip || '-') + err + '</td>' +
+            '<td><button class="btn" onclick="verifyProxy(' + p.id + ')">校验</button></td>' +
+            '</tr>';
+        }).join('') || '<tr><td colspan="6" style="text-align:center;color:var(--ink-3);padding:14px">代理池为空</td></tr>';
+      } catch (err) {
+        tbody.innerHTML = '<tr><td colspan="6" class="ops-error">' + esc(err.message) + '</td></tr>';
+      }
+    }
+
+    async function addProxyBulk(e) {
+      e.preventDefault();
+      const lines = document.getElementById('px-lines').value.split('\n').map(function (s) { return s.trim(); }).filter(function (s) { return s && s.charAt(0) !== '#'; });
+      if (!lines.length) return toast('请粘贴至少一个代理 URL');
+      try {
+        const res = await api('/api/v1/admin/relay/proxy-pool/bulk', {
+          method: 'POST',
+          body: JSON.stringify({
+            provider: document.getElementById('px-provider').value,
+            mode: document.getElementById('px-mode').value,
+            region: document.getElementById('px-region').value.trim(),
+            max_accounts: Number(document.getElementById('px-max').value) || 1,
+            lines: lines,
+          }),
+        });
+        toast('✓ 导入 ' + res.created + ' 个代理' + (res.failed.length ? '，失败 ' + res.failed.length + ' 条' : ''));
+        document.getElementById('px-lines').value = '';
+        loadProxyPool();
+      } catch (err) {
+        toast(err.message);
+      }
+    }
+
+    async function verifyProxy(id) {
+      try {
+        const r = await api('/api/v1/admin/relay/proxy-pool/' + id + '/verify', { method: 'POST' });
+        toast('✓ 出口 ' + r.egress_ip);
+      } catch (err) {
+        toast(err.message);
+      }
+      loadProxyPool();
+    }
+
+    async function probeSubAcct(id) {
+      try {
+        const r = await api('/api/v1/admin/relay/subscription-pool/accounts/' + id + '/probe', { method: 'POST' });
+        toast(r.ok ? '✓ 探活成功 ' + r.latency_ms + 'ms' : '探活失败 HTTP ' + (r.status_code || '-') + ' → ' + r.status);
+      } catch (err) {
+        toast(err.message);
+      }
+      loadSubPool();
+    }
+
+    async function verifySubEgress(id) {
+      try {
+        const r = await api('/api/v1/admin/relay/subscription-pool/accounts/' + id + '/verify-egress', { method: 'POST' });
+        toast('✓ 出口 ' + r.egress_ip);
+      } catch (err) {
+        toast(err.message);
+      }
+      loadSubPool();
+    }
+
+    async function toggleSubAcct(id, current) {
+      const next = current === 'ACTIVE' ? 'DISABLED' : 'ACTIVE';
+      try {
+        await api('/api/v1/admin/relay/subscription-pool/accounts/' + id, {
+          method: 'PATCH', body: JSON.stringify({ status: next }),
+        });
+        toast('✓ 已置为 ' + next);
+        loadSubPool();
+      } catch (err) {
+        toast(err.message);
+      }
+    }
+
+    async function deleteSubAcct(id) {
+      if (!confirm('移除该账号？占用的出口位会一起释放，需要重新导入才能恢复。')) return;
+      try {
+        await api('/api/v1/admin/relay/subscription-pool/accounts/' + id, { method: 'DELETE' });
+        toast('✓ 已移除');
+        loadSubPool();
+      } catch (err) {
+        toast(err.message);
+      }
+    }
+
+    async function reclaimSubIdle() {
+      try {
+        const r = await api('/api/v1/admin/relay/subscription-pool/reclaim-idle', { method: 'POST' });
+        toast('✓ 回收 ' + r.released + ' 个空闲出口位');
+        loadSubPool();
+      } catch (err) {
+        toast(err.message);
+      }
     }
 
     if (TOKEN) loadAll(); else showAuth();
