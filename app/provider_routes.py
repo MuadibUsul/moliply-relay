@@ -107,18 +107,87 @@ def _provider_balance(db: Session, owner_email: str) -> tuple[Decimal, Decimal, 
     return earned, used, avail
 
 
-def _resolve_user_proxy_url(db: Session, owner_email: str, proxy_id: int | None) -> tuple[int | None, str | None]:
-    if not proxy_id:
+def _pick_platform_proxy_by_region(db: Session, region: str) -> tuple[int | None, str | None]:
+    """Select the least-loaded active platform-owned proxy in `region` (or any region if 'auto')."""
+    reg = (region or "").strip()
+    q = db.query(RelayPoolProxy).filter(RelayPoolProxy.status == "ACTIVE", RelayPoolProxy.owner_email == "")
+    if reg and reg.lower() != "auto":
+        q = q.filter(func.lower(RelayPoolProxy.region) == reg.lower())
+    proxies = q.order_by(RelayPoolProxy.id.asc()).all()
+    if not proxies:
         return None, None
-    px = db.get(RelayPoolProxy, proxy_id)
-    if px is None or px.status != "ACTIVE":
-        raise HTTPException(status_code=404, detail="所选出口代理不可用")
-    if px.owner_email and px.owner_email.lower() != owner_email.lower():
-        raise HTTPException(status_code=403, detail="无权使用他人私有代理")
+    counts = dict(
+        db.query(RelayPoolAccount.proxy_id, func.count(RelayPoolAccount.id))
+        .filter(RelayPoolAccount.proxy_id.isnot(None))
+        .group_by(RelayPoolAccount.proxy_id)
+        .all()
+    )
+    cands = [
+        (int(counts.get(p.id, 0)), p)
+        for p in proxies
+        if int(counts.get(p.id, 0)) < max(1, int(p.max_accounts or 5))
+    ]
+    if not cands:
+        return None, None
+    cands.sort(key=lambda x: x[0])
+    chosen = cands[0][1]
     try:
-        return px.id, decrypt_text(px.proxy_url_enc).strip()
+        return chosen.id, decrypt_text(chosen.proxy_url_enc).strip()
     except Exception:  # noqa: BLE001
         return None, None
+
+
+def _resolve_user_proxy_url(
+    db: Session,
+    owner_email: str,
+    proxy_id: int | None,
+    region: str = "",
+) -> tuple[int | None, str | None]:
+    if proxy_id:
+        px = db.get(RelayPoolProxy, proxy_id)
+        if px is None or px.status != "ACTIVE":
+            raise HTTPException(status_code=404, detail="所选出口代理不可用")
+        if px.owner_email and px.owner_email.lower() != owner_email.lower():
+            raise HTTPException(status_code=403, detail="无权使用他人私有代理")
+        try:
+            return px.id, decrypt_text(px.proxy_url_enc).strip()
+        except Exception:  # noqa: BLE001
+            return None, None
+    if region:
+        return _pick_platform_proxy_by_region(db, region)
+    return _pick_platform_proxy_by_region(db, "auto")
+
+
+@provider_router.get("/provider/regions")
+def list_platform_regions(db: Session = Depends(get_db)) -> dict[str, Any]:
+    """List platform-provided static egress IP regions and remaining account slots."""
+    proxies = (
+        db.query(RelayPoolProxy)
+        .filter(RelayPoolProxy.status == "ACTIVE", RelayPoolProxy.owner_email == "")
+        .order_by(RelayPoolProxy.id.asc())
+        .all()
+    )
+    counts = dict(
+        db.query(RelayPoolAccount.proxy_id, func.count(RelayPoolAccount.id))
+        .filter(RelayPoolAccount.proxy_id.isnot(None))
+        .group_by(RelayPoolAccount.proxy_id)
+        .all()
+    )
+    grouped: dict[str, dict[str, int]] = {}
+    for p in proxies:
+        reg = (p.region or "默认节点").strip()
+        used = int(counts.get(p.id, 0))
+        cap = max(1, int(p.max_accounts or 5))
+        rem = max(0, cap - used)
+        st = grouped.setdefault(reg, {"nodes": 0, "available_slots": 0, "total_slots": 0})
+        st["nodes"] += 1
+        st["available_slots"] += rem
+        st["total_slots"] += cap
+    regions = [
+        {"region": reg, "nodes": v["nodes"], "available_slots": v["available_slots"], "total_slots": v["total_slots"]}
+        for reg, v in sorted(grouped.items(), key=lambda kv: (-kv[1]["available_slots"], kv[0]))
+    ]
+    return {"regions": regions}
 
 
 # ---------------------------------------------------------------------------
@@ -328,6 +397,7 @@ def get_provider_overview(
 
 class DeviceStartReq(BaseModel):
     proxy_id: int | None = None
+    region: str = Field(default="auto", max_length=48)
 
 
 class DevicePollReq(BaseModel):
@@ -345,7 +415,7 @@ async def provider_codex_device_start(
     user: RelayUser = Depends(require_user),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    pid, p_url = _resolve_user_proxy_url(db, user.email, body.proxy_id)
+    pid, p_url = _resolve_user_proxy_url(db, user.email, body.proxy_id, body.region)
     try:
         return await codex_device.start_codex_device_auth(
             owner_email=user.email.strip().lower(),
@@ -403,7 +473,7 @@ def provider_claude_oauth_start(
     user: RelayUser = Depends(require_user),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    pid, p_url = _resolve_user_proxy_url(db, user.email, body.proxy_id)
+    pid, p_url = _resolve_user_proxy_url(db, user.email, body.proxy_id, body.region)
     return codex_device.start_claude_oauth_pkce(
         owner_email=user.email.strip().lower(),
         proxy_id=pid,
@@ -458,6 +528,7 @@ class ProviderBatchImportReq(BaseModel):
     provider_type: str = Field(pattern=r"^(codex|claude)$")
     lines: list[str] = Field(min_length=1, max_length=100)
     proxy_id: int | None = None
+    region: str = Field(default="auto", max_length=48)
     exchange_refresh_token: bool = False
 
 
@@ -468,7 +539,7 @@ async def provider_batch_import_accounts(
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     email = user.email.strip().lower()
-    pid, p_url = _resolve_user_proxy_url(db, email, body.proxy_id)
+    pid, p_url = _resolve_user_proxy_url(db, email, body.proxy_id, body.region)
     ch = _ensure_shared_pool_channel(db, body.provider_type)
 
     added = 0

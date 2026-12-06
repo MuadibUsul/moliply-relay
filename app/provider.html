@@ -1,0 +1,643 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MOLIPLY Provider · 闲置订阅托管与收益中心</title>
+  <style>
+    :root {
+      --bg: #faf8f5;
+      --card: #ffffff;
+      --line: #e9e3d9;
+      --ink: #1f1b16;
+      --ink-2: #635b52;
+      --ink-3: #968c80;
+      --accent: #b47c48;
+      --accent-dark: #8f5d30;
+      --accent-soft: #f6efe6;
+      --good: #15803d;
+      --good-bg: #ecfdf5;
+      --warn: #b45309;
+      --warn-bg: #fffbeb;
+      --bad: #b91c1c;
+      --bad-bg: #fef2f2;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.5;
+    }
+    .topbar {
+      position: sticky; top: 0; z-index: 40;
+      background: rgba(250, 248, 245, 0.92);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--line);
+      padding: 12px 24px;
+      display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 16px; letter-spacing: 0.02em; }
+    .brand-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); }
+    .nav-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+    .nav-btn {
+      border: 1px solid transparent; background: transparent; color: var(--ink-2);
+      padding: 7px 14px; border-radius: 999px; font-size: 13.5px; cursor: pointer; font-weight: 500;
+    }
+    .nav-btn:hover { background: var(--accent-soft); color: var(--ink); }
+    .nav-btn.active { background: var(--ink); color: #fff; }
+    .wrap { max-width: 1120px; margin: 24px auto 64px; padding: 0 20px; }
+    .card {
+      background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+      padding: 20px; margin-bottom: 16px;
+    }
+    .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 16px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; margin-bottom: 16px; }
+    .stat-card {
+      background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px;
+    }
+    .stat-lbl { font-size: 12px; color: var(--ink-3); }
+    .stat-val { font-size: 26px; font-weight: 700; margin: 4px 0 2px; font-family: var(--mono); }
+    .stat-sub { font-size: 12px; color: var(--ink-2); }
+    .btn {
+      border: 1px solid var(--line); background: #fff; color: var(--ink);
+      padding: 7px 14px; border-radius: 8px; font-size: 13px; cursor: pointer; font-weight: 500;
+      text-decoration: none; display: inline-flex; align-items: center; gap: 6px;
+    }
+    .btn:hover { background: var(--accent-soft); border-color: var(--accent); }
+    .btn-primary { background: var(--ink); color: #fff; border-color: var(--ink); }
+    .btn-primary:hover { background: var(--accent-dark); border-color: var(--accent-dark); color: #fff; }
+    .btn-accent { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .btn-accent:hover { background: var(--accent-dark); border-color: var(--accent-dark); color: #fff; }
+    .btn-danger { color: var(--bad); border-color: #fecaca; }
+    .btn-danger:hover { background: var(--bad-bg); }
+    .field {
+      width: 100%; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px;
+      font-size: 13px; background: #fff; color: var(--ink); outline: none;
+    }
+    .field:focus { border-color: var(--accent); }
+    .pill {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 5px 12px; border-radius: 999px; border: 1px solid var(--line);
+      background: #fff; font-size: 12.5px; cursor: pointer; color: var(--ink-2);
+    }
+    .pill.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-dark); font-weight: 600; }
+    .badge {
+      display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px;
+      font-size: 11.5px; font-weight: 600; background: #f3f0ea; color: var(--ink-2);
+    }
+    .b-good { background: var(--good-bg); color: var(--good); }
+    .b-warn { background: var(--warn-bg); color: var(--warn); }
+    .b-bad { background: var(--bad-bg); color: var(--bad); }
+    .bar-track { height: 7px; border-radius: 999px; background: #efeae2; overflow: hidden; margin-top: 6px; }
+    .bar-fill { height: 100%; border-radius: 999px; background: #22c55e; transition: width 0.3s; }
+    .hidden { display: none !important; }
+    .muted { color: var(--ink-2); font-size: 13px; }
+    .mono { font-family: var(--mono); }
+    .toast {
+      position: fixed; bottom: 24px; right: 24px; z-index: 999;
+      background: var(--ink); color: #fff; padding: 10px 16px; border-radius: 10px;
+      font-size: 13px; box-shadow: 0 10px 30px rgba(0,0,0,0.2);
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-dot"></span>
+      <span>MOLIPLY Provider</span>
+      <span class="badge" style="font-weight:500">卖方托管端</span>
+    </div>
+    <nav class="nav-tabs">
+      <button type="button" class="nav-btn active" id="nav-earn" onclick="switchTab('earn')">我的托管与收益</button>
+      <button type="button" class="nav-btn" id="nav-pool" onclick="switchTab('pool')">全站共享池大盘</button>
+      <button type="button" class="nav-btn" id="nav-proxy" onclick="switchTab('proxy')">自带出口代理 (选填)</button>
+    </nav>
+    <div id="user-area" style="display:flex;align-items:center;gap:8px;font-size:13px">
+      <span id="user-email-lbl" class="muted">未登录</span>
+      <button type="button" class="btn hidden" id="btn-logout" onclick="logoutProvider()">退出</button>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <!-- LOGIN / REGISTER GATE (ONLY FOR PRIVATE TABS) -->
+    <section id="auth-gate" class="card hidden" style="max-width:440px;margin:40px auto">
+      <h2 style="margin:0 0 6px;font-size:20px" id="auth-title">登录号主托管中心</h2>
+      <p class="muted" style="margin:0 0 16px">使用你的 MOLIPLY 账号登录（或直接注册新号主账号），托管闲置订阅赚取 70% 分成。</p>
+      <form onsubmit="submitAuth(event)" style="display:flex;flex-direction:column;gap:10px">
+        <input class="field" id="auth-email" type="email" placeholder="邮箱地址" required />
+        <input class="field" id="auth-pass" type="password" placeholder="密码（至少 8 位）" required />
+        <button class="btn btn-primary" type="submit" id="auth-submit-btn" style="justify-content:center;padding:10px">登录</button>
+      </form>
+      <div style="margin-top:12px;text-align:center;font-size:13px">
+        <a href="#" onclick="toggleAuthMode();return false" id="auth-toggle-link" style="color:var(--accent-dark)">还没有账号？注册成为号主</a>
+      </div>
+    </section>
+
+    <!-- TAB 1: MY ACCOUNTS & EARNINGS -->
+    <section id="pane-earn" class="hidden">
+      <div style="display:flex;justify-content:space-between;align-items:flex-end;flex-wrap:wrap;gap:12px;margin-bottom:14px">
+        <div>
+          <h1 style="margin:0;font-size:24px">托管收益中心</h1>
+          <p class="muted" style="margin:4px 0 0">平台提供全球静态出口 IP 池；每笔调用 <b>70% 收益归你</b>，自带每日 4 小时拟人轮休与 RPM/RPH 压频保护。</p>
+        </div>
+        <button type="button" class="btn" onclick="loadProviderAll()">↻ 刷新数据</button>
+      </div>
+
+      <div class="grid-4">
+        <div class="stat-card"><div class="stat-lbl">今日收益 (UTC)</div><div class="stat-val" id="e-today">$0.00</div><div class="stat-sub" id="e-today-t">0 tasks</div></div>
+        <div class="stat-card"><div class="stat-lbl">近 7 天收益</div><div class="stat-val" id="e-week">$0.00</div><div class="stat-sub" id="e-week-t">0 tasks</div></div>
+        <div class="stat-card"><div class="stat-lbl">累计总收益</div><div class="stat-val" id="e-total">$0.00</div><div class="stat-sub" id="e-total-t">0 tasks</div></div>
+        <div class="stat-card" style="border-color:var(--accent);background:var(--accent-soft)">
+          <div class="stat-lbl" style="color:var(--accent-dark)">可结算余额（满 $1.00）</div>
+          <div class="stat-val" id="e-avail" style="color:var(--accent-dark)">$0.00</div>
+          <div style="display:flex;gap:6px;margin-top:6px">
+            <button type="button" class="btn btn-primary" style="padding:4px 10px;font-size:12px" onclick="transferToCredit()">转消费额度</button>
+            <button type="button" class="btn" style="padding:4px 10px;font-size:12px" onclick="requestWithdraw()">申请提现</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- STEP 1: PLATFORM REGION IP POOL PICKER -->
+      <div class="card">
+        <div style="font-weight:600;font-size:14px;margin-bottom:4px">第 1 步：选择平台提供的出口 IP 地区（决定上游 API 看到的地理位置）</div>
+        <p class="muted" style="margin:0 0 10px;font-size:12.5px">由平台统一提供静态固定 IP 池，无需自己购买代理；如需用自己的私有代理，可在顶部「自带出口代理」登记。</p>
+        <div id="region-pills" style="display:flex;gap:8px;flex-wrap:wrap">
+          <button type="button" class="pill active" data-region="auto" onclick="selectRegion('auto')">自动分配最优地区</button>
+        </div>
+      </div>
+
+      <!-- STEP 2: ONBOARD CODEX & CLAUDE -->
+      <div class="grid-2">
+        <div class="card" style="margin-bottom:0">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+            <strong style="font-size:15px">CODEX · ChatGPT Plus / Pro / Team</strong>
+            <span class="badge b-good">设备码 10 秒授权</span>
+          </div>
+          <p class="muted" style="margin:0 0 12px;font-size:12.5px">
+            先打开 <code>chatgpt.com</code> → 点击头像 → <code>Settings</code> → <code>Security</code> → 开启 Codex 的 <b>Device code authorization</b>。
+          </p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button type="button" class="btn btn-primary" onclick="startCodexDevice()">+ 设备码一键授权</button>
+            <button type="button" class="btn" onclick="toggleBox('box-codex-import')">+ RefreshToken 批量导入</button>
+          </div>
+
+          <div id="box-codex-device" class="hidden" style="margin-top:12px;padding:14px;border-radius:10px;background:var(--accent-soft);border:1px solid var(--accent)">
+            <div style="font-size:12.5px;margin-bottom:8px">1. 点击下方按钮登录 OpenAI &nbsp; 2. 输入以下 8 位验证码并确认：</div>
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+              <a id="codex-link" href="https://auth.openai.com/codex/device" target="_blank" rel="noopener" class="btn btn-primary">登录 OPENAI →</a>
+              <code id="codex-code" class="mono" style="font-size:20px;font-weight:700;letter-spacing:2px;background:#fff;padding:4px 12px;border-radius:8px;border:1px solid var(--line)">--------</code>
+              <button type="button" class="btn" onclick="copyStr(document.getElementById('codex-code').textContent)">复制</button>
+            </div>
+            <div id="codex-status" class="muted" style="margin-top:8px;font-size:12px">⏳ 正在等待你在 OpenAI 页面点击确认…</div>
+          </div>
+
+          <div id="box-codex-import" class="hidden" style="margin-top:12px">
+            <textarea id="codex-lines" class="field mono" rows="3" placeholder="每行一条 RefreshToken（或 备注|RefreshToken）"></textarea>
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px">
+              <label style="font-size:12px"><input type="checkbox" id="codex-exchange" checked /> 自动向 OpenAI 换取 AccessToken</label>
+              <button type="button" class="btn btn-primary" onclick="submitBatchImport('codex')">批量入池</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card" style="margin-bottom:0">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+            <strong style="font-size:15px">CLAUDE · Pro / Max / Team</strong>
+            <span class="badge b-good">OAuth 授权码接入</span>
+          </div>
+          <p class="muted" style="margin:0 0 12px;font-size:12.5px">
+            点击下方按钮生成 Claude 官方授权链接，在浏览器确认后将跳转页显示的 <code>xxxx#xxxx</code> 授权码粘贴回来即可。
+          </p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button type="button" class="btn btn-primary" onclick="startClaudeOAuth()">+ Claude OAuth 授权</button>
+            <button type="button" class="btn" onclick="toggleBox('box-claude-import')">+ Token 批量导入</button>
+          </div>
+
+          <div id="box-claude-oauth" class="hidden" style="margin-top:12px;padding:14px;border-radius:10px;background:var(--accent-soft);border:1px solid var(--accent)">
+            <div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap">
+              <a id="claude-link" href="#" target="_blank" rel="noopener" class="btn btn-primary">在 CLAUDE.AI 授权 →</a>
+              <button type="button" class="btn" onclick="copyStr(document.getElementById('claude-link').href)">复制链接</button>
+            </div>
+            <div style="display:flex;gap:6px">
+              <input id="claude-code" class="field mono" placeholder="粘贴授权码（形如 xxxx#xxxx，不是链接）" />
+              <button type="button" class="btn btn-primary" onclick="completeClaudeOAuth()">提交</button>
+            </div>
+          </div>
+
+          <div id="box-claude-import" class="hidden" style="margin-top:12px">
+            <textarea id="claude-lines" class="field mono" rows="3" placeholder="每行一条 Claude OAuth Token / Key（或 备注|Token）"></textarea>
+            <div style="display:flex;justify-content:flex-end;margin-top:8px">
+              <button type="button" class="btn btn-primary" onclick="submitBatchImport('claude')">批量入池</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- HOSTED ACCOUNTS -->
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px">
+          <strong style="font-size:15px">我托管的账号</strong>
+          <div id="acct-summary" class="muted" style="font-size:12.5px"></div>
+        </div>
+        <div id="acct-list" style="display:flex;flex-direction:column;gap:10px"></div>
+      </div>
+
+      <!-- PAYOUTS -->
+      <div class="card">
+        <strong style="font-size:15px;display:block;margin-bottom:10px">收益结算与提现记录</strong>
+        <div id="payout-list" class="muted">暂无记录</div>
+      </div>
+    </section>
+
+    <!-- TAB 2: PUBLIC SHARED POOL DASHBOARD -->
+    <section id="pane-pool" class="hidden">
+      <div style="display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:14px">
+        <div>
+          <h1 style="margin:0;font-size:24px">用户共享池大盘</h1>
+          <p class="muted" style="margin:4px 0 0">承载全站流量的订阅账号实时脱敏视图，已去除全部身份信息。</p>
+        </div>
+        <button type="button" class="btn" onclick="loadPublicPool()">↻ 刷新快照</button>
+      </div>
+      <div id="pool-dash-body" class="muted">正在加载共享池快照…</div>
+    </section>
+
+    <!-- TAB 3: OPTIONAL PRIVATE PROXY -->
+    <section id="pane-proxy" class="hidden">
+      <div class="card">
+        <h2 style="margin:0 0 6px;font-size:18px">自带静态出口代理（选填）</h2>
+        <p class="muted" style="margin:0 0 14px">默认使用平台提供的出口 IP 池；如果你是工作室希望用自己的固定静态 IPv4 代理，可在此登记（自动测速门禁：TCP ≤ 1s，TTFB ≤ 2s）。</p>
+        <div style="display:grid;grid-template-columns:1fr 1fr 2fr auto;gap:8px;margin-bottom:14px">
+          <input class="field" id="px-name" placeholder="备注名如 my-sg-01" />
+          <input class="field" id="px-region" placeholder="地区如 新加坡" />
+          <input class="field mono" id="px-url" placeholder="http://user:pass@ip:port 或 socks5://..." />
+          <button type="button" class="btn btn-primary" id="btn-px-add" onclick="addPrivateProxy()">测速并添加</button>
+        </div>
+        <div id="px-list" class="muted">暂无私有代理</div>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script>
+    let P_TOKEN = localStorage.getItem('moli_provider_jwt') || localStorage.getItem('moli_relay_jwt') || '';
+    let P_EMAIL = localStorage.getItem('moli_provider_email') || localStorage.getItem('moli_relay_email') || '';
+    let ACTIVE_TAB = 'earn';
+    let AUTH_MODE = 'login';
+    let SELECTED_REGION = 'auto';
+    let SELECTED_PROXY_ID = null;
+    let CODEX_TIMER = null;
+    let CLAUDE_SID = '';
+
+    function esc(v) {
+      return String(v == null ? '' : v)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+    function toast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(toast._t);
+      toast._t = setTimeout(() => el.classList.add('hidden'), 3400);
+    }
+    function copyStr(s) {
+      navigator.clipboard?.writeText(String(s || '').trim()).then(() => toast('✓ 已复制')).catch(() => toast('请手动复制'));
+    }
+    function toggleBox(id) {
+      document.getElementById(id)?.classList.toggle('hidden');
+    }
+
+    async function pApi(path, opts = {}) {
+      const headers = { 'Content-Type': 'application/json', ...(opts.headers || {}) };
+      if (P_TOKEN) headers['Authorization'] = 'Bearer ' + P_TOKEN;
+      const res = await fetch(path, { ...opts, headers });
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 401 && P_TOKEN) {
+        logoutProvider(false);
+        throw new Error('登录已过期，请重新登录');
+      }
+      if (!res.ok) {
+        const d = data.detail;
+        throw new Error(typeof d === 'string' ? d : (d?.message || JSON.stringify(d) || `HTTP ${res.status}`));
+      }
+      return data;
+    }
+
+    function updateUserBar() {
+      const lbl = document.getElementById('user-email-lbl');
+      const out = document.getElementById('btn-logout');
+      if (P_TOKEN) {
+        lbl.textContent = P_EMAIL || '已登录号主';
+        out.classList.remove('hidden');
+      } else {
+        lbl.textContent = '未登录';
+        out.classList.add('hidden');
+      }
+    }
+
+    function switchTab(tab) {
+      ACTIVE_TAB = tab;
+      ['earn', 'pool', 'proxy'].forEach(k => {
+        document.getElementById('nav-' + k)?.classList.toggle('active', k === tab);
+        document.getElementById('pane-' + k)?.classList.add('hidden');
+      });
+      document.getElementById('auth-gate').classList.add('hidden');
+
+      if (tab === 'pool') {
+        document.getElementById('pane-pool').classList.remove('hidden');
+        loadPublicPool();
+        return;
+      }
+      if (!P_TOKEN) {
+        document.getElementById('auth-gate').classList.remove('hidden');
+        return;
+      }
+      document.getElementById('pane-' + tab).classList.remove('hidden');
+      if (tab === 'earn') loadProviderAll();
+      if (tab === 'proxy') loadPrivateProxies();
+    }
+
+    function toggleAuthMode() {
+      AUTH_MODE = AUTH_MODE === 'login' ? 'register' : 'login';
+      document.getElementById('auth-title').textContent = AUTH_MODE === 'login' ? '登录号主托管中心' : '注册成为 MOLIPLY 号主';
+      document.getElementById('auth-submit-btn').textContent = AUTH_MODE === 'login' ? '登录' : '注册并进入';
+      document.getElementById('auth-toggle-link').textContent = AUTH_MODE === 'login' ? '还没有账号？注册成为号主' : '已有账号？直接登录';
+    }
+
+    async function submitAuth(e) {
+      e.preventDefault();
+      const email = document.getElementById('auth-email').value.trim();
+      const password = document.getElementById('auth-pass').value;
+      try {
+        const ep = AUTH_MODE === 'login' ? '/api/v1/auth/login' : '/api/v1/auth/register';
+        const r = await pApi(ep, { method: 'POST', body: JSON.stringify({ email, password }) });
+        P_TOKEN = r.token || r.access_token || '';
+        P_EMAIL = r.user?.email || email;
+        localStorage.setItem('moli_provider_jwt', P_TOKEN);
+        localStorage.setItem('moli_provider_email', P_EMAIL);
+        updateUserBar();
+        toast('✓ 登录成功');
+        switchTab(ACTIVE_TAB === 'pool' ? 'pool' : 'earn');
+      } catch (err) {
+        toast(err.message);
+      }
+    }
+
+    function logoutProvider(showMsg = true) {
+      P_TOKEN = ''; P_EMAIL = '';
+      localStorage.removeItem('moli_provider_jwt');
+      localStorage.removeItem('moli_provider_email');
+      updateUserBar();
+      if (showMsg) toast('已退出登录');
+      switchTab(ACTIVE_TAB);
+    }
+
+    function selectRegion(reg, proxyId = null) {
+      SELECTED_REGION = reg;
+      SELECTED_PROXY_ID = proxyId;
+      document.querySelectorAll('#region-pills .pill').forEach(b => {
+        const match = proxyId ? Number(b.dataset.proxyId) === proxyId : (b.dataset.region === reg && !b.dataset.proxyId);
+        b.classList.toggle('active', match);
+      });
+    }
+
+    async function loadProviderAll() {
+      if (!P_TOKEN) return;
+      try {
+        const [ov, regRes, pxRes, payRes] = await Promise.all([
+          pApi('/api/v1/provider/overview'),
+          pApi('/api/v1/provider/regions'),
+          pApi('/api/v1/provider/proxies'),
+          pApi('/api/v1/provider/payouts'),
+        ]);
+        const e = ov.earnings || {};
+        document.getElementById('e-today').textContent = '$' + Number(e.today_usd || 0).toFixed(2);
+        document.getElementById('e-today-t').textContent = `${e.today_tasks || 0} 次请求`;
+        document.getElementById('e-week').textContent = '$' + Number(e.week_usd || 0).toFixed(2);
+        document.getElementById('e-week-t').textContent = `${e.week_tasks || 0} 次请求`;
+        document.getElementById('e-total').textContent = '$' + Number(e.total_usd || 0).toFixed(2);
+        document.getElementById('e-total-t').textContent = `${e.total_tasks || 0} 次请求`;
+        document.getElementById('e-avail').textContent = '$' + Number(e.available_usd || 0).toFixed(2);
+
+        // Render platform regions + optional user private proxies
+        const myPriv = (pxRes.proxies || []).filter(p => !p.is_shared);
+        const pills = [
+          `<button type="button" class="pill ${SELECTED_REGION==='auto' && !SELECTED_PROXY_ID ? 'active':''}" data-region="auto" onclick="selectRegion('auto',null)">自动分配最优地区</button>`,
+          ...(regRes.regions || []).map(r =>
+            `<button type="button" class="pill ${SELECTED_REGION===r.region && !SELECTED_PROXY_ID ? 'active':''}" data-region="${esc(r.region)}" onclick="selectRegion('${esc(r.region)}',null)">${esc(r.region)} <span class="mono" style="opacity:.7">(${r.available_slots})</span></button>`
+          ),
+          ...myPriv.map(p =>
+            `<button type="button" class="pill ${SELECTED_PROXY_ID===p.id ? 'active':''}" data-proxy-id="${p.id}" onclick="selectRegion('',${p.id})">我的代理: ${esc(p.name)}</button>`
+          ),
+        ];
+        document.getElementById('region-pills').innerHTML = pills.join('');
+
+        const c = ov.counts || {};
+        document.getElementById('acct-summary').textContent =
+          `可调度 ${c.schedulable||0} · 冷却中 ${c.cooldown||0} · 轮休中 ${c.resting||0} · 已封禁 ${c.banned||0}`;
+
+        const stLbl = s => ({ ACTIVE: '可调度', COOLDOWN: '冷却中', RESTING: '轮休中', BANNED: '已封禁', DISABLED: '已暂停' }[s] || s);
+        const stCls = s => s === 'ACTIVE' ? 'b-good' : (s === 'BANNED' ? 'b-bad' : 'b-warn');
+        document.getElementById('acct-list').innerHTML = (ov.accounts || []).map(a => `
+          <div style="padding:14px;border:1px solid var(--line);border-radius:12px">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                <strong>${esc(a.label)}</strong>
+                <span class="badge mono">${esc(a.provider_type.toUpperCase())} · ${esc(a.plan_tier)}</span>
+                <span class="badge ${stCls(a.status)}">${stLbl(a.status)}</span>
+                <span class="badge">信誉分 ${a.reputation_score}/100</span>
+              </div>
+              <div style="display:flex;gap:6px">
+                ${a.status !== 'BANNED' ? `<button type="button" class="btn" style="padding:4px 10px;font-size:12px" onclick="toggleAcct(${a.id}, '${a.status === 'DISABLED' ? 'ACTIVE' : 'DISABLED'}')">${a.status === 'DISABLED' ? '恢复' : '暂停'}</button>` : ''}
+                <button type="button" class="btn btn-danger" style="padding:4px 10px;font-size:12px" onclick="removeAcct(${a.id})">移除</button>
+              </div>
+            </div>
+            <div class="muted" style="display:flex;gap:16px;flex-wrap:wrap;font-size:12px;margin-top:8px">
+              <span>出口：${esc(a.proxy_name)}</span>
+              <span>限频：${a.rpm_limit}/分 · ${a.rph_limit}/时</span>
+              <span>每日轮休：${esc(a.rest_window || '未开启')}</span>
+              <span>存活：${a.lifespan_days} 天</span>
+              <span>产出：<b class="mono">$${Number(a.total_earned_usd||0).toFixed(4)}</b> (${a.total_requests} 次)</span>
+            </div>
+            <div class="bar-track"><div class="bar-fill" style="width:${Math.min(100, Math.max(0, a.window_5h_pct))}%"></div></div>
+            ${a.ban_reason ? `<div style="font-size:11.5px;color:var(--bad);margin-top:6px">异常：${esc(a.ban_reason)}</div>` : ''}
+          </div>
+        `).join('') || '<div class="muted" style="text-align:center;padding:24px;border:1px dashed var(--line);border-radius:10px">还没有托管账号，选好上方出口地区后，点「设备码一键授权」或「Claude OAuth 授权」即可上线赚收益</div>';
+
+        document.getElementById('payout-list').innerHTML = (payRes.payouts || []).map(p => `
+          <div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--line);font-size:13px">
+            <span>${p.payout_type === 'credit_transfer' ? '转消费额度' : `提现 (${esc(p.network)})`} · <code class="mono">${esc(p.wallet_address)}</code></span>
+            <span><b class="mono">$${Number(p.amount_usd).toFixed(2)}</b> · <span class="badge ${p.status==='PAID'?'b-good':(p.status==='PENDING'?'b-warn':'b-bad')}">${esc(p.status)}</span></span>
+          </div>
+        `).join('') || '暂无结算记录';
+      } catch (err) {
+        toast(err.message);
+      }
+    }
+
+    async function loadPublicPool() {
+      try {
+        const d = await pApi('/api/v1/pool/dashboard');
+        const c = d.providers?.claude || {};
+        const g = d.providers?.codex || {};
+        document.getElementById('pool-dash-body').innerHTML = `
+          <div class="grid-4">
+            <div class="stat-card"><div class="stat-lbl">在池账号</div><div class="stat-val">${d.total_accounts}</div><div class="stat-sub">Claude ${c.total||0} · GPT/Codex ${g.total||0}</div></div>
+            <div class="stat-card"><div class="stat-lbl">当前可调度</div><div class="stat-val" style="color:var(--good)">${d.schedulable}</div><div class="stat-sub">冷却 ${d.cooldown} · 轮休 ${d.resting}</div></div>
+            <div class="stat-card"><div class="stat-lbl">并发容量</div><div class="stat-val">${d.concurrency_capacity}</div><div class="stat-sub">共享池可同时承载请求</div></div>
+            <div class="stat-card"><div class="stat-lbl">在飞请求</div><div class="stat-val">${d.inflight_requests}</div><div class="stat-sub">满载账号 ${d.full_busy}</div></div>
+          </div>
+          <div class="grid-2">
+            <div class="card">
+              <strong>Claude 额度余量</strong>
+              <div class="muted" style="margin-top:8px">5 小时窗口平均剩余 <b>${c.avg_5h_pct ?? 100}%</b> · 周窗口平均剩余 <b>${c.avg_week_pct ?? 100}%</b></div>
+              <div class="bar-track"><div class="bar-fill" style="width:${c.avg_5h_pct ?? 100}%"></div></div>
+            </div>
+            <div class="card">
+              <strong>GPT / Codex 额度余量</strong>
+              <div class="muted" style="margin-top:8px">5 小时窗口平均剩余 <b>${g.avg_5h_pct ?? 100}%</b> · 周窗口平均剩余 <b>${g.avg_week_pct ?? 100}%</b></div>
+              <div class="bar-track"><div class="bar-fill" style="width:${g.avg_5h_pct ?? 100}%"></div></div>
+            </div>
+          </div>`;
+      } catch (err) {
+        document.getElementById('pool-dash-body').textContent = '加载失败：' + err.message;
+      }
+    }
+
+    async function startCodexDevice() {
+      if (CODEX_TIMER) { clearInterval(CODEX_TIMER); CODEX_TIMER = null; }
+      try {
+        const r = await pApi('/api/v1/provider/codex/device/start', {
+          method: 'POST',
+          body: JSON.stringify({ region: SELECTED_REGION, proxy_id: SELECTED_PROXY_ID }),
+        });
+        document.getElementById('codex-code').textContent = r.user_code;
+        document.getElementById('codex-link').href = r.verification_url;
+        document.getElementById('codex-status').textContent = '⏳ 正在等待你在 OpenAI 页面输入验证码并确认…';
+        document.getElementById('box-codex-device').classList.remove('hidden');
+        CODEX_TIMER = setInterval(async () => {
+          try {
+            const p = await pApi('/api/v1/provider/codex/device/poll', { method: 'POST', body: JSON.stringify({ session_id: r.session_id }) });
+            if (p.status === 'approved') {
+              clearInterval(CODEX_TIMER); CODEX_TIMER = null;
+              document.getElementById('box-codex-device').classList.add('hidden');
+              toast(`✓ Codex 账号 ${p.label} 已入池并开启每日 4h 轮休保护！`);
+              loadProviderAll();
+            } else if (p.status === 'expired' || p.status === 'error') {
+              clearInterval(CODEX_TIMER); CODEX_TIMER = null;
+              document.getElementById('codex-status').textContent = '✗ ' + (p.detail || '授权超时');
+            }
+          } catch (_) {}
+        }, Math.max(4, r.interval || 5) * 1000);
+      } catch (err) { toast(err.message); }
+    }
+
+    async function startClaudeOAuth() {
+      try {
+        const r = await pApi('/api/v1/provider/claude/oauth/start', {
+          method: 'POST',
+          body: JSON.stringify({ region: SELECTED_REGION, proxy_id: SELECTED_PROXY_ID }),
+        });
+        CLAUDE_SID = r.session_id;
+        document.getElementById('claude-link').href = r.authorize_url;
+        document.getElementById('claude-code').value = '';
+        document.getElementById('box-claude-oauth').classList.remove('hidden');
+      } catch (err) { toast(err.message); }
+    }
+
+    async function completeClaudeOAuth() {
+      const code = document.getElementById('claude-code').value.trim();
+      if (!CLAUDE_SID || !code) { toast('请先点击授权并粘贴 xxxx#xxxx 授权码'); return; }
+      try {
+        const r = await pApi('/api/v1/provider/claude/oauth/complete', { method: 'POST', body: JSON.stringify({ session_id: CLAUDE_SID, code }) });
+        document.getElementById('box-claude-oauth').classList.add('hidden');
+        toast(`✓ Claude 账号 ${r.label} 已入池并开启每日 4h 轮休保护！`);
+        loadProviderAll();
+      } catch (err) { toast(err.message); }
+    }
+
+    async function submitBatchImport(kind) {
+      const ta = document.getElementById(`${kind}-lines`);
+      const lines = (ta.value || '').split('\n').map(s => s.trim()).filter(s => s && !s.startsWith('#'));
+      if (!lines.length) { toast('请至少粘贴一条凭证'); return; }
+      const ex = kind === 'codex' && !!document.getElementById('codex-exchange')?.checked;
+      try {
+        const r = await pApi('/api/v1/provider/accounts/import', {
+          method: 'POST',
+          body: JSON.stringify({ provider_type: kind, lines, region: SELECTED_REGION, proxy_id: SELECTED_PROXY_ID, exchange_refresh_token: ex }),
+        });
+        ta.value = '';
+        toast(`✓ 成功导入 ${r.added} 个账号${r.errors?.length ? `（${r.errors.length} 条失败）` : ''}`);
+        loadProviderAll();
+      } catch (err) { toast(err.message); }
+    }
+
+    async function toggleAcct(id, status) {
+      try { await pApi(`/api/v1/provider/accounts/${id}`, { method: 'PATCH', body: JSON.stringify({ status }) }); loadProviderAll(); } catch (err) { toast(err.message); }
+    }
+    async function removeAcct(id) {
+      if (!confirm('确认移除该托管账号？')) return;
+      try { await pApi(`/api/v1/provider/accounts/${id}`, { method: 'DELETE' }); loadProviderAll(); } catch (err) { toast(err.message); }
+    }
+
+    async function transferToCredit() {
+      const raw = prompt('输入要转入消费额度的金额（USD，最低 $1.00）：', '1.00');
+      if (!raw) return;
+      try {
+        const r = await pApi('/api/v1/provider/payouts/transfer-credit', { method: 'POST', body: JSON.stringify({ amount_usd: Number(raw) }) });
+        toast(`✓ 已将 $${r.transferred_usd.toFixed(2)} 瞬时充入密钥 ${r.key_prefix}！`);
+        loadProviderAll();
+      } catch (err) { toast(err.message); }
+    }
+    async function requestWithdraw() {
+      const amt = prompt('输入提现金额（USD，最低 $1.00）：', '1.00');
+      if (!amt) return;
+      const wallet = prompt('输入接收钱包地址（默认 Solana USDC）：', '');
+      if (!wallet) return;
+      try {
+        await pApi('/api/v1/provider/payouts/withdraw', { method: 'POST', body: JSON.stringify({ amount_usd: Number(amt), wallet_address: wallet.trim(), network: 'Solana-USDC' }) });
+        toast('✓ 提现申请已提交，等待管理员审核打款！');
+        loadProviderAll();
+      } catch (err) { toast(err.message); }
+    }
+
+    async function loadPrivateProxies() {
+      try {
+        const r = await pApi('/api/v1/provider/proxies');
+        document.getElementById('px-list').innerHTML = (r.proxies || []).map(p => `
+          <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border:1px solid var(--line);border-radius:10px;margin-bottom:8px">
+            <div><strong>${esc(p.name)}</strong> <span class="badge">${esc(p.region)}</span> <span class="badge">${p.is_shared ? '平台提供' : '我的私有'}</span> <span class="muted mono" style="font-size:11.5px">TCP ${p.last_tcp_ms}ms · TTFB ${p.last_ttfb_ms}ms</span></div>
+            ${p.is_shared ? '' : `<button type="button" class="btn btn-danger" style="padding:4px 10px;font-size:12px" onclick="delPrivateProxy(${p.id})">删除</button>`}
+          </div>
+        `).join('') || '暂无代理节点';
+      } catch (err) { toast(err.message); }
+    }
+    async function addPrivateProxy() {
+      const btn = document.getElementById('btn-px-add');
+      const name = document.getElementById('px-name').value.trim();
+      const region = document.getElementById('px-region').value.trim();
+      const proxy_url = document.getElementById('px-url').value.trim();
+      if (!name || !proxy_url) { toast('请填写代理名称和地址'); return; }
+      btn.disabled = true; btn.textContent = '测速中…';
+      try {
+        const r = await pApi('/api/v1/provider/proxies', { method: 'POST', body: JSON.stringify({ name, region, proxy_url }) });
+        document.getElementById('px-name').value = '';
+        document.getElementById('px-url').value = '';
+        toast(`✓ 测速通过并添加成功（TCP ${r.tcp_ms}ms / TTFB ${r.ttfb_ms}ms）`);
+        loadPrivateProxies();
+      } catch (err) { toast(err.message); }
+      finally { btn.disabled = false; btn.textContent = '测速并添加'; }
+    }
+    async function delPrivateProxy(id) {
+      try { await pApi(`/api/v1/provider/proxies/${id}`, { method: 'DELETE' }); loadPrivateProxies(); } catch (err) { toast(err.message); }
+    }
+
+    updateUserBar();
+    switchTab(P_TOKEN ? 'earn' : 'pool');
+  </script>
+</body>
+</html>

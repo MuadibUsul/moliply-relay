@@ -96,7 +96,11 @@ def test_codex_device_auth_claude_oauth_and_dashboard():
             assert r_cc.status_code == 200, r_cc.text
             assert r_cc.json()["plan_tier"] == "Pro"
 
-        # 3. Public Shared Pool Dashboard reflects both accounts without PII
+        # 3. Public Shared Pool Dashboard & standalone /provider seller portal + regions API
+        r_page = client.get("/provider")
+        assert r_page.status_code == 200 and "MOLIPLY Provider" in r_page.text
+        r_reg = client.get("/api/v1/provider/regions")
+        assert r_reg.status_code == 200 and "regions" in r_reg.json()
         r_dash = client.get("/api/v1/pool/dashboard")
         assert r_dash.status_code == 200
         dash = r_dash.json()

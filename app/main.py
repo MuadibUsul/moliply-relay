@@ -42,6 +42,7 @@ logger = logging.getLogger(__name__)
 BASE_DIR = Path(__file__).resolve().parents[1]
 PORTAL_HTML = Path(__file__).with_name("portal.html")
 ADMIN_HTML = Path(__file__).with_name("admin.html")
+PROVIDER_HTML = Path(__file__).with_name("provider.html")
 STATIC_DIR = BASE_DIR / "static"
 
 _RETRYABLE = frozenset({408, 429, 500, 502, 503, 504, 529})
@@ -1630,6 +1631,14 @@ async def admin_console() -> HTMLResponse:
     return HTMLResponse(
         ADMIN_HTML.read_text(encoding="utf-8"),
         headers={"X-Robots-Tag": "noindex, nofollow", "Cache-Control": "private, no-store"},
+    )
+
+
+@app.get("/provider", response_class=HTMLResponse)
+async def provider_console() -> HTMLResponse:
+    return HTMLResponse(
+        PROVIDER_HTML.read_text(encoding="utf-8"),
+        headers={"Cache-Control": "no-store, max-age=0"},
     )
 
 
