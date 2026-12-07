@@ -27,7 +27,7 @@ def reset_alert_dedup() -> None:
         _DEDUP_UNTIL.clear()
     try:
         from app.engine.state_store import state_store
-        state_store.reset_all()
+        state_store.clear_dedup_prefix("alert:")
     except Exception:  # noqa: BLE001
         pass
 

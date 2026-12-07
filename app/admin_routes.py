@@ -1885,6 +1885,7 @@ def bridge_sync_cce_subscription(body: CceSubscriptionSyncBody, db: Session = De
 
 class PoolProxyCreate(BaseModel):
     name: str = Field(min_length=2, max_length=96)
+    region: str = Field(default="", max_length=32)
     proxy_url: str = Field(min_length=8, max_length=512)
     max_accounts: int = Field(default=5, ge=1, le=500)
 
@@ -1956,6 +1957,7 @@ def list_pool_proxies(db: Session = Depends(get_db)) -> dict[str, Any]:
             {
                 "id": p.id,
                 "name": p.name,
+                "region": p.region or "默认",
                 "max_accounts": p.max_accounts,
                 "bound_accounts": int(counts.get(p.id, 0)),
                 "status": p.status,
@@ -1972,11 +1974,11 @@ def create_pool_proxy(body: PoolProxyCreate, db: Session = Depends(get_db)) -> d
     if db.query(RelayPoolProxy).filter(RelayPoolProxy.name == name).first():
         raise HTTPException(status_code=409, detail="代理名称已存在")
     clean_url = _validate_channel_url(body.proxy_url, proxy=True)
-    p = RelayPoolProxy(name=name, proxy_url_enc=encrypt_text(clean_url), max_accounts=body.max_accounts)
+    p = RelayPoolProxy(name=name, region=body.region.strip()[:32], proxy_url_enc=encrypt_text(clean_url), max_accounts=body.max_accounts)
     db.add(p)
     db.commit()
     db.refresh(p)
-    return {"id": p.id, "name": p.name, "max_accounts": p.max_accounts, "status": p.status}
+    return {"id": p.id, "name": p.name, "region": p.region, "max_accounts": p.max_accounts, "status": p.status}
 
 
 @admin_router.delete("/pool/proxies/{proxy_id}")

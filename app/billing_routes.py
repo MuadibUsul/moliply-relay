@@ -1032,3 +1032,78 @@ def admin_disable_redeem_code(
     db.add(row)
     db.commit()
     return {"id": row.id, "status": row.status}
+
+
+@billing_router.get("/billing/monthly-invoice")
+def get_monthly_invoice(
+    month: str = Query(default="", max_length=7),
+    user: RelayUser = Depends(require_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Generate a structured monthly usage invoice summary (for enterprise reimbursement / PDF print)."""
+    from datetime import datetime
+
+    now = utcnow()
+    target = (month or now.strftime("%Y-%m")).strip()
+    if len(target) != 7 or target[4] != "-" or not target[:4].isdigit() or not target[5:].isdigit():
+        raise HTTPException(status_code=422, detail="month 格式必须为 YYYY-MM")
+    yr, mo = int(target[:4]), int(target[5:])
+    if not (2020 <= yr <= 2100 and 1 <= mo <= 12):
+        raise HTTPException(status_code=422, detail="month 日期超出有效范围")
+    start_dt = datetime(yr, mo, 1)
+    end_dt = datetime(yr + (1 if mo == 12 else 0), 1 if mo == 12 else mo + 1, 1)
+
+    key_ids = [
+        int(r[0]) for r in db.query(RelayApiKey.id).filter(RelayApiKey.owner_email == user.email).all()
+    ]
+    items: list[dict[str, Any]] = []
+    total_requests = 0
+    total_cost = Decimal("0")
+    total_saved = Decimal("0")
+    if key_ids:
+        rows = (
+            db.query(
+                RelayUsageLog.model,
+                func.count(RelayUsageLog.id),
+                func.coalesce(func.sum(RelayUsageLog.input_tokens), 0),
+                func.coalesce(func.sum(RelayUsageLog.output_tokens), 0),
+                func.coalesce(func.sum(RelayUsageLog.cache_read_tokens), 0),
+                func.coalesce(func.sum(RelayUsageLog.cost_usd), 0),
+                func.coalesce(func.sum(RelayUsageLog.saved_amount_usd), 0),
+            )
+            .filter(
+                RelayUsageLog.api_key_id.in_(key_ids),
+                RelayUsageLog.created_at >= start_dt,
+                RelayUsageLog.created_at < end_dt,
+            )
+            .group_by(RelayUsageLog.model)
+            .order_by(func.sum(RelayUsageLog.cost_usd).desc())
+            .all()
+        )
+        for m, cnt, in_t, out_t, cr_t, c_usd, s_usd in rows:
+            c_dec = Decimal(str(c_usd or 0)).quantize(Decimal("0.000001"))
+            s_dec = Decimal(str(s_usd or 0)).quantize(Decimal("0.000001"))
+            total_requests += int(cnt or 0)
+            total_cost += c_dec
+            total_saved += s_dec
+            items.append({
+                "model": str(m),
+                "requests": int(cnt or 0),
+                "input_tokens": int(in_t or 0),
+                "output_tokens": int(out_t or 0),
+                "cache_read_tokens": int(cr_t or 0),
+                "cost_usd": float(c_dec),
+                "saved_usd": float(s_dec),
+            })
+
+    return {
+        "invoice_no": f"INV-{yr}{mo:02d}-{user.id:05d}",
+        "issuer": "Mosiken LLC · MOLIPLY AI API Gateway",
+        "customer_email": user.email,
+        "billing_month": target,
+        "generated_at_utc": now.isoformat() + "Z",
+        "total_requests": total_requests,
+        "total_cost_usd": round(float(total_cost), 4),
+        "total_saved_usd": round(float(total_saved), 4),
+        "items": items,
+    }

@@ -929,6 +929,13 @@ class StateStore:
             self._mem_kv[full_key] = ("1", now + ttl)
             return True
 
+    def clear_dedup_prefix(self, prefix: str = "") -> None:
+        """Clear dedup keys matching `dedup:{prefix}*` without disturbing other state (e.g. spend velocity)."""
+        full_prefix = f"dedup:{prefix}"
+        with self._lock:
+            for k in [key for key in self._mem_kv if key.startswith(full_prefix)]:
+                self._mem_kv.pop(k, None)
+
     def incr_window_counter(self, scope: str, key_id: str, window_seconds: int = 60) -> int:
         """Increment a short-window counter (used for zero-retention hash-based abuse detection)."""
         ttl = max(5, int(window_seconds))

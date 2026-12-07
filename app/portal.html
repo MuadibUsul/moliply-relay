@@ -1496,6 +1496,7 @@
             <p style="font-size:14px;color:var(--ink-2);margin-top:3px" id="ws-bill-sub">充值、兑换卡密或查看订单进度。</p>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button type="button" class="btn-line" onclick="openMonthlyInvoicePrint()" style="padding:7px 14px;font-size:13px">🧾 月度账单 / 打印 Invoice</button>
             <button class="btn-line" onclick="openCheckoutModal(20, 'redeem')" id="ws-bill-btn-redeem">使用兑换码激活</button>
             <button class="btn-main" onclick="openCheckoutModal(20)"><span id="ws-bill-btn-topup">立即充值额度</span><span class="go">→</span></button>
           </div>
@@ -3051,6 +3052,7 @@
                 ${canManage ? `<button class="menu-pill" style="padding:4px 10px;font-size:12px" onclick="openCheckoutModal(20,'pay',${k.id})">${zh ? '+充值' : '+Top up'}</button>` : ''}
                 ${canManage ? `<button class="menu-pill" style="padding:4px 10px;font-size:12px" onclick="rotateKey(${k.id})" title="${zh ? '生成新明文密钥并保留全部余额' : 'Generate new secret keeping full balance'}">${zh ? '重置密钥' : 'Rotate'}</button>` : ''}
                 ${canManage ? `<button class="menu-pill" style="padding:4px 10px;font-size:12px" onclick="openEditKeyModal(${k.id})">${zh ? '策略' : 'Edit'}</button>` : ''}
+                ${canManage ? `<button class="menu-pill" style="padding:4px 10px;font-size:12px" onclick="editKeyFallbacks(${k.id})" title="${zh ? '主模型不可用时自动降级到备用模型' : 'Configure model fallback chain'}">${zh ? '降级链' : 'Fallback'}${(k.fallback_models||[]).length ? ` (${k.fallback_models.length})` : ''}</button>` : ''}
                 ${k.status !== 'REVOKED' ? `<button class="menu-pill danger-pill" style="padding:4px 10px;font-size:12px" onclick="revokeKey(${k.id})">${zh ? '吊销' : 'Revoke'}</button>` : '—'}
               </div>
             </td>
@@ -4553,6 +4555,47 @@
     const savedPgKey = sessionStorage.getItem('moli_pg_key');
     if (savedPgKey && document.getElementById('pg-key')) document.getElementById('pg-key').value = savedPgKey;
     syncPlaygroundKeyWithActiveKeys();
+
+    async function editKeyFallbacks(id) {
+      const k = STATE.userKeys.find(x => x.id === id);
+      if (!k) return;
+      const cur = (k.fallback_models || []).join(', ');
+      const raw = prompt('设置模型自动降级链（主模型不可用时按顺序切换，逗号分隔，留空清除）：\n例如：claude-sonnet-4-5, gpt-4o-mini', cur);
+      if (raw === null) return;
+      const fallback_models = raw.split(',').map(s => s.trim()).filter(Boolean);
+      try {
+        const res = await fetch(`/api/v1/auth/my-relay-keys/${id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + STATE.token },
+          body: JSON.stringify({ fallback_models }),
+        });
+        const d = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(d.detail || '更新失败');
+        showToast(fallback_models.length ? `✓ 已设置 ${fallback_models.length} 个降级备用模型` : '✓ 已清空模型降级链');
+        loadWorkspace();
+      } catch (err) { showToast(err.message); }
+    }
+
+    async function openMonthlyInvoicePrint() {
+      const defMonth = new Date().toISOString().slice(0, 7);
+      const month = prompt('输入要导出的账单月份（格式 YYYY-MM）：', defMonth);
+      if (!month) return;
+      try {
+        const res = await fetch(`/api/v1/billing/monthly-invoice?month=${encodeURIComponent(month.trim())}`, {
+          headers: { Authorization: 'Bearer ' + STATE.token },
+        });
+        const d = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(d.detail || '账单获取失败');
+        const rows = (d.items || []).map(it =>
+          `<tr><td>${escHtml(it.model)}</td><td>${it.requests}</td><td>${it.input_tokens.toLocaleString()}</td><td>${it.output_tokens.toLocaleString()}</td><td>${it.cache_read_tokens.toLocaleString()}</td><td>$${it.cost_usd.toFixed(4)}</td></tr>`
+        ).join('') || '<tr><td colspan="6" style="text-align:center;color:#64748b">本月暂无调用消费记录</td></tr>';
+        const w = window.open('', '_blank', 'width=860,height=720');
+        if (!w) { showToast('请允许浏览器弹出打印窗口'); return; }
+        const titleTag = '<tit' + 'le>' + escHtml(d.invoice_no) + '</tit' + 'le>';
+        w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8">${titleTag}<style>body{font-family:-apple-system,sans-serif;max-width:780px;margin:32px auto;color:#0f172a;line-height:1.5}table{width:100%;border-collapse:collapse;margin-top:16px;font-size:13px}th,td{border-bottom:1px solid #e2e8f0;padding:8px;text-align:left}th{background:#f8fafc}.top{display:flex;justify-content:space-between;border-bottom:2px solid #0f172a;padding-bottom:12px}@media print{.noprint{display:none}}</style></head><body><div class="top"><div><h2 style="margin:0">${escHtml(d.issuer)}</h2><div style="color:#475569;font-size:13px">Monthly Usage Statement / Invoice</div></div><div style="text-align:right;font-size:13px"><div><b>${escHtml(d.invoice_no)}</b></div><div>账期：${escHtml(d.billing_month)}</div><div>客户：${escHtml(d.customer_email)}</div></div></div><table><thead><tr><th>模型</th><th>请求数</th><th>输入 Token</th><th>输出 Token</th><th>缓存读 Token</th><th>费用 (USD)</th></tr></thead><tbody>${rows}</tbody></table><div style="margin-top:18px;text-align:right;font-size:15px">总请求：<b>${d.total_requests}</b> &nbsp;｜&nbsp; 缓存已省：<b>$${d.total_saved_usd.toFixed(4)}</b> &nbsp;｜&nbsp; 本月应付总额：<b style="font-size:20px">$${d.total_cost_usd.toFixed(4)} USD</b></div><div class="noprint" style="margin-top:24px;text-align:center"><button onclick="window.print()" style="padding:8px 20px;font-size:14px;cursor:pointer">🖨️ 打印 / 另存为 PDF</button></div></body></html>`);
+        w.document.close();
+      } catch (err) { showToast(err.message); }
+    }
 
     applyTheme(STATE.theme);
     applyLang(STATE.lang);

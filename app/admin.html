@@ -1088,6 +1088,16 @@
         <div id="diag-grid" class="kpi-grid"></div>
       </div>
 
+      <details class="card ops-details" style="margin-bottom:18px" open>
+        <summary style="font-size:15px;font-weight:600;color:var(--ink)">管理员敏感操作审计日志（不可篡改留痕）</summary>
+        <div style="overflow-x:auto;margin-top:10px">
+          <table>
+            <thead><tr><th>时间 (UTC)</th><th>操作人</th><th>动作</th><th>目标</th><th>详情</th></tr></thead>
+            <tbody id="admin-audit-tbody"><tr><td colspan="5" style="text-align:center;color:var(--ink-3);padding:14px">暂无审计记录</td></tr></tbody>
+          </table>
+        </div>
+      </details>
+
       <div class="grid-2" style="grid-template-columns:1fr 1fr">
         <form class="card" onsubmit="saveSmtpSettings(event)">
           <h2 style="font-size:15px;margin-bottom:4px">谷歌邮箱验证码发信配置 (Gmail SMTP)</h2>
@@ -3247,7 +3257,7 @@
           (pxRes.proxies || []).map(p => `<option value="${p.id}">${esc(p.name)} (${p.bound_accounts}/${p.max_accounts})</option>`).join('');
 
         document.getElementById('pm-proxies-list').innerHTML = (pxRes.proxies || []).map(p =>
-          `<span class="badge" style="margin:2px;font-family:var(--mono)">${esc(p.name)} · ${p.bound_accounts}/${p.max_accounts} <a href="#" onclick="delPoolProxy(${p.id});return false" style="color:var(--bad);margin-left:4px">×</a></span>`
+          `<span class="badge" style="margin:2px;font-family:var(--mono)">${esc(p.name)} [${esc(p.region||'默认')}] · ${p.bound_accounts}/${p.max_accounts} <a href="#" onclick="delPoolProxy(${p.id});return false" style="color:var(--bad);margin-left:4px">×</a></span>`
         ).join('') || `<span style="font-size:11.5px;color:var(--ink-3)">暂无独立代理节点（默认直连）</span>`;
 
         const statusCls = s => s === 'ACTIVE' ? 'b-good' : (s === 'COOLDOWN' || s === 'REFRESHING' ? 'b-warn' : 'b-bad');
@@ -3292,12 +3302,14 @@
     }
     async function addPoolProxy() {
       const name = document.getElementById('pm-px-name').value.trim();
+      const region = document.getElementById('pm-px-region').value.trim();
       const url = document.getElementById('pm-px-url').value.trim();
       const maxA = Number(document.getElementById('pm-px-max').value) || 5;
       if (!name || !url) { toast('请填写代理名称和代理地址 (http:// 或 socks5://)'); return; }
       try {
-        await api('/api/v1/admin/relay/pool/proxies', { method: 'POST', body: JSON.stringify({ name, proxy_url: url, max_accounts: maxA }) });
+        await api('/api/v1/admin/relay/pool/proxies', { method: 'POST', body: JSON.stringify({ name, region, proxy_url: url, max_accounts: maxA }) });
         document.getElementById('pm-px-name').value = '';
+        document.getElementById('pm-px-region').value = '';
         document.getElementById('pm-px-url').value = '';
         toast('✓ 代理节点已添加');
         loadPoolMgrData();
@@ -3525,7 +3537,23 @@
       } catch (err) { toast(err.message); }
     }
 
-    if (TOKEN) { loadAll(); loadProviderPayoutsAdmin(); } else showAuth();
+    async function loadAdminAuditLogs() {
+      try {
+        const res = await api('/api/v1/admin/relay/audit-logs?limit=50');
+        const tb = document.getElementById('admin-audit-tbody');
+        if (!tb) return;
+        tb.innerHTML = (res.logs || []).map(l => `
+          <tr>
+            <td style="font-family:var(--mono);font-size:11px">${esc((l.created_at||'').replace('T',' ').slice(0,19))}</td>
+            <td>${esc(l.actor)}</td>
+            <td style="font-family:var(--mono);font-size:11.5px">${esc(l.action)}</td>
+            <td style="font-family:var(--mono);font-size:11.5px">${esc(l.target_type)} #${esc(l.target_id)}</td>
+            <td style="font-family:var(--mono);font-size:11px;color:var(--ink-3)">${esc(JSON.stringify(l.detail||{}))}</td>
+          </tr>`).join('') || '<tr><td colspan="5" style="text-align:center;color:var(--ink-3);padding:14px">暂无审计记录</td></tr>';
+      } catch (_) {}
+    }
+
+    if (TOKEN) { loadAll(); loadProviderPayoutsAdmin(); loadAdminAuditLogs(); } else showAuth();
   </script>
 
   <div id="pool-mgr-modal" style="display:none;position:fixed;inset:0;background:rgba(4,10,20,0.72);z-index:999;align-items:center;justify-content:center;padding:20px">
@@ -3552,8 +3580,9 @@
       <details class="adv-box" style="margin-bottom:12px">
         <summary>出口代理池设置（选填：配置独立 IP，防同 IP 批量封号）</summary>
         <div id="pm-proxies-list" style="margin:8px 0"></div>
-        <div style="display:grid;grid-template-columns:1fr 2fr 80px auto;gap:6px">
+        <div style="display:grid;grid-template-columns:1fr 1fr 2fr 70px auto;gap:6px">
           <input class="field" id="pm-px-name" placeholder="节点名如 jp-res-01" />
+          <input class="field" id="pm-px-region" placeholder="地区如 新加坡/东京" />
           <input class="field" id="pm-px-url" placeholder="http://user:pass@ip:port 或 socks5://..." />
           <input class="field" id="pm-px-max" type="number" value="5" min="1" title="单代理最大绑定账号数" />
           <button class="btn" type="button" onclick="addPoolProxy()">添加代理</button>

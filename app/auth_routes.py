@@ -557,6 +557,7 @@ def _serialize_user_key(k: RelayApiKey) -> dict[str, Any]:
         "tpm_limit": k.tpm_limit,
         "allowed_protocols": k.allowed_protocols or ["anthropic", "openai", "gemini"],
         "allowed_models": k.allowed_models or ["*"],
+        "fallback_models": list(k.fallback_models_json or []),
         "status": k.status,
         "expires_at": (k.expires_at.isoformat() + "Z") if k.expires_at else None,
         "last_used_at": (k.last_used_at.isoformat() + "Z") if k.last_used_at else None,
@@ -771,6 +772,9 @@ def update_my_key(key_id: int, payload: dict[str, Any], user: RelayUser = Depend
     if "allowed_models" in payload and isinstance(payload["allowed_models"], list):
         mods = [str(m).strip() for m in payload["allowed_models"] if str(m).strip()][:50]
         row.allowed_models = mods or ["*"]
+    if "fallback_models" in payload and isinstance(payload["fallback_models"], list):
+        fbs = [str(m).strip() for m in payload["fallback_models"] if str(m).strip()][:10]
+        row.fallback_models_json = fbs
     db.add(row)
     db.commit()
     return {"key": _serialize_user_key(row)}

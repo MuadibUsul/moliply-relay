@@ -157,3 +157,22 @@ def test_model_fallback_chain_and_admin_audit_logs():
 
         r_audit = client.get("/api/v1/admin/relay/audit-logs", headers=a_hdrs)
         assert r_audit.status_code == 200 and "logs" in r_audit.json()
+
+        # Verify user-facing fallback_models update + monthly invoice + /metrics pool gauges
+        u_hdrs = _user_headers("fb@example.com")
+        r_upd = client.patch(
+            f"/api/v1/auth/my-relay-keys/{key_id}",
+            headers=u_hdrs,
+            json={"fallback_models": ["gpt-4o-mini", "gpt-4o"]},
+        )
+        assert r_upd.status_code == 200
+        assert r_upd.json()["key"]["fallback_models"] == ["gpt-4o-mini", "gpt-4o"]
+
+        r_inv = client.get("/api/v1/billing/monthly-invoice", headers=u_hdrs)
+        assert r_inv.status_code == 200
+        inv = r_inv.json()
+        assert inv["invoice_no"].startswith("INV-")
+        assert inv["total_requests"] >= 1
+
+        r_met = client.get("/metrics")
+        assert r_met.status_code == 200 and "moliply_pool_accounts_active" in r_met.text
