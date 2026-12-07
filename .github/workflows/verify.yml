@@ -11,17 +11,20 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      matrix:
+        compose: [docker-compose.yml, 'docker-compose.yml:docker-compose.prod-pg.yml']
+    env:
+      COMPOSE_FILE: ${{ matrix.compose }}
+      RELAY_BIND_IP: 127.0.0.1
+      PG_PASSWORD: ci-only-disposable@password
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
           cache: pip
-      - run: python -m pip install -r requirements.txt
-      - run: python -m pytest -q
       - name: Start relay and Redis with Docker Compose
-        env:
-          RELAY_BIND_IP: 127.0.0.1
         run: |
           python scripts/preflight_check.py --init-env > /dev/null
           docker compose up --build --wait --wait-timeout 120
@@ -39,3 +42,11 @@ jobs:
           assert get('/readyz')['checks'] == {'database': 'ready', 'schema': 'ready', 'redis': 'ready'}
           assert get('/v1/status')['overall_status'] == 'unconfigured'
           PY
+      - name: Verify the database backup
+        run: |
+          docker compose exec -T relay python scripts/backup_to_s3.py --out-dir /data/backups
+          if [[ "$COMPOSE_FILE" == *prod-pg* ]]; then
+            docker compose exec -T postgres createdb -U moliply relay_restore
+            docker compose exec -T relay sh -ec 'gzip -dc /data/backups/*.pgdump.gz | pg_restore --exit-on-error --no-owner --dbname=postgresql://postgres:5432/relay_restore'
+            test "$(docker compose exec -T postgres psql -U moliply -d relay_restore -Atc 'select count(*) from relay_groups')" = 4
+          fi

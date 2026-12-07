@@ -481,6 +481,27 @@ def build_upstream_headers(
     return out
 
 
+def remap_gemini_body(raw_body: bytes, source: str, target: str, action: str) -> bytes:
+    """Gemini embeds the URL model name in a few request message types as well."""
+    if source == target or action not in {"embedContent", "batchEmbedContents", "countTokens"}:
+        return raw_body
+    try:
+        parsed = json.loads(raw_body)
+    except (ValueError, RecursionError):
+        return raw_body
+    if not isinstance(parsed, dict):
+        return raw_body
+    records = [parsed, parsed.get("generateContentRequest"), parsed.get("generate_content_request")]
+    if action == "batchEmbedContents" and isinstance(parsed.get("requests"), list):
+        records.extend(parsed["requests"])
+    changed = False
+    for record in records:
+        if isinstance(record, dict) and record.get("model") in (source, f"models/{source}"):
+            record["model"] = target if record["model"] == source else f"models/{target}"
+            changed = True
+    return json.dumps(parsed, separators=(",", ":")).encode() if changed else raw_body
+
+
 def maybe_remap_model(
     raw_body: bytes,
     model_map: dict[str, str] | None,
@@ -502,28 +523,21 @@ def maybe_remap_model(
 
     model = str(parsed.get("model") or "")
     is_stream = bool(parsed.get("stream", False))
-    body_out = raw_body
     eff_model = model
+    changed = False
 
     if model_map and model in model_map and model_map[model] != model:
-        mapped = str(model_map[model])
-        pattern = re.compile(r'("model"\s*:\s*")' + re.escape(model) + r'"')
-        body_out = pattern.sub(rf'\g<1>{mapped}"', body_out.decode("utf-8"), count=1).encode("utf-8")
-        eff_model = mapped
+        eff_model = str(model_map[model])
+        parsed["model"] = eff_model
+        changed = True
 
     # Ensure OpenAI `/v1/chat/completions` streams emit the final `usage` chunk.
     if is_stream and protocol == "openai" and path.endswith("/chat/completions"):
         so = parsed.get("stream_options")
         if (so is None or isinstance(so, dict)) and (so or {}).get("include_usage") is not True:
-            try:
-                mut = json.loads(body_out)
-                if isinstance(mut, dict):
-                    opts = dict(mut.get("stream_options") or {})
-                    opts["include_usage"] = True
-                    mut["stream_options"] = opts
-                    body_out = json.dumps(mut, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-            except ValueError:
-                pass
+            parsed["stream_options"] = {**(so or {}), "include_usage": True}
+            changed = True
+    body_out = json.dumps(parsed, separators=(",", ":")).encode("utf-8") if changed else raw_body
 
     return body_out, eff_model, is_stream
 

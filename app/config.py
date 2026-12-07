@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import base64
 import os
+from pathlib import Path
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -140,6 +142,46 @@ class Settings(BaseSettings):
     usdt_trc20_address: str = ""
     usdt_erc20_address: str = ""
     support_contact: str = ""
+
+
+def production_secret_errors() -> list[str]:
+    errors = []
+    signing_key = settings.secret_key.strip()
+    if signing_key in {"dev-moliply-relay-secret-change-in-production", "change-me-to-random-64-char-secret"} or len(signing_key.encode()) < 32:
+        errors.append("SECRET_KEY requires an independent signing key of at least 32 bytes")
+    password = settings.admin_password.strip()
+    if password in {"admin123456", "change-me-strong-password"} or len(password) < 10:
+        errors.append("ADMIN_PASSWORD requires a non-default password of at least 10 characters")
+    bridge_secret = settings.relay_internal_secret.strip()
+    if bridge_secret and (bridge_secret in {"dev-internal-bridge-secret", "change-me-shared-secret-with-moliply-shop"} or len(bridge_secret) < 24):
+        errors.append("RELAY_INTERNAL_SECRET requires at least 24 characters when the bridge is enabled")
+    if settings.master_aes_key.strip():
+        try:
+            valid_key = len(base64.b64decode(settings.master_aes_key.strip(), validate=True)) == 32
+        except ValueError:
+            valid_key = False
+        if not valid_key:
+            errors.append("MASTER_AES_KEY must be Base64 encoding of exactly 32 bytes")
+    return errors
+
+
+def get_production_security_warnings() -> list[str]:
+    warnings = production_secret_errors()
+    if not settings.master_aes_key.strip():
+        warnings.append("MASTER_AES_KEY 未独立配置，当前由 SECRET_KEY 派生")
+    return warnings
+
+
+def resolve_database_url(raw_url: str) -> str:
+    """Use the mounted data volume for the default SQLite file in containers."""
+    if (
+        os.name != "nt"
+        and raw_url == "sqlite:///./data/moliply_relay.sqlite3"
+        and Path("/data").is_dir()
+        and os.access("/data", os.W_OK)
+    ):
+        return "sqlite:////data/moliply_relay.sqlite3"
+    return raw_url
 
 
 settings = Settings(_env_file=None) if os.environ.get("APP_ENV") == "test" else Settings()

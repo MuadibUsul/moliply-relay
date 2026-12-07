@@ -28,7 +28,7 @@ from app.auth_routes import _validate_public_https_url, require_user, router as 
 from app.billing_routes import billing_router
 from app.provider_routes import provider_admin_router, provider_router
 from app.public_routes import public_router
-from app.config import settings
+from app.config import production_secret_errors, settings
 from app.crypto import decrypt_text
 from app.database import SessionLocal, get_db, init_db
 from app.engine import account_pool, accounting, adapters, credentials, model_discovery, patrol, pricing, risk, router as ch_router, session_fp, status_api, subscription_accounts, subscription_pool
@@ -134,25 +134,13 @@ _MODEL_META: dict[str, dict[str, Any]] = {
 }
 
 
-def get_production_security_warnings() -> list[str]:
-    warnings: list[str] = []
-    if settings.secret_key in {"dev-moliply-relay-secret-change-in-production", "change-me-to-random-64-char-secret"} or len(settings.secret_key) < 24:
-        warnings.append("SECRET_KEY 仍为默认或弱密钥，请在 .env 中配置至少 32 位随机强密钥")
-    if settings.admin_password in {"admin123456", "change-me-strong-password"} or len(settings.admin_password) < 10:
-        warnings.append("ADMIN_PASSWORD 仍为默认密码或少于 10 位，请立即修改强密码")
-    if settings.relay_internal_secret in {"dev-internal-bridge-secret", "change-me-shared-secret-with-moliply-shop"}:
-        warnings.append("RELAY_INTERNAL_SECRET 仍为默认密钥，如启用商城互通请配置高强度共享密钥")
-    if not settings.master_aes_key.strip():
-        warnings.append("MASTER_AES_KEY 未单独设置（当前派生自 SECRET_KEY），生产环境建议独立配置 32 字节 Base64 密钥")
-    return warnings
-
-
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    init_db()
     if settings.app_env.strip().lower() == "production":
-        for w in get_production_security_warnings():
-            logger.warning("[SECURITY] %s", w)
+        errors = production_secret_errors()
+        if errors:
+            raise RuntimeError("Invalid production configuration: " + ". ".join(errors))
+    init_db()
     stop_event = asyncio.Event()
     patrol_task = asyncio.create_task(patrol.background_patrol_loop(SessionLocal, stop_event))
     try:
@@ -749,12 +737,17 @@ async def _proxy(
                     continue
                 if not risk._model_matches_acl(api_key.allowed_models, fb_model):
                     continue
+                fallback_path = path
+                if protocol == "gemini":
+                    if not re.fullmatch(r"[A-Za-z0-9._-]+", fb_model):
+                        continue
+                    fallback_path = f"/v1beta/models/{fb_model}:{path.rsplit(':', 1)[1]}"
                 fb_pick = ch_router.select_channel_with_slot(
                     db,
                     protocol=protocol,
                     model=fb_model,
                     api_key_id=api_key.id,
-                    path=path,
+                    path=fallback_path,
                     user_scope=user_scope,
                     group_slug=eff_group,
                     session_fp=sess_fp,
@@ -763,15 +756,28 @@ async def _proxy(
                     exclude_ids=tried,
                 )
                 if fb_pick is not None:
+                    required = pricing.estimate_preauth_reserve_usd(
+                        model=fb_model, est_input_tokens=est_in_tok, max_output_tokens=req_max_tok,
+                        protocol=protocol, group_multiplier=grp_mult, db=db,
+                    )
+                    if not accounting.increase_credit_reservation(db, api_key.id, req_id, reserve, required):
+                        ch_router.release_channel_slot(fb_pick[0].id, fb_pick[1])
+                        if fb_pick[2]:
+                            state_store.release_probe(fb_pick[0].id)
+                        last_err, last_code = "Insufficient API credit balance for fallback model", 402
+                        last_error_code = "insufficient_quota"
+                        last_headers = {}
+                        continue
+                    reserve = max(reserve, required)
                     picked = fb_pick
+                    if protocol == "gemini":
+                        metered_body = adapters.remap_gemini_body(metered_body, model, fb_model, path.rsplit(":", 1)[1])
+                    else:
+                        metered_body, _, _ = adapters.maybe_remap_model(
+                            metered_body, {model: fb_model}, protocol=protocol, path=path,
+                        )
                     model = fb_model
-                    try:
-                        parsed_fb = json.loads(metered_body)
-                        if isinstance(parsed_fb, dict) and "model" in parsed_fb:
-                            parsed_fb["model"] = fb_model
-                            metered_body = json.dumps(parsed_fb, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-                    except (ValueError, TypeError):
-                        pass
+                    path = fallback_path
                     break
         if picked is None:
             break
@@ -806,6 +812,15 @@ async def _proxy(
                 oai_bytes, ch.model_map_json, protocol="openai", path="/v1/chat/completions",
             )
             eff_model = eff_model or model
+        elif protocol == "gemini":
+            eff_model = (ch.model_map_json or {}).get(model) or model
+            if not re.fullmatch(r"[A-Za-z0-9._-]+", eff_model):
+                ch_router.release_channel_slot(cid, slot_id)
+                if is_probe:
+                    state_store.release_probe(cid)
+                last_err, last_code = "Invalid channel model mapping", 503
+                continue
+            send_body = adapters.remap_gemini_body(metered_body, model, eff_model, path.rsplit(":", 1)[1])
         else:
             send_body, eff_model, _ = adapters.maybe_remap_model(metered_body, ch.model_map_json, protocol=protocol, path=path)
             eff_model = eff_model or model
@@ -948,6 +963,8 @@ async def _proxy(
                 client = adapters.get_upstream_client(client_key, cred.proxy_url, trust_env=False)
             else:
                 upstream_path = "/v1/chat/completions" if anth_to_oai_bridged else path
+                if protocol == "gemini":
+                    upstream_path = f"/v1beta/models/{eff_model}:{path.rsplit(':', 1)[1]}"
                 url = _upstream_url(ch.base_url, upstream_path, query)
                 incoming_hdrs = dict(request.headers)
                 if anth_to_oai_bridged:

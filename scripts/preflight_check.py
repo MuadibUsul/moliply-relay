@@ -52,19 +52,28 @@ def init_env_file(env_path: Path, example_path: Path) -> int:
         "RELAY_INTERNAL_SECRET=change-me-shared-secret-with-moliply-shop",
         f"RELAY_INTERNAL_SECRET={bundle['RELAY_INTERNAL_SECRET']}",
     )
-    env_path.write_text(raw, encoding="utf-8")
+    try:
+        fd = os.open(env_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError:
+        print(f"[SKIP] {env_path} already exists")
+        return 0
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        handle.write(raw)
     print(f"[OK] Generated production-hardened {env_path}")
-    print(f"     Admin Username : admin")
-    print(f"     Admin Password : {bundle['ADMIN_PASSWORD']}   <-- Save this password securely!")
+    print("     The administrator credentials are stored in the generated file.")
     return 0
 
 
 def run_audit() -> int:
-    from app.config import settings
+    from app.config import get_production_security_warnings, production_secret_errors, settings
     from app.database import SessionLocal, init_db
-    from app.main import get_production_security_warnings
     from app.models import RelayChannel, RelayGroup, RelayRedeemCode
 
+    errors = production_secret_errors()
+    if settings.app_env.strip().lower() == "production" and errors:
+        for error in errors:
+            print(f"[ERROR] {error}", file=sys.stderr)
+        return 1
     init_db()
     warnings = get_production_security_warnings()
 

@@ -30,7 +30,7 @@ from app.alerts import send_ops_alert
 from app.auth_routes import get_new_user_trial_usd, require_admin, set_new_user_trial_usd
 from app import billing_routes
 from app.billing_routes import wise_checkout_link
-from app.config import settings
+from app.config import get_production_security_warnings, settings
 from app.crypto import create_jwt, decrypt_text, encrypt_text, hash_password
 from app.database import SessionLocal, get_db
 from app import email_service
@@ -303,15 +303,7 @@ def _ser_key(k: RelayApiKey) -> dict[str, Any]:
 
 
 def _security_warnings() -> list[str]:
-    warnings: list[str] = []
-    if settings.secret_key in {"dev-moliply-relay-secret-change-in-production", "change-me-to-random-64-char-secret"} or len(settings.secret_key) < 24:
-        warnings.append("SECRET_KEY 仍为默认或弱密钥，请在生产 .env 中替换为 ≥32 位随机高熵字符串")
-    if settings.admin_password in {"admin123456", "change-me-strong-password"} or len(settings.admin_password) < 10:
-        warnings.append("ADMIN_PASSWORD 仍为默认密码或少于 10 位，请立即修改强管理员密码")
-    if settings.relay_internal_secret in {"dev-internal-bridge-secret", "change-me-shared-secret-with-moliply-shop"}:
-        warnings.append("RELAY_INTERNAL_SECRET 仍为默认值，请替换为独立共享密钥")
-    if not settings.master_aes_key.strip():
-        warnings.append("MASTER_AES_KEY 未独立配置（当前由 SECRET_KEY 派生），建议配置固定 32 字节 Base64 主密钥")
+    warnings = get_production_security_warnings()
     if not _socks_available():
         warnings.append("渠道使用了 socks5 出口代理，但运行环境缺少 socksio（需安装 httpx[socks]），请求会直接失败")
     return warnings

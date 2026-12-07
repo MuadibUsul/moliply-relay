@@ -7,10 +7,11 @@ changes cleanly (`python -m app.migrations upgrade` / `downgrade [target]`).
 from __future__ import annotations
 
 import sys
+from contextlib import contextmanager
 from decimal import Decimal
 from typing import Callable
 
-from sqlalchemy import Engine, inspect, text
+from sqlalchemy import Connection, Engine, inspect, text
 from sqlalchemy.orm import Session
 
 DEFAULT_GROUPS = (
@@ -691,28 +692,44 @@ def _ensure_version_table(conn) -> set[str]:
     return {str(r[0]) for r in rows}
 
 
+@contextmanager
+def schema_transaction(engine: Engine):
+    """Serialize schema inspection, DDL and version recording across workers."""
+    with engine.begin() as conn:
+        if conn.dialect.name == "postgresql":
+            conn.execute(text("SELECT pg_advisory_xact_lock(1297042508, 2)"))
+        elif conn.dialect.name == "sqlite":
+            conn.exec_driver_sql("BEGIN IMMEDIATE")
+        yield conn
+
+
+def apply_migrations(conn: Connection, target: str | None = None) -> list[str]:
+    if target is not None and target not in {ver for ver, _, _ in MIGRATIONS}:
+        raise ValueError(f"Unknown migration target: {target}")
+    applied_now: list[str] = []
+    done = _ensure_version_table(conn)
+    for ver, up_fn, _ in MIGRATIONS:
+        if ver not in done:
+            up_fn(conn)
+            conn.execute(text("INSERT INTO relay_schema_migrations (version) VALUES (:v)"), {"v": ver})
+            applied_now.append(ver)
+        if ver == target:
+            break
+    return applied_now
+
+
 def upgrade(engine: Engine, target: str | None = None) -> list[str]:
     """Apply pending migrations up to ``target`` (default: head)."""
-    applied_now: list[str] = []
-    with engine.begin() as conn:
-        done = _ensure_version_table(conn)
-        for ver, up_fn, _ in MIGRATIONS:
-            if ver not in done:
-                up_fn(conn)
-                conn.execute(
-                    text("INSERT INTO relay_schema_migrations (version) VALUES (:v)"),
-                    {"v": ver},
-                )
-                applied_now.append(ver)
-            if target and ver == target:
-                break
-    return applied_now
+    with schema_transaction(engine) as conn:
+        return apply_migrations(conn, target)
 
 
 def downgrade(engine: Engine, target: str = "base") -> list[str]:
     """Roll back applied migrations down to ``target`` (``'base'`` rolls back all custom migrations)."""
+    if target != "base" and target not in {ver for ver, _, _ in MIGRATIONS}:
+        raise ValueError(f"Unknown migration target: {target}")
     reverted: list[str] = []
-    with engine.begin() as conn:
+    with schema_transaction(engine) as conn:
         done = _ensure_version_table(conn)
         for ver, _, down_fn in reversed(MIGRATIONS):
             if target != "base" and ver == target:

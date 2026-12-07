@@ -120,6 +120,22 @@ def check_key_rpm(key_id: int, rpm_limit: int) -> tuple[bool, float]:
     return state_store.check_rpm("key", key_id, rpm_limit)
 
 
+def _hold_balance(db: Session, key_id: int, amount: Decimal) -> bool:
+    stmt = (
+        update(RelayApiKey)
+        .where(
+            RelayApiKey.id == key_id,
+            RelayApiKey.status == "ACTIVE",
+            (RelayApiKey.used_usd + RelayApiKey.reserved_usd + amount) <= RelayApiKey.credit_limit_usd,
+        )
+        .values(
+            reserved_usd=RelayApiKey.reserved_usd + amount,
+            last_used_at=utcnow(),
+        )
+    )
+    return db.execute(stmt).rowcount == 1
+
+
 def reserve_credit(
     db: Session,
     key_id: int,
@@ -129,20 +145,7 @@ def reserve_credit(
 ) -> bool:
     """Reserve estimated credit and persist its lease in one transaction."""
     est = max(Decimal("0.000001"), Decimal(estimate_usd)).quantize(Decimal("0.000001"))
-    stmt = (
-        update(RelayApiKey)
-        .where(
-            RelayApiKey.id == key_id,
-            RelayApiKey.status == "ACTIVE",
-            (RelayApiKey.used_usd + RelayApiKey.reserved_usd + est) <= RelayApiKey.credit_limit_usd,
-        )
-        .values(
-            reserved_usd=RelayApiKey.reserved_usd + est,
-            last_used_at=utcnow(),
-        )
-    )
-    res = db.execute(stmt)
-    if not res.rowcount:
+    if not _hold_balance(db, key_id, est):
         db.rollback()
         return False
 
@@ -163,6 +166,24 @@ def reserve_credit(
 
 def _reservation_deadline() -> datetime:
     return utcnow() + timedelta(seconds=max(600, settings.stream_read_timeout_sec + 120))
+
+
+def increase_credit_reservation(db: Session, key_id: int, req_id: str, previous: Decimal, required: Decimal) -> bool:
+    """Extend the existing hold before dispatching a more expensive fallback."""
+    if required <= previous:
+        return True
+    changed = db.execute(
+        update(RelayCreditReservation).where(
+            RelayCreditReservation.request_id == req_id,
+            RelayCreditReservation.api_key_id == key_id,
+            RelayCreditReservation.reserved_usd == previous,
+        ).values(reserved_usd=required, expires_at=_reservation_deadline())
+    )
+    if changed.rowcount != 1 or not _hold_balance(db, key_id, required - previous):
+        db.rollback()
+        return False
+    db.commit()
+    return True
 
 
 def renew_credit_reservation(db: Session, req_id: str) -> None:
