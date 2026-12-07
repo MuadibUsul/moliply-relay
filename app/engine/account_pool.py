@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from decimal import Decimal
 import hashlib
+import ipaddress
 import json
 import logging
 import random
@@ -75,6 +76,57 @@ def _check_account_rate_limits(acct: RelayPoolAccount) -> bool:
         if not ok_h:
             return False
     return True
+
+
+_INTERNAL_PROXY_HOSTS = frozenset({
+    "localhost", "localhost.localdomain", "redis", "postgres", "postgresql",
+    "metadata", "metadata.google.internal", "host.docker.internal",
+})
+
+
+def validate_public_proxy_url(proxy_url: str) -> None:
+    """Reject loopback/private/link-local/metadata hosts on untrusted user-supplied proxies (SSRF guard)."""
+    parsed = urlsplit((proxy_url or "").strip())
+    if parsed.scheme.lower() not in {"http", "https", "socks5", "socks5h"}:
+        raise ValueError("代理地址必须以 http://、https:// 或 socks5:// 开头")
+    host = (parsed.hostname or "").strip().lower()
+    if not host:
+        raise ValueError("代理地址缺少主机名")
+    if host in _INTERNAL_PROXY_HOSTS or host.endswith(".local") or host.endswith(".internal"):
+        raise ValueError("禁止使用内网或本机地址作为代理节点")
+    try:
+        ip_obj = ipaddress.ip_address(host)
+    except ValueError:
+        ip_obj = None
+    if ip_obj is not None:
+        if (
+            ip_obj.is_private
+            or ip_obj.is_loopback
+            or ip_obj.is_link_local
+            or ip_obj.is_multicast
+            or ip_obj.is_reserved
+            or ip_obj.is_unspecified
+        ):
+            raise ValueError("禁止使用内网、回环或云元数据 IP 作为代理节点")
+        return
+    try:
+        infos = socket.getaddrinfo(host, parsed.port or 8080, type=socket.SOCK_STREAM)
+    except OSError:
+        return
+    for _, _, _, _, sockaddr in infos:
+        try:
+            resolved = ipaddress.ip_address(sockaddr[0])
+        except ValueError:
+            continue
+        if (
+            resolved.is_private
+            or resolved.is_loopback
+            or resolved.is_link_local
+            or resolved.is_multicast
+            or resolved.is_reserved
+            or resolved.is_unspecified
+        ):
+            raise ValueError("代理域名解析指向受限内网 IP，已拦截")
 
 
 async def verify_proxy_quality(
@@ -526,6 +578,14 @@ def _get_direct_probe_client() -> httpx.AsyncClient:
             limits=httpx.Limits(max_connections=64, max_keepalive_connections=32, keepalive_expiry=30.0),
         )
     return _DIRECT_PROBE_CLIENT
+
+
+async def close_probe_client() -> None:
+    """Cleanly close the shared direct probe client during application shutdown."""
+    global _DIRECT_PROBE_CLIENT
+    if _DIRECT_PROBE_CLIENT is not None and not _DIRECT_PROBE_CLIENT.is_closed:
+        await _DIRECT_PROBE_CLIENT.aclose()
+    _DIRECT_PROBE_CLIENT = None
 
 
 def _extract_error_snippet(body_text: str) -> str:

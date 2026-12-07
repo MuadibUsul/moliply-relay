@@ -6,6 +6,13 @@ services:
     restart: unless-stopped
     mem_limit: 256m
     pids_limit: 64
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
     command: ["redis-server", "--appendonly", "yes", "--maxmemory", "192mb", "--maxmemory-policy", "volatile-lru"]
     volumes:
       - moliply_redis_data:/data
@@ -25,6 +32,11 @@ services:
     pids_limit: 256
     security_opt:
       - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
     env_file: ./.env
     environment:
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}

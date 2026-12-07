@@ -199,3 +199,36 @@ def test_perf_gzip_caching_and_plain_403_probe() -> None:
         r_tr2 = client.get("/api/v1/transparency")
         assert r_tr1.status_code == 200 and r_tr2.status_code == 200
         assert r_tr2.json()["zero_content_retention"] is True
+
+
+def test_provider_proxy_ssrf_blocked() -> None:
+    """Untrusted user-supplied proxies must reject loopback, private, and metadata targets."""
+    import pytest
+    from app.engine.account_pool import validate_public_proxy_url
+
+    for bad_url in (
+        "http://127.0.0.1:6379",
+        "http://localhost:8090",
+        "http://169.254.169.254/latest/meta-data/",
+        "socks5://10.0.0.5:1080",
+        "http://redis:6379",
+        "http://192.168.1.1:8080",
+    ):
+        with pytest.raises(ValueError):
+            validate_public_proxy_url(bad_url)
+
+    # Public IP literal must pass validation cleanly
+    validate_public_proxy_url("http://user:pass@1.1.1.1:8080")
+    validate_public_proxy_url("socks5://8.8.8.8:1080")
+
+    with TestClient(app) as client:
+        with SessionLocal() as db:
+            db.add(RelayUser(email="ssrf@example.com", password_hash="x"))
+            db.commit()
+        hdrs = _user_headers("ssrf@example.com")
+        r = client.post(
+            "/api/v1/provider/proxies",
+            headers=hdrs,
+            json={"name": "evil", "proxy_url": "http://127.0.0.1:6379", "skip_probe": True},
+        )
+        assert r.status_code == 422

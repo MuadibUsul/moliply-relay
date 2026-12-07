@@ -730,8 +730,10 @@ async def provider_add_proxy(
 ) -> dict[str, Any]:
     email = user.email.strip().lower()
     raw_url = body.proxy_url.strip()
-    if not (raw_url.startswith("http://") or raw_url.startswith("https://") or raw_url.startswith("socks5://")):
-        raise HTTPException(status_code=422, detail="代理地址必须以 http://、https:// 或 socks5:// 开头")
+    try:
+        account_pool.validate_public_proxy_url(raw_url)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
 
     tcp_ms, ttfb_ms = 0, 0
     if not body.skip_probe:

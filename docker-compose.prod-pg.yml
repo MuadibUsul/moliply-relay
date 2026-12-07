@@ -6,6 +6,13 @@ services:
     image: postgres:16-alpine
     restart: unless-stopped
     mem_limit: 1024m
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
     environment:
       POSTGRES_USER: ${PG_USER:-moliply}
       POSTGRES_PASSWORD: ${PG_PASSWORD:?set PG_PASSWORD in .env}

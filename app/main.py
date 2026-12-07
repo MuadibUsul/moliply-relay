@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import asynccontextmanager
-from datetime import timedelta
 from decimal import Decimal
 import json
 import logging
@@ -19,7 +18,7 @@ import uuid
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse
+from fastapi.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -32,20 +31,17 @@ from app.public_routes import public_router
 from app.config import settings
 from app.crypto import decrypt_text
 from app.database import SessionLocal, get_db, init_db
-from app.engine import account_pool, accounting, adapters, credentials, model_discovery, patrol, pricing, readiness, risk, router as ch_router, session_fp, status_api, subscription_accounts, subscription_pool
+from app.engine import account_pool, accounting, adapters, credentials, model_discovery, patrol, pricing, risk, router as ch_router, session_fp, status_api, subscription_accounts, subscription_pool
 from app.engine.state_store import state_store
 from app.engine.streams import RelayStreamingResponse, StreamMonitor, UpstreamStreamPump
 from app.fast_cache import SelectiveGZipMiddleware, read_text_cached
-from app.models import RelayApiKey, RelayChannel, RelayPoolAccount, RelaySubscriptionAccount, RelayUsageLog, RelayUser, RelayUserByokKey, utcnow
+from app.models import RelayApiKey, RelayPoolAccount, RelaySubscriptionAccount, RelayUsageLog, RelayUser, RelayUserByokKey, utcnow
 from app.subscription_routes import subscription_admin_router, subscription_callback_router
 
 logger = logging.getLogger(__name__)
 
 BASE_DIR = Path(__file__).resolve().parents[1]
 PORTAL_HTML = Path(__file__).with_name("portal.html")
-ADMIN_HTML = Path(__file__).with_name("admin.html")
-PROVIDER_HTML = Path(__file__).with_name("provider.html")
-TRANSPARENCY_HTML = Path(__file__).with_name("transparency.html")
 STATIC_DIR = BASE_DIR / "static"
 
 _RETRYABLE = frozenset({408, 429, 500, 502, 503, 504, 529})
@@ -169,6 +165,7 @@ async def lifespan(_: FastAPI):
         except asyncio.CancelledError:
             pass
         await adapters.close_all_clients()
+        await account_pool.close_probe_client()
 
 
 app = FastAPI(title="MOLIPLY.COM AI Relay", lifespan=lifespan, docs_url="/openapi-docs", redoc_url=None)
@@ -220,6 +217,17 @@ async def _req_id_mw(request: Request, call_next):
     resp.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
     resp.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
     return resp
+
+
+@app.exception_handler(Exception)
+async def _unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+    rid = getattr(request.state, "req_id", "") or uuid.uuid4().hex
+    logger.exception("Unhandled exception [req_id=%s] %s %s", rid, request.method, request.url.path, exc_info=exc)
+    return JSONResponse(
+        {"detail": "Internal server error", "request_id": rid},
+        status_code=500,
+        headers={"X-Request-Id": rid, "X-Moliply-Request-Id": rid},
+    )
 
 
 def _extract_key(request: Request) -> str:

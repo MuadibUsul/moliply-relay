@@ -11,20 +11,14 @@ Natively formats payloads for:
 from __future__ import annotations
 
 import threading
-import time
 from typing import Any
 
 import httpx
 
 from app.config import settings
 
-_LOCK = threading.Lock()
-_DEDUP_UNTIL: dict[str, float] = {}
-
 
 def reset_alert_dedup() -> None:
-    with _LOCK:
-        _DEDUP_UNTIL.clear()
     try:
         from app.engine.state_store import state_store
         state_store.clear_dedup_prefix("alert:")
