@@ -199,14 +199,14 @@
       <span class="domain-pill">网关控制面</span>
     </div>
     <nav class="tabs" id="nav-tabs" aria-label="管理导航">
-      <button class="tab-btn active" data-tab="overview" aria-current="page" onclick="setTab('overview')">总览</button>
-      <button class="tab-btn" data-tab="channels" onclick="setTab('channels')">渠道池<span id="badge-tab-channels" class="tab-badge hidden"></span></button>
-      <button class="tab-btn" data-tab="subpool" onclick="setTab('subpool')">订阅号池<span id="badge-tab-subpool" class="tab-badge hidden"></span></button>
-      <button class="tab-btn" data-tab="billing" onclick="setTab('billing')">收款 &amp; 卡密<span id="badge-tab-billing" class="tab-badge hidden"></span></button>
-      <button class="tab-btn" data-tab="users" onclick="setTab('users')">客户 &amp; 分组</button>
-      <button class="tab-btn" data-tab="keys" onclick="setTab('keys')">密钥 &amp; 对账</button>
-      <button class="tab-btn" data-tab="prices" onclick="setTab('prices')">模型定价</button>
-      <button class="tab-btn" data-tab="diag" onclick="setTab('diag')">系统设置</button>
+      <button class="tab-btn active" data-tab="overview" aria-current="page" onclick="setTab('overview')">首页总览</button>
+      <button class="tab-btn" data-tab="channels" onclick="setTab('channels')">API 渠道<span id="badge-tab-channels" class="tab-badge hidden"></span></button>
+      <button class="tab-btn" data-tab="subpool" onclick="setTab('subpool')">会员订阅号<span id="badge-tab-subpool" class="tab-badge hidden"></span></button>
+      <button class="tab-btn" data-tab="billing" onclick="setTab('billing')">充值 &amp; 卡密<span id="badge-tab-billing" class="tab-badge hidden"></span></button>
+      <button class="tab-btn" data-tab="users" onclick="setTab('users')">客户管理</button>
+      <button class="tab-btn" data-tab="keys" onclick="setTab('keys')">API 密钥</button>
+      <button class="tab-btn" data-tab="prices" onclick="setTab('prices')">模型价格表</button>
+      <button class="tab-btn" data-tab="diag" onclick="setTab('diag')">设置 &amp; 审计</button>
     </nav>
     <div style="display:flex;align-items:center;gap:8px">
       <a class="btn" href="/provider" target="_blank">卖方托管端 ↗</a>
@@ -250,6 +250,27 @@
           <button class="btn" type="button" onclick="refreshOps()">刷新数据</button>
         </div>
       </header>
+
+      <details id="admin-quickstart-guide" class="card ops-overview" open style="border-color:rgba(56,189,248,0.35);background:linear-gradient(145deg,rgba(13,39,59,0.92),rgba(8,28,43,0.96))">
+        <summary style="cursor:pointer;font-size:15px;font-weight:700;color:var(--accent);list-style:none;display:flex;justify-content:space-between;align-items:center">
+          <span>🧭 1 分钟看懂后台（新手必读 · 3 步开站 + 名词大白话）</span>
+          <span style="font-size:11.5px;color:var(--ink-3);font-weight:400">点击可收起 / 展开</span>
+        </summary>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin-top:12px;font-size:12.5px;line-height:1.6">
+          <div style="padding:12px;border-radius:12px;background:rgba(4,16,25,0.55);border:1px solid var(--line)">
+            <div style="font-weight:700;color:var(--ink);margin-bottom:4px">① API 渠道 vs 会员订阅号（别放错！）</div>
+            <div style="color:var(--ink-2)">• 手里有 <code>sk-...</code> 密钥或第三方中转地址 → 去 <b>「API 渠道」</b>。<br>• 手里有 ChatGPT Plus / Claude Pro 网页版账号 → 去 <b>「会员订阅号」</b> 点授权登录。</div>
+          </div>
+          <div style="padding:12px;border-radius:12px;background:rgba(4,16,25,0.55);border:1px solid var(--line)">
+            <div style="font-weight:700;color:var(--ink);margin-bottom:4px">② 「直连」为什么容易报 403？</div>
+            <div style="color:var(--ink-2)">• <b>直连</b> = 用这台服务器自己的机房 IP 请求官方，OpenAI / Claude 经常直接拦 <code>403</code>（<b>不是账号被封！</b>）。<br>• <b>解决方法</b>：在号池里加 1 条干净静态代理 IP，再点「恢复」即可。</div>
+          </div>
+          <div style="padding:12px;border-radius:12px;background:rgba(4,16,25,0.55);border:1px solid var(--line)">
+            <div style="font-weight:700;color:var(--ink);margin-bottom:4px">③ 状态灯是什么意思？</div>
+            <div style="color:var(--ink-2)">• <span class="badge b-good">🟢 正常可用</span> 正在给客户稳定供货。<br>• <span class="badge b-warn">🟡 暂停冷却</span> 限流或 IP 受限，等冷却或换代理就恢复。<br>• <span class="badge b-bad">🔴 需处理</span> 密钥过期/写错，重新填或换号即可。</div>
+          </div>
+        </div>
+      </details>
 
       <section class="card ops-overview" aria-labelledby="ops-setup-title">
         <h2 id="ops-setup-title" style="font-size:17px">运营下一步</h2>
@@ -3260,21 +3281,41 @@
           `<span class="badge" style="margin:2px;font-family:var(--mono)">${esc(p.name)} [${esc(p.region||'默认')}] · ${p.bound_accounts}/${p.max_accounts} <a href="#" onclick="delPoolProxy(${p.id});return false" style="color:var(--bad);margin-left:4px">×</a></span>`
         ).join('') || `<span style="font-size:11.5px;color:var(--ink-3)">暂无独立代理节点（默认直连）</span>`;
 
+        const translateReason = (raw, isDirect) => {
+          const s = String(raw || '').trim();
+          if (!s) return '';
+          if (s === 'probe_http_403') {
+            return isDirect
+              ? '⚠️ 服务器「直连」IP被官方拦截(403)，账号通常没封！请展开上方代理池绑一个代理后再点「恢复」'
+              : '⚠️ 上游拒绝访问(403)：可能是代理地区受限或密钥无此接口权限，建议换代理或检查 Key';
+          }
+          if (s === 'probe_http_401') return '🔑 密钥无效或已过期(401)：请检查 Key 是否填错或已吊销';
+          if (s === 'probe_http_429') return '⏳ 请求太快或额度暂满(429)：系统已自动暂停，稍后恢复';
+          if (s === 'empty_token') return '🔑 未填写密钥，请删除后重新导入';
+          return s;
+        };
         const statusCls = s => s === 'ACTIVE' ? 'b-good' : (s === 'COOLDOWN' || s === 'REFRESHING' ? 'b-warn' : 'b-bad');
-        const statusTxt = s => ({ ACTIVE: '运行中', COOLDOWN: '冷却中', REFRESHING: '刷新中', BANNED: '已封禁', DISABLED: '已禁用' }[s] || s);
-        document.getElementById('pm-acct-tbody').innerHTML = (acRes.accounts || []).map(a => `
+        const statusTxt = s => ({ ACTIVE: '🟢 正常可用', COOLDOWN: '🟡 暂停冷却', REFRESHING: '🔄 刷新令牌', BANNED: '🔴 需处理(已停用)', DISABLED: '⚪ 手动停用' }[s] || s);
+        document.getElementById('pm-acct-tbody').innerHTML = (acRes.accounts || []).map(a => {
+          const isDirect = !a.proxy_id && (!a.proxy_name || a.proxy_name === '直连');
+          const proxyBadge = isDirect
+            ? `<span style="color:var(--warn)">直连（易被403拦截，建议绑代理）</span>`
+            : `<span style="color:var(--good)">代理: ${esc(a.proxy_name)}</span>`;
+          const humanReason = translateReason(a.ban_reason, isDirect);
+          return `
           <tr>
-            <td><b>#${a.id} ${esc(a.label)}</b><div style="font-size:10.5px;color:var(--ink-3)">${esc(a.proxy_name)} · 权重 ${a.weight} · 配额 ${a.remaining_quota}</div></td>
+            <td><b>#${a.id} ${esc(a.label)}</b><div style="font-size:11px;color:var(--ink-3);margin-top:2px">${proxyBadge} · 权重 ${a.weight} · 剩余配额 ${a.remaining_quota}</div></td>
             <td style="font-family:var(--mono);font-size:11.5px">${a.inflight}/${a.max_concurrency}</td>
-            <td><span class="badge ${statusCls(a.status)}">${esc(statusTxt(a.status))}</span>${a.ban_reason ? `<div style="font-size:10.5px;color:var(--bad)">${esc(a.ban_reason)}</div>` : ''}</td>
+            <td><span class="badge ${statusCls(a.status)}">${esc(statusTxt(a.status))}</span>${humanReason ? `<div style="font-size:11px;color:${a.status==='COOLDOWN'?'var(--warn)':'var(--bad)'};margin-top:4px;max-width:340px;line-height:1.45">${esc(humanReason)}</div>` : ''}</td>
             <td>
               <div style="display:flex;gap:4px;flex-wrap:wrap">
                 <button class="btn" onclick="probePoolAcct(${a.id})">探活</button>
-                ${a.status !== 'ACTIVE' ? `<button class="btn" onclick="setPoolAcctStatus(${a.id},'ACTIVE')">恢复</button>` : `<button class="btn" onclick="setPoolAcctStatus(${a.id},'DISABLED')">禁用</button>`}
+                ${a.status !== 'ACTIVE' ? `<button class="btn btn-good" onclick="setPoolAcctStatus(${a.id},'ACTIVE')">恢复</button>` : `<button class="btn" onclick="setPoolAcctStatus(${a.id},'DISABLED')">暂停</button>`}
                 <button class="btn btn-danger" onclick="delPoolAcct(${a.id})">删除</button>
               </div>
             </td>
-          </tr>`).join('') || `<tr><td colspan="4" style="text-align:center;color:var(--ink-3);padding:18px">号池为空，请在上方粘贴 Token / 账号批量导入</td></tr>`;
+          </tr>`;
+        }).join('') || `<tr><td colspan="4" style="text-align:center;color:var(--ink-3);padding:18px">号池为空，请在上方粘贴 Token / 账号批量导入</td></tr>`;
       } catch (err) { toast(err.message); }
     }
     async function addPoolAccounts(e) {
@@ -3322,9 +3363,20 @@
     async function probePoolAcct(id) {
       try {
         const r = await api(`/api/v1/admin/relay/channels/${POOL_MGR_CH_ID}/pool/accounts/${id}/probe`, { method: 'POST' });
-        toast(r.ok ? `✓ 账号 #${id} 探活通过 (${r.latency_ms}ms)` : `✗ 账号 #${id} 探活异常 (${r.status}: ${r.status_code || r.detail || ''})`);
+        toast(r.ok ? `✓ 账号 #${id} 探活通过 (${r.latency_ms}ms)` : `✗ 账号 #${id} 探活异常：${r.detail || r.status_code || r.status}`);
         loadPoolMgrData(); loadAll();
       } catch (err) { toast(err.message); }
+    }
+    async function probeAllPoolAccts() {
+      if (!POOL_MGR_CH_ID) return;
+      const btn = document.getElementById('btn-pm-probe-all');
+      if (btn) { btn.disabled = true; btn.textContent = '并发检测中…'; }
+      try {
+        const r = await api(`/api/v1/admin/relay/channels/${POOL_MGR_CH_ID}/pool/probe-all`, { method: 'POST' });
+        toast(`⚡ 并发探活完成：共 ${r.total} 个账号，${r.ok_count} 个正常可用`);
+        loadPoolMgrData(); loadAll();
+      } catch (err) { toast(err.message); }
+      finally { if (btn) { btn.disabled = false; btn.textContent = '⚡ 一键并发探活全部'; } }
     }
     async function setPoolAcctStatus(id, status) {
       try {
@@ -3563,7 +3615,10 @@
           <h3 id="pm-title" style="margin:0;font-size:16px">号池管理</h3>
           <div id="pm-stats" style="margin-top:6px"></div>
         </div>
-        <button class="btn" onclick="closePoolMgr()">关闭</button>
+        <div style="display:flex;gap:8px;align-items:center">
+          <button class="btn btn-primary" id="btn-pm-probe-all" type="button" onclick="probeAllPoolAccts()">⚡ 一键并发探活全部</button>
+          <button class="btn" onclick="closePoolMgr()">关闭</button>
+        </div>
       </div>
 
       <form onsubmit="addPoolAccounts(event)" style="padding:12px;border:1px solid var(--border,#1e2d45);border-radius:8px;margin-bottom:12px">
@@ -3590,7 +3645,7 @@
       </details>
 
       <table class="tbl" style="width:100%">
-        <thead><tr><th>账号 / 代理</th><th>并发</th><th>状态机</th><th>操作</th></tr></thead>
+        <thead><tr><th>账号 &amp; 出口网络</th><th>同时请求数</th><th>当前状态 &amp; 原因说明</th><th>操作</th></tr></thead>
         <tbody id="pm-acct-tbody"></tbody>
       </table>
     </div>

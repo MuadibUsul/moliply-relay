@@ -45,6 +45,9 @@ def _make_engine(url: str):
                 cur.execute("PRAGMA synchronous=NORMAL")
                 cur.execute("PRAGMA busy_timeout=15000")
                 cur.execute("PRAGMA cache_size=-64000")
+                cur.execute("PRAGMA temp_store=MEMORY")
+                cur.execute("PRAGMA mmap_size=268435456")
+                cur.execute("PRAGMA journal_size_limit=67108864")
             except Exception:  # noqa: BLE001
                 pass
             finally:

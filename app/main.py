@@ -35,6 +35,7 @@ from app.database import SessionLocal, get_db, init_db
 from app.engine import account_pool, accounting, adapters, credentials, model_discovery, patrol, pricing, readiness, risk, router as ch_router, session_fp, status_api, subscription_accounts, subscription_pool
 from app.engine.state_store import state_store
 from app.engine.streams import RelayStreamingResponse, StreamMonitor, UpstreamStreamPump
+from app.fast_cache import SelectiveGZipMiddleware, read_text_cached
 from app.models import RelayApiKey, RelayChannel, RelayPoolAccount, RelaySubscriptionAccount, RelayUsageLog, RelayUser, RelayUserByokKey, utcnow
 from app.subscription_routes import subscription_admin_router, subscription_callback_router
 
@@ -171,6 +172,7 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="MOLIPLY.COM AI Relay", lifespan=lifespan, docs_url="/openapi-docs", redoc_url=None)
+app.add_middleware(SelectiveGZipMiddleware, minimum_size=1024, compresslevel=5)
 
 app.add_middleware(
     CORSMiddleware,
@@ -1554,7 +1556,7 @@ def _serialize_public_models(db: Session) -> list[dict[str, Any]]:
 def _portal_response(db: Session, *, view: str, lang: str = "zh") -> HTMLResponse:
     from app import seo_geo
 
-    raw_html = PORTAL_HTML.read_text(encoding="utf-8")
+    raw_html = read_text_cached(PORTAL_HTML)
     models = _serialize_public_models(db)
     rendered = seo_geo.render_portal_html(
         raw_html,

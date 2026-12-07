@@ -2145,6 +2145,18 @@ async def probe_channel_pool_account_route(channel_id: int, account_id: int, db:
     return await account_pool.probe_pool_account(db, ch, acct)
 
 
+@admin_router.post("/channels/{channel_id}/pool/probe-all")
+async def probe_channel_pool_all_route(channel_id: int, db: Session = Depends(get_db)) -> dict[str, Any]:
+    from app.database import SessionLocal
+
+    ch = db.get(RelayChannel, channel_id)
+    if ch is None:
+        raise HTTPException(status_code=404, detail="渠道不存在")
+    results = await account_pool.probe_channel_pool_concurrent(channel_id, SessionLocal)
+    ok_cnt = sum(1 for r in results if r.get("ok"))
+    return {"channel_id": channel_id, "total": len(results), "ok_count": ok_cnt, "results": results}
+
+
 # ---------------------------------------------------------------------------
 # Subscription plan-usage pool (`auth_type == 'subscription_pool'`)
 # ---------------------------------------------------------------------------

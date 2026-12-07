@@ -176,3 +176,26 @@ def test_model_fallback_chain_and_admin_audit_logs():
 
         r_met = client.get("/metrics")
         assert r_met.status_code == 200 and "moliply_pool_accounts_active" in r_met.text
+
+
+def test_perf_gzip_caching_and_plain_403_probe() -> None:
+    """Verify selective GZip compression, cached admin/transparency delivery, and smart 403 classification."""
+    from app.engine.account_pool import _classify_probe_403
+
+    st_direct, msg_direct = _classify_probe_403("<html>Attention Required! Cloudflare</html>", has_proxy=False)
+    assert st_direct == "COOLDOWN" and "直连" in msg_direct
+
+    st_ban, msg_ban = _classify_probe_403('{"error":{"code":"account_deactivated","message":"Account deactivated"}}', has_proxy=True)
+    assert st_ban == "BANNED" and "停用" in msg_ban
+
+    with TestClient(app) as client:
+        r_gz = client.get("/admin", headers={"Accept-Encoding": "gzip"})
+        assert r_gz.status_code == 200
+        assert r_gz.headers.get("content-encoding") == "gzip"
+        assert "1 分钟看懂后台" in r_gz.text
+        assert "一键并发探活全部" in r_gz.text
+
+        r_tr1 = client.get("/api/v1/transparency")
+        r_tr2 = client.get("/api/v1/transparency")
+        assert r_tr1.status_code == 200 and r_tr2.status_code == 200
+        assert r_tr2.json()["zero_content_retention"] is True

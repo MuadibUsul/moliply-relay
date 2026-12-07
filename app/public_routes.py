@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.database import engine as db_engine, get_db
 from app.engine import readiness
+from app.fast_cache import read_text_cached, ttl_cache
 from app.models import RelayApiKey, RelayChannel, RelayPoolAccount, RelayUsageLog, utcnow
 
 public_router = APIRouter(tags=["public-ops"])
@@ -31,7 +32,7 @@ TRANSPARENCY_HTML = Path(__file__).with_name("transparency.html")
 @public_router.get("/admin", response_class=HTMLResponse)
 async def admin_console() -> HTMLResponse:
     return HTMLResponse(
-        ADMIN_HTML.read_text(encoding="utf-8"),
+        read_text_cached(ADMIN_HTML),
         headers={"X-Robots-Tag": "noindex, nofollow", "Cache-Control": "private, no-store"},
     )
 
@@ -39,7 +40,7 @@ async def admin_console() -> HTMLResponse:
 @public_router.get("/provider", response_class=HTMLResponse)
 async def provider_console() -> HTMLResponse:
     return HTMLResponse(
-        PROVIDER_HTML.read_text(encoding="utf-8"),
+        read_text_cached(PROVIDER_HTML),
         headers={"Cache-Control": "no-store, max-age=0"},
     )
 
@@ -47,7 +48,7 @@ async def provider_console() -> HTMLResponse:
 @public_router.get("/transparency", response_class=HTMLResponse)
 async def transparency_page() -> HTMLResponse:
     return HTMLResponse(
-        TRANSPARENCY_HTML.read_text(encoding="utf-8"),
+        read_text_cached(TRANSPARENCY_HTML),
         headers={"Cache-Control": "no-store, max-age=0"},
     )
 
@@ -55,6 +56,9 @@ async def transparency_page() -> HTMLResponse:
 @public_router.get("/api/v1/transparency")
 def transparency_audit() -> dict[str, Any]:
     """Out-of-band, zero-injection verifiable Zero-Data-Retention self-audit endpoint."""
+    hit, cached = ttl_cache.get("transparency:audit")
+    if hit and isinstance(cached, dict):
+        return {**cached, "checked_at_utc": utcnow().isoformat() + "Z"}
     forbidden = frozenset({
         "prompt", "prompts", "completion", "completions", "message", "messages",
         "content", "request_body", "response_body", "payload", "transcript",
@@ -86,7 +90,7 @@ def transparency_audit() -> dict[str, Any]:
         except OSError:
             git_commit = ""
 
-    return {
+    payload = {
         "zero_content_retention": not has_content,
         "zero_response_injection": True,
         "cache_affinity_mode": "salted_hmac_prefix_hash_in_memory",
@@ -95,8 +99,9 @@ def transparency_audit() -> dict[str, Any]:
         "usage_log_columns": cols,
         "git_commit": git_commit or "unknown",
         "repo_url": (os.getenv("MOLIPLY_REPO_URL") or "https://github.com/MuadibUsul/moliply-relay").strip(),
-        "checked_at_utc": utcnow().isoformat() + "Z",
     }
+    ttl_cache.set("transparency:audit", payload, ttl_seconds=60.0)
+    return {**payload, "checked_at_utc": utcnow().isoformat() + "Z"}
 
 
 @public_router.api_route("/robots.txt", methods=["GET", "HEAD"], response_class=PlainTextResponse)

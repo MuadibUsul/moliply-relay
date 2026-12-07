@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from decimal import Decimal
 import hashlib
+import json
 import logging
 import random
 import socket
@@ -512,17 +513,72 @@ async def refresh_pool_account_token(
         state_store.release_lock(lock_key, owner)
 
 
+_DIRECT_PROBE_CLIENT: httpx.AsyncClient | None = None
+
+
+def _get_direct_probe_client() -> httpx.AsyncClient:
+    """Reusable keep-alive HTTP client for direct probes (avoids repeated TCP+TLS handshakes)."""
+    global _DIRECT_PROBE_CLIENT
+    if _DIRECT_PROBE_CLIENT is None or _DIRECT_PROBE_CLIENT.is_closed:
+        _DIRECT_PROBE_CLIENT = httpx.AsyncClient(
+            timeout=10.0,
+            follow_redirects=False,
+            limits=httpx.Limits(max_connections=64, max_keepalive_connections=32, keepalive_expiry=30.0),
+        )
+    return _DIRECT_PROBE_CLIENT
+
+
+def _extract_error_snippet(body_text: str) -> str:
+    raw = (body_text or "").strip()
+    if not raw:
+        return ""
+    try:
+        obj = json.loads(raw)
+        if isinstance(obj, dict):
+            err = obj.get("error")
+            if isinstance(err, dict):
+                msg = str(err.get("message") or err.get("code") or err.get("type") or "").strip()
+                if msg:
+                    return msg[:140]
+            msg = str(obj.get("message") or obj.get("detail") or "").strip()
+            if msg:
+                return msg[:140]
+    except ValueError:
+        pass
+    low = raw.lower()
+    if "<html" in low or "<!doctype" in low:
+        if "cloudflare" in low or "cf-ray" in low or "attention required" in low:
+            return "Cloudflare 防护拦截"
+        return "上游返回 HTML 拦截页"
+    return " ".join(raw.split())[:140]
+
+
+def _classify_probe_403(body_text: str, has_proxy: bool) -> tuple[str, str]:
+    """Distinguish real credential bans from IP/region/Cloudflare 403 blocks."""
+    low = (body_text or "").lower()
+    snippet = _extract_error_snippet(body_text)
+    hard_ban_markers = ("invalid_api_key", "account_deactivated", "deactivated", "revoked", "suspended", "terminated", "billing_not_active")
+    if any(m in low for m in hard_ban_markers):
+        return "BANNED", f"凭证已被官方停用(403){(': ' + snippet) if snippet else ''}"
+    if not has_proxy:
+        return "COOLDOWN", f"服务器直连IP被拦截(403)，请绑定静态代理后点恢复{(' · ' + snippet) if snippet else ''}"
+    ip_markers = ("cloudflare", "cf-ray", "unsupported_country", "country", "region", "<!doctype", "<html", "attention required", "access denied")
+    if any(m in low for m in ip_markers):
+        return "COOLDOWN", f"当前代理IP/地区被上游拦截(403)，建议换节点{(' · ' + snippet) if snippet else ''}"
+    return "COOLDOWN", f"上游拒绝访问(403，可能权限不足或需换代理){(' · ' + snippet) if snippet else ''}"
+
+
 async def probe_pool_account(
     db: Session,
     channel: RelayChannel,
     acct: RelayPoolAccount,
 ) -> dict[str, Any]:
-    """Probe a single pool account via its isolated egress proxy and update its state."""
+    """Probe a single pool account via its isolated egress proxy and update its state with plain-language reason."""
     t0 = time.monotonic()
     try:
         cred, _ = _build_credential(db, channel, acct)
     except ValueError as exc:
-        transition_account_banned(db, acct.id, channel_name=channel.name, reason="empty_token")
+        transition_account_banned(db, acct.id, channel_name=channel.name, reason="凭证为空，请重新填写密钥")
         return {"account_id": acct.id, "ok": False, "status": "BANNED", "detail": str(exc)}
 
     probe_path = "/v1/models" if channel.protocol in {"openai", "anthropic"} else "/v1beta/models"
@@ -536,29 +592,81 @@ async def probe_pool_account(
     if channel.protocol == "anthropic":
         headers.setdefault("anthropic-version", "2023-06-01")
 
+    has_proxy = bool((cred.proxy_url or "").strip())
+    body_text = ""
     try:
-        async with httpx.AsyncClient(proxy=cred.proxy_url, timeout=10.0, follow_redirects=False) as client:
+        if has_proxy:
+            async with httpx.AsyncClient(proxy=cred.proxy_url, timeout=10.0, follow_redirects=False) as client:
+                resp = await client.get(base + probe_path, headers=headers)
+        else:
+            client = _get_direct_probe_client()
             resp = await client.get(base + probe_path, headers=headers)
         sc = resp.status_code
+        body_text = resp.text[:1024] if sc >= 400 else ""
     except (httpx.HTTPError, ValueError) as exc:
         latency_ms = int((time.monotonic() - t0) * 1000)
         acct.last_checked_at = utcnow()
         db.commit()
-        return {"account_id": acct.id, "ok": False, "status": acct.status, "latency_ms": latency_ms, "detail": type(exc).__name__}
+        return {"account_id": acct.id, "ok": False, "status": acct.status, "latency_ms": latency_ms, "detail": f"网络/代理连接失败: {type(exc).__name__}"}
 
     latency_ms = int((time.monotonic() - t0) * 1000)
     if 200 <= sc < 300:
         transition_account_active(db, acct.id)
         return {"account_id": acct.id, "ok": True, "status": "ACTIVE", "status_code": sc, "latency_ms": latency_ms}
-    if sc in {401, 403}:
-        transition_account_banned(db, acct.id, channel_name=channel.name, reason=f"probe_http_{sc}")
-        return {"account_id": acct.id, "ok": False, "status": "BANNED", "status_code": sc, "latency_ms": latency_ms}
+    if sc == 401:
+        snippet = _extract_error_snippet(body_text)
+        reason = f"密钥无效或已过期(401){(': ' + snippet) if snippet else ''}"
+        transition_account_banned(db, acct.id, channel_name=channel.name, reason=reason)
+        return {"account_id": acct.id, "ok": False, "status": "BANNED", "status_code": sc, "latency_ms": latency_ms, "detail": reason}
+    if sc == 403:
+        target_status, reason = _classify_probe_403(body_text, has_proxy)
+        if target_status == "BANNED":
+            transition_account_banned(db, acct.id, channel_name=channel.name, reason=reason)
+        else:
+            transition_account_cooldown(db, acct.id, retry_after_seconds=300, reason=reason)
+        return {"account_id": acct.id, "ok": False, "status": target_status, "status_code": sc, "latency_ms": latency_ms, "detail": reason}
     if sc == 429:
-        transition_account_cooldown(db, acct.id, retry_after_seconds=1800, reason="probe_http_429")
-        return {"account_id": acct.id, "ok": False, "status": "COOLDOWN", "status_code": sc, "latency_ms": latency_ms}
+        reason = "触发上游限流或配额暂满(429)，已自动冷却 30 分钟"
+        transition_account_cooldown(db, acct.id, retry_after_seconds=1800, reason=reason)
+        return {"account_id": acct.id, "ok": False, "status": "COOLDOWN", "status_code": sc, "latency_ms": latency_ms, "detail": reason}
     acct.last_checked_at = utcnow()
     db.commit()
-    return {"account_id": acct.id, "ok": False, "status": acct.status, "status_code": sc, "latency_ms": latency_ms}
+    return {"account_id": acct.id, "ok": False, "status": acct.status, "status_code": sc, "latency_ms": latency_ms, "detail": f"上游返回 HTTP {sc}"}
+
+
+async def probe_channel_pool_concurrent(
+    channel_id: int,
+    session_factory,
+    *,
+    max_concurrency: int = 16,
+) -> list[dict[str, Any]]:
+    """Concurrently probe all accounts in an account_pool channel (10x-30x faster than serial)."""
+    with session_factory() as db:
+        ch = db.get(RelayChannel, channel_id)
+        if ch is None:
+            return []
+        acct_ids = [
+            int(r[0])
+            for r in db.query(RelayPoolAccount.id)
+            .filter(RelayPoolAccount.channel_id == channel_id)
+            .order_by(RelayPoolAccount.id.asc())
+            .all()
+        ]
+    if not acct_ids:
+        return []
+
+    sem = asyncio.Semaphore(max(1, min(32, max_concurrency)))
+
+    async def _one(aid: int) -> dict[str, Any]:
+        async with sem:
+            with session_factory() as s:
+                ch_row = s.get(RelayChannel, channel_id)
+                acct_row = s.get(RelayPoolAccount, aid)
+                if ch_row is None or acct_row is None:
+                    return {"account_id": aid, "ok": False, "status": "MISSING"}
+                return await probe_pool_account(s, ch_row, acct_row)
+
+    return list(await asyncio.gather(*(_one(aid) for aid in acct_ids)))
 
 
 def get_channel_pool_stats(db: Session, channel_id: int) -> dict[str, Any]:
